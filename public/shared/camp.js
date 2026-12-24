@@ -1,0 +1,178 @@
+// 营地选址、帐篷损耗与帐内动作参数。预览与提交复核共用 evaluateCamp()。
+import { BRIDGE, bridgeUV, heightAt } from './height.js';
+import { LAKE_CENTER, LAKE_WATER_Y, shoreRadius } from './height.js';
+import { camps, distance, project, fork } from './progress.js';
+import { byId, DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, worldYToAlt, routePointByDist, ALT_SCALE } from './mountain.js';
+import { MODES, ITEMS } from './catalog.js';
+import { heatRate } from './needs.js';
+import { sampleV13 } from './weather.js';
+
+export const TENT_RADIUS = 1.65;
+export const BUILD_SECONDS = 6;
+export const ASSIST_BUILD_SECONDS = 3;
+
+export function slopeAt(x, z) {
+  const gx = (heightAt(x + 1.2, z) - heightAt(x - 1.2, z)) / 2.4;
+  const gz = (heightAt(x, z + 1.2) - heightAt(x, z - 1.2)) / 2.4;
+  return { gx, gz, grade: Math.hypot(gx, gz) };
+}
+
+export function isLakeWater(x, z) {
+  const lx = x - LAKE_CENTER.x, lz = z - LAKE_CENTER.z;
+  const r = Math.hypot(lx, lz);
+  if (r > 30) return false;
+  const shore = shoreRadius(Math.atan2(lz, lx));
+  return r < shore + 0.3 || heightAt(x, z) <= LAKE_WATER_Y + 0.05;
+}
+
+export function terrainLabel(p) {
+  const { x, z } = p;
+  const alt = worldYToAlt(heightAt(x, z));
+  const sl = slopeAt(x, z);
+  const camp = camps.find((c) => distance(c, p) < 40);
+  const trail = project(p);
+  if (isLakeWater(x, z)) return { label: '水面', status: 'blocked', reason: '湖面与近岸浅水不能搭帐', slope: sl, alt, camp };
+  if (distance(p,BRIDGE)<17) {
+    const {v}=bridgeUV(p.x,p.z);
+    if (Math.abs(v)<11.5)
+      return { label: '溪谷木桥', status:'blocked', reason:'桥面与溪床不能搭帐，请到岸上空地', slope:sl, alt, camp };
+  }
+  if (distance(p,byId.exit)<14)
+    return { label: '值守站', status:'blocked', reason:'站内请留出通道，可在站外扎营', slope:sl, alt, camp };
+  if (camp) return { label: '正规营地', status: 'ok', reason: '正规营地庇护，地面平整', slope: sl, alt, camp };
+  if (trail.s > DESCENT_START + 18 && trail.s < DESCENT_END - 35 && trail.dist < 70 && !trail.branch)
+    return { label: '松散碎石', status: 'blocked', reason: '归途短坡有落石，去林侧绕道或山腰石屋休整', slope: sl, alt, camp };
+  if (Math.abs(trail.s - byId.scree.s) <= 102 && trail.dist < 135)
+    return { label: '松散碎石', status: 'blocked', reason: '九重石海碎石带禁止搭帐', slope: sl, alt, camp };
+  if (sl.grade > 0.62) return { label: '陡坡', status: 'blocked', reason: `坡度过陡（${(sl.grade * 100).toFixed(0)}%）`, slope: sl, alt, camp };
+  if (trail.s > RIDGE_START && trail.s < RIDGE_END && trail.branch && trail.dist < 16)
+    return { label: '背风山坳', status: 'ok', reason: '白石支路背风石坳', slope: sl, alt, camp };
+  if (trail.branchId === 'slope' && trail.dist < 12 && sl.grade < .38)
+    return { label: '背风山坳', status: 'ok', reason: '林侧绕道挡风', slope: sl, alt, camp };
+  if (trail.dist < 5 && sl.grade < 0.42 && alt < 2930)
+    return { label: '林间空地', status: 'ok', reason: '林间缓坡空地', slope: sl, alt, camp };
+  const wind = 1;
+  const shield = heightAt(x - wind * 7, z - 3) - heightAt(x, z);
+  if (shield > 1.8 && sl.grade < 0.48) return { label: '背风山坳', status: 'ok', reason: '地形挡风', slope: sl, alt, camp };
+  if (alt < 2930 && sl.grade < 0.42) return { label: '林间空地', status: 'ok', reason: '林带内相对平整', slope: sl, alt, camp };
+  if (alt >= 2930 || trail.dist < 55)
+    return { label: '暴露山脊', status: 'risk', reason: '暴露山脊风雪强，需二次确认', slope: sl, alt, camp };
+  if (sl.grade < 0.45) return { label: '林间空地', status: 'ok', reason: '背风缓地', slope: sl, alt, camp };
+  return { label: '陡坡', status: 'blocked', reason: '坡面不稳且缺少遮蔽', slope: sl, alt, camp };
+}
+
+export function wearPerSecond(tentId, stormIntensity, label) {
+  // 晴天/静风几乎无损耗；强风暴露下普通帐每 30 秒约 15、高山帐约 7.5，受庇护显著减损。
+  const intensity = stormIntensity <= 0.08 ? 0.02 : stormIntensity <= 0.35 ? 0.28 : stormIntensity;
+  const base = (tentId === 'alpineTent' ? 7.5 : 15) / 30;
+  const shelterMul = label === '正规营地' ? 0.06 : label === '背风山坳' ? 0.14 : label === '林间空地' ? 0.22 : 1;
+  return base * intensity * shelterMul;
+}
+
+// Project stationary wear in the same 250 ms intervals as Room.advanceTents.
+// A later change of weather or tent repair can change this forecast.
+export function tentForecast(tent, front, simSec, duration, site = terrainLabel(tent).label) {
+  let wear = 0;
+  for (let step = 1; step <= Math.ceil(duration * 4); step++) {
+    const seconds = Math.min(step / 4, duration);
+    const wx = sampleV13(front, simSec + seconds, tent);
+    wear += wearPerSecond(tent.tentId, wx.intensity, site) * (seconds - (step-1)/4);
+    if (wear >= tent.durability - 1e-8) return { left:0, breakSec:Math.ceil(seconds), site };
+  }
+  return { left:Math.ceil(tent.durability-wear-1e-8), breakSec:null, site };
+}
+
+export function nearestCampCandidates(p, pace) {
+  return camps.map((c) => ({
+    name: c.name, x: c.x, z: c.z, distanceM: Math.round(distance(c, p) * ALT_SCALE),
+    seconds: Math.ceil(distance(c, p) / Math.max(0.4, pace)),
+  })).sort((a, b) => a.seconds - b.seconds).slice(0, 3);
+}
+
+// 正式预览与提交都用这个函数。occupancy 包含现有帐篷与正在搭建的占位。
+export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
+  const pos = { x, z };
+  const label = terrainLabel(pos);
+  const corners = [[-TENT_RADIUS, -TENT_RADIUS], [TENT_RADIUS, -TENT_RADIUS], [-TENT_RADIUS, TENT_RADIUS], [TENT_RADIUS, TENT_RADIUS]];
+  let minY = Infinity, maxY = -Infinity, sumY = 0, cornerBlocked = '';
+  for (const [dx, dz] of corners) {
+    const cx = x + dx, cz = z + dz;
+    const y = heightAt(cx, cz);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y); sumY += y;
+    if (isLakeWater(cx, cz)) cornerBlocked = '帐篷四角触及水面';
+  }
+  const centerY = heightAt(x, z);
+  const baseY = (sumY / 4 + centerY * 2) / 6;
+  // 帐篷有效坡度：四角高差相对于帐篷跨度的比值，与局部坡度取较缓的帐篷面斜率
+  const spreadGrade = (maxY - minY) / (TENT_RADIUS * 2);
+  const effGrade = Math.min(label.slope.grade, Math.max(spreadGrade * 1.2, (Math.abs(heightAt(x + TENT_RADIUS, z) - heightAt(x - TENT_RADIUS, z)) + Math.abs(heightAt(x, z + TENT_RADIUS) - heightAt(x, z - TENT_RADIUS))) / (4 * TENT_RADIUS)));
+
+  let blockReason = '';
+  if (label.status === 'blocked') blockReason = label.reason;
+  else if (cornerBlocked) blockReason = cornerBlocked;
+  else if (maxY - minY > (label.label === '正规营地' ? 4.2 : 3.2)) blockReason = `四角高差 ${((maxY - minY) * ALT_SCALE).toFixed(0)} 游戏米过大`;
+  else if (effGrade > (label.label === '正规营地' ? 0.75 : 0.62) && label.status !== 'ok') blockReason = `地面坡度过陡（坡度 ${(effGrade * 100).toFixed(0)}%）`;
+
+  for (const occ of room?.occupancy?.() || []) {
+    if (occ.ownerId === p.id && occ.reservation) continue;
+    if (distance(occ, pos) < TENT_RADIUS * 2.05) { blockReason = blockReason || '与已有帐篷或搭建占位重叠'; break; }
+  }
+
+  const storm = room ? room.weatherIntensity(pos) : 0;
+  const tentId = p.derived?.tentId || 'tent';
+  const wear30 = +(wearPerSecond(tentId, storm, label.label) * 30).toFixed(1);
+  const alt = worldYToAlt(centerY);
+  const heat = p.needs && !blockReason ? heatRate(p, {
+    storm, alt, night:room?.dayAt?.().isNight, simSec:room?.simSec, inTent:true, tentType:tentId,
+  }) : 0;
+  const tempTrend = blockReason ? '无法在此搭帐' : heat > .0004 ? '回暖' : heat < -.0004 ? '降温' : '平稳';
+  const pace = p.derived?.pace || MODES[p.mode]?.pace || 2.7;
+  return {
+    status: blockReason ? 'blocked' : label.status,
+    label: label.label,
+    reasons: blockReason ? [blockReason] : [label.reason, ...(label.status === 'risk' ? ['暴露处风雪损耗更快，低温时需警惕'] : [])],
+    x, z, slopePct: Math.round(effGrade * 100),
+    alt, tempTrend, heatPerMinute: +(heat*60).toFixed(2),
+    wearPer30: wear30, stormWearPer30:+(wearPerSecond(tentId, 1, label.label)*30).toFixed(1),
+    candidates: nearestCampCandidates(pos, pace),
+    weather: room ? { phase: room.weatherAt(pos).phase, intensity: storm } : null,
+  };
+}
+
+export function buildDuration(assistCount = 0) {
+  return assistCount > 0 ? ASSIST_BUILD_SECONDS : BUILD_SECONDS;
+}
+
+// 帐内动作耗时按模拟秒；1 游戏小时 = dayLen / 24 模拟秒。
+export function sleepSimSeconds(hours, modeId) {
+  const dayLen = MODES[modeId]?.dayLen || 1080;
+  return Math.round(hours * dayLen / 24);
+}
+
+export function taskDuration(kind, modeId, params = {}) {
+  if (kind === 'sleep') return sleepSimSeconds(params.hours, modeId);
+  return { cook: 30, melt: 45, dry: 60, treat: 25, repair: 35, build: BUILD_SECONDS, rescuePull: 3 }[kind] || 0;
+}
+
+export function taskPreview(kind, p, params = {}) {
+  const mode = MODES[p.mode];
+  const common = { kind, durationSec: taskDuration(kind, p.mode, params), costs: [], requires: [] };
+  if (kind === 'cook') {
+    common.costs = ['压缩食品 ×1', '燃气 ×1'];
+    common.requires = ['炉具', '在帐篷内', '受益者未处于热食回温'];
+  } else if (kind === 'melt') {
+    common.costs = ['燃气 ×1'];
+    common.requires = ['炉具', '雪源或雪天', '可容纳的水瓶'];
+  } else if (kind === 'dry') {
+    common.costs = ['燃气 ×1']; common.requires = ['炉具', '在帐篷内'];
+  } else if (kind === 'treat') {
+    common.costs = ['急救包 ×1']; common.requires = ['存在未处理伤势'];
+  } else if (kind === 'repair') {
+    common.costs = ['维修包 ×1']; common.requires = ['耐久低于 100 的可修装备'];
+  } else if (kind === 'sleep') {
+    common.costs = ['持续消耗食水'];
+    common.requires = [`睡眠 ${params.hours || 1} 游戏小时`, '睡袋按实际装备生效'];
+    common.durationSec = sleepSimSeconds(params.hours || 1, p.mode);
+  }
+  return common;
+}

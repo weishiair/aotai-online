@@ -1,0 +1,21 @@
+"A" {"stage":"active","activeSec":0,"inside":null,"act":"idle","water":6,"food":7,"team":null,"toast":"已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4719，余 ¥281 · 携行 13.25 kg","last":[{"ok":true,"reason":null,"id":3}],"save":[],"joined":true}
+"B" {"stage":"active","activeSec":0,"inside":null,"act":"idle","water":6,"food":8,"team":null,"toast":"已确认冒险出发（存在装备缺口风险提示）\n已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4887，余 ¥113 · 携行 10.80 kg","last":[{"ok":true,"reason":null,"id":3}],"save":[],"joined":true}
+"person" "测试B #2（未组队）"
+"invite" {"stage":"active","activeSec":3,"inside":null,"act":"idle","water":6,"food":7,"team":null,"toast":"已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4719，余 ¥281 · 携行 13.25 kg\n测试B 进入了同房","last":[{"ok":true,"reason":null,"id":3},{"ok":true,"reason":null,"id":4}],"save":[],"joined":true}
+"incoming" {"stage":"active","activeSec":2.5,"inside":null,"act":"idle","water":6,"food":8,"team":null,"invite":"team","toast":"已确认冒险出发（存在装备缺口风险提示）\n已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4887，余 ¥113 · 携行 10.80 kg\n测试A 邀你组队 · 打开行程回应","last":[{"ok":true,"reason":null,"id":3}],"save":[],"joined":true}
+"accepted" {"stage":"active","activeSec":3.5,"inside":null,"act":"idle","water":6,"food":8,"team":"team-4","toast":"已确认冒险出发（存在装备缺口风险提示）\n已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4887，余 ¥113 · 携行 10.80 kg\n测试A 邀你组队 · 打开行程回应","last":[{"ok":true,"reason":null,"id":3},{"ok":true,"reason":null,"id":4}],"save":[],"joined":true}
+"spawn" [-2658.001412835513,60.53752490979937,-2658.001412835513,60.53752490979937,null] [-2658.001412835513,60.53752490979937,-2658.001412835513,60.53752490979937,null]
+"moved" [-2651.3597415215963,62.81837356708165,-2651.3597415215963,62.81837356708165,null] [-2658.001412835513,60.53752490979937,-2658.001412835513,60.53752490979937,null]
+"built" {"stage":"active","activeSec":16,"inside":"tent-35092079-5","act":"inside","water":6,"food":7,"team":"team-4","toast":"","last":[{"ok":true,"reason":null,"id":5},{"ok":true,"reason":null,"id":6}],"save":[],"joined":true}
+"tent" {"id":"tent-35092079-5","uid":"alpineTent-35092079-1","ownerId":1,"ownerName":"测试A","tentId":"alpineTent","x":-2651.3597415215963,"y":67.41857256292819,"z":62.81837356708165,"ry":1.24,"durability":100,"maxDurability":100,"occupants":[1],"capacity":2,"memorialPending":false,"createdAtSim":14.75,"isOwner":true,"myTent":true}
+"b coords" [-2650.7597415215964,63.41837356708165,-2650.7597415215964,63.41837356708165,"tent-35092079-5"]
+"entered" {"stage":"active","activeSec":15.5,"inside":"tent-35092079-5","act":"inside","water":6,"food":8,"team":"team-4","toast":"","last":[{"ok":true,"reason":null,"id":4},{"ok":true,"reason":null,"id":5}],"save":[],"joined":true}
+"b in dialog" false
+"person" "测试A #1（未组队）"
+"grant" {"stage":"active","activeSec":16.5,"inside":"tent-35092079-5","act":"inside","water":6,"food":8,"team":"team-4","toast":"","last":[{"ok":true,"reason":null,"id":5},{"ok":true,"reason":null,"id":6}],"save":[],"joined":true}
+"ownership" {"id":1,"stove":false,"fuel":0,"access":[],"occupants":[1,2]}
+"ownership" {"id":2,"stove":true,"fuel":12,"access":[1],"occupants":[1,2]}
+"cook" {"stage":"active","activeSec":18,"inside":"tent-35092079-5","act":"inside","water":6,"food":7,"team":"team-4","toast":"需要可用的炉具与授权（同帐且未被占用）","last":[{"ok":true,"reason":null,"id":6},{"ok":false,"reason":"需要可用的炉具与授权（同帐且未被占用）","id":7}],"save":[],"joined":true}
+"before pack" {"stage":"active","activeSec":18.5,"inside":"tent-35092079-5","act":"sleeping","task":"sleep","water":6,"food":8,"team":"team-4","toast":"","last":[{"ok":true,"reason":null,"id":6},{"ok":true,"reason":null,"id":7}],"save":[],"joined":true}
+"pack" {"stage":"active","activeSec":21,"inside":null,"act":"idle","water":6,"food":7,"team":"team-4","toast":"需要可用的炉具与授权（同帐且未被占用）","last":[{"ok":false,"reason":"需要可用的炉具与授权（同帐且未被占用）","id":7},{"ok":true,"reason":null,"id":8}],"save":[],"joined":true}
+"after pack" {"stage":"active","activeSec":20.5,"inside":null,"act":"idle","water":6,"food":8,"team":"team-4","toast":"","last":[{"ok":true,"reason":null,"id":6},{"ok":true,"reason":null,"id":7}],"save":[],"joined":true}

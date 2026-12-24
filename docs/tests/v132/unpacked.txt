@@ -1,0 +1,5 @@
+PASS midnight rollover, weather rounding and local hazard priority
+PASS offline status, weather, steady, targets, sleep, 10 tent entries, packing and reload
+PASS online, map tracking, same-position entry, shared stove (A food 7→6, B fuel 12→11), pack cancel and confirm
+PASS disconnect, resume, online exit confirmation, original offline slot intact, restart clears both slots
+Browser errors []

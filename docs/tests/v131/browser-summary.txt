@@ -1,0 +1,7 @@
+
+════════════════ 汇总 ════════════════
+  PASS     browser:offline            (45.6s)
+  PASS     browser:online             (13.1s)
+  PASS     browser:narrative-audio    (3.3s)
+  PASS     browser:perf               (6.6s)
+合计：PASS 4，FAIL 0，UNTESTED 0

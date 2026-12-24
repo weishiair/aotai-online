@@ -1,0 +1,28 @@
+.terrain-cache/
+node_modules/
+.DS_Store
+
+# 开发环境与本机配置
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+__pycache__/
+*.py[cod]
+.venv/
+
+# 根目录的发行包、交接包和本地运行时
+/*.zip
+/*.tar.gz
+/runtime/
+
+# 旧版原始测试日志含本机路径和局域网地址
+/docs/tests/*.txt
+/docs/tests/v13/**/*.txt
+
+# 临时回归输出。保留已归档的 v1.4 验收资料。
+/docs/tests/v14/regression/
+/docs/tests/v14/*/
+!/docs/tests/v14/screens/
+!/docs/tests/v14/walk/

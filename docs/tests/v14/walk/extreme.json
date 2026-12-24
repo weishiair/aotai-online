@@ -1,0 +1,382 @@
+{
+  "progress": {
+    "route": "qinling-1.4",
+    "seen": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "visited": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "passed": [
+      "camp2900",
+      "ao",
+      "shrine",
+      "plane",
+      "saddle",
+      "west",
+      "scree",
+      "array",
+      "plateau",
+      "summit",
+      "lake",
+      "divide",
+      "shelter",
+      "forest",
+      "brook",
+      "exit"
+    ],
+    "stage": "home",
+    "milestones": {
+      "summit": {
+        "day": 4,
+        "minute": 53,
+        "simSec": 2994.75
+      },
+      "lake": {
+        "day": 4,
+        "minute": 268,
+        "simSec": 3156.5
+      },
+      "home": {
+        "day": 5,
+        "minute": 424,
+        "simSec": 4353
+      }
+    },
+    "alternatives": {
+      "wind": true,
+      "slope": true
+    }
+  },
+  "stats": {
+    "falls": 0,
+    "downs": 0,
+    "lifted": 0,
+    "rescuedByTeam": 0,
+    "rescueOthers": 0,
+    "npc": 0,
+    "watch": 0,
+    "together": 0,
+    "gifts": 0,
+    "builds": 8,
+    "assistedBuilds": 0,
+    "cook": 4,
+    "melt": 0,
+    "dry": 0,
+    "treat": 0,
+    "repair": 1,
+    "clues": 0,
+    "safe": false,
+    "distanceUnits": 8819.5272043623,
+    "storms": 4
+  },
+  "outcome": "home",
+  "seconds": 4353,
+  "teamStatus": null,
+  "errors": [],
+  "actions": [
+    [
+      505,
+      "drink"
+    ],
+    [
+      590,
+      "toggleLamp"
+    ],
+    [
+      590,
+      "buildTent"
+    ],
+    [
+      596,
+      "cook"
+    ],
+    [
+      626,
+      "sleep"
+    ],
+    [
+      671,
+      "sleep"
+    ],
+    [
+      716,
+      "packTent"
+    ],
+    [
+      796,
+      "buildTent"
+    ],
+    [
+      802,
+      "sleep"
+    ],
+    [
+      847,
+      "sleep"
+    ],
+    [
+      905,
+      "sleep"
+    ],
+    [
+      1044,
+      "toggleLamp"
+    ],
+    [
+      1064,
+      "drink"
+    ],
+    [
+      1193,
+      "packTent"
+    ],
+    [
+      1217,
+      "fillWater"
+    ],
+    [
+      1476,
+      "drink"
+    ],
+    [
+      1500,
+      "fillWater"
+    ],
+    [
+      1670,
+      "toggleLamp"
+    ],
+    [
+      1670,
+      "buildTent"
+    ],
+    [
+      1676,
+      "cook"
+    ],
+    [
+      1706,
+      "sleep"
+    ],
+    [
+      1751,
+      "sleep"
+    ],
+    [
+      1796,
+      "sleep"
+    ],
+    [
+      1841,
+      "sleep"
+    ],
+    [
+      2005,
+      "drink"
+    ],
+    [
+      2083,
+      "sleep"
+    ],
+    [
+      2215,
+      "packTent"
+    ],
+    [
+      2215,
+      "fillWater"
+    ],
+    [
+      2458,
+      "drink"
+    ],
+    [
+      2705,
+      "eat"
+    ],
+    [
+      2750,
+      "buildTent"
+    ],
+    [
+      2756,
+      "sleep"
+    ],
+    [
+      2801,
+      "sleep"
+    ],
+    [
+      2846,
+      "sleep"
+    ],
+    [
+      2891,
+      "repair"
+    ],
+    [
+      2926,
+      "drink"
+    ],
+    [
+      2926,
+      "packTent"
+    ],
+    [
+      2997,
+      "buildTent"
+    ],
+    [
+      3003,
+      "cook"
+    ],
+    [
+      3059,
+      "packTent"
+    ],
+    [
+      3269,
+      "buildTent"
+    ],
+    [
+      3275,
+      "sleep"
+    ],
+    [
+      3320,
+      "sleep"
+    ],
+    [
+      3365,
+      "drink"
+    ],
+    [
+      3365,
+      "packTent"
+    ],
+    [
+      3483,
+      "buildTent"
+    ],
+    [
+      3489,
+      "sleep"
+    ],
+    [
+      3534,
+      "sleep"
+    ],
+    [
+      3579,
+      "packTent"
+    ],
+    [
+      3769,
+      "drink"
+    ],
+    [
+      3770,
+      "fillWater"
+    ],
+    [
+      3814,
+      "buildTent"
+    ],
+    [
+      3820,
+      "cook"
+    ],
+    [
+      3850,
+      "sleep"
+    ],
+    [
+      3895,
+      "sleep"
+    ],
+    [
+      3940,
+      "sleep"
+    ],
+    [
+      3985,
+      "sleep"
+    ],
+    [
+      4030,
+      "packTent"
+    ],
+    [
+      4250,
+      "drink"
+    ]
+  ],
+  "seed": 42930744,
+  "mode": "extreme",
+  "wallSeconds": 4357
+}

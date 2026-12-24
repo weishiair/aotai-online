@@ -1,0 +1,241 @@
+// 离线存档：格式/规则/地图版本校验、校验和、主档 + 上一份有效备份。无 DOM，可注入 localStorage。
+import { SAVE_VERSION, RULES_VERSION, PROTOCOL, ITEMS, MODES } from './catalog.js';
+import { MAP_VERSION, WAYPOINTS, LIMIT_X, LIMIT_Z, branches } from './mountain.js';
+import { v13Day } from './weather.js';
+import { GATES, stageOf, stamp } from './progress.js';
+
+export const SAVE_FORMAT = 'aotai-offline-save';
+export class SaveError extends Error {
+  constructor(message, code = 'invalid') { super(message); this.code = code; }
+}
+export function fnv1a(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+function canonical(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+}
+function assertTree(value, path = 'payload', seen = new Set()) {
+  if (value === null) return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new SaveError(`存档含非有限数：${path}`);
+    return;
+  }
+  if (typeof value === 'string' || typeof value === 'boolean') return;
+  if (typeof value !== 'object') throw new SaveError(`存档含非法值：${path}`);
+  if (seen.has(value)) throw new SaveError(`存档含循环引用：${path}`);
+  seen.add(value);
+  if (Array.isArray(value)) value.forEach((v, i) => assertTree(v, `${path}[${i}]`, seen));
+  else for (const [k, v] of Object.entries(value)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') throw new SaveError(`存档含危险键：${path}.${k}`);
+    assertTree(v, `${path}.${k}`, seen);
+  }
+  seen.delete(value);
+}
+export function wrapSave(payload) {
+  assertTree(payload);
+  const body = { format: SAVE_FORMAT, saveVersion: SAVE_VERSION, rulesVersion: RULES_VERSION, protocol: PROTOCOL, mapVersion: MAP_VERSION, payload };
+  body.checksum = fnv1a(canonical(body));
+  return body;
+}
+export function parseSave(input, { mode = null } = {}) {
+  let obj;
+  if (typeof input === 'string') {
+    try { obj = JSON.parse(input); } catch { throw new SaveError('存档不是有效 JSON', 'corrupt'); }
+  } else obj = input;
+  if (!obj || typeof obj !== 'object') throw new SaveError('存档为空', 'corrupt');
+  if (obj.format !== SAVE_FORMAT) throw new SaveError('存档格式不匹配', 'format');
+  if (obj.saveVersion !== SAVE_VERSION) throw new SaveError(`不支持的存档版本 ${obj.saveVersion}`, 'version');
+  if (obj.rulesVersion !== RULES_VERSION) throw new SaveError(`规则版本不匹配（${obj.rulesVersion}）`, 'rules');
+  if (obj.mapVersion !== MAP_VERSION) throw new SaveError(`地图版本不匹配（${obj.mapVersion}）`, 'map');
+  if (obj.protocol !== PROTOCOL) throw new SaveError('存档协议版本不匹配', 'protocol');
+  const { checksum, ...rest } = obj;
+  if (!checksum || checksum !== fnv1a(canonical(rest))) throw new SaveError('存档校验和不一致', 'checksum');
+  const p = obj.payload;
+  assertTree(p);
+  if (!p || !p.player || !p.room) throw new SaveError('存档缺少玩家或房间状态', 'shape');
+  if (mode && p.room.mode !== mode) throw new SaveError(`存档模式为 ${p.room.mode}，不是 ${mode}`, 'mode');
+  const pl = p.player;
+  if (!pl.runId || !Array.isArray(pl.inventory) || !pl.needs || !pl.progress || !pl.body) throw new SaveError('存档玩家字段不完整', 'shape');
+  if (!Number.isFinite(p.room.simSec) || p.room.simSec < 0) throw new SaveError('存档时钟无效', 'shape');
+  const bounded=(o,margin=0)=>o && Number.isFinite(o.x) && Number.isFinite(o.z) &&
+    Math.abs(o.x)<=LIMIT_X+margin && Math.abs(o.z)<=LIMIT_Z+margin;
+  const rs=p.room;
+  if (!Object.hasOwn(MODES,rs.mode) || rs.mode!==pl.mode || !rs.front ||
+      rs.front.dayLen!==MODES[rs.mode].dayLen ||
+      ![rs.tents,rs.marks,rs.drops,rs.hazardPlan,pl.injuries].every(Array.isArray))
+    throw new SaveError('房间信息不完整', 'shape');
+  const ids=new Set();
+  for(const mk of rs.marks) {
+    if (!mk || typeof mk.id!=='string' || ids.has(mk.id) || !bounded(mk,.05) ||
+        !['meet','water','danger'].includes(mk.kind) || !Number.isFinite(mk.createdAtSim) ||
+        !Number.isFinite(mk.expiresSim) || mk.expiresSim<=mk.createdAtSim ||
+        mk.expiresSim-mk.createdAtSim>120.001 || mk.createdAtSim>rs.simSec+.001)
+      throw new SaveError('地图标记无效','shape');
+    ids.add(mk.id);
+  }
+  for (const field of ['health', 'stamina', 'satiety', 'hydration', 'energy', 'temp']) {
+    if (!Number.isFinite(pl.needs[field])) throw new SaveError('需求数值无效：' + field, 'shape');
+  }
+  const g = pl.progress;
+  const fail = () => { throw new SaveError('路线记录缺失或顺序错误', 'route'); };
+  if (g.route !== MAP_VERSION || !Array.isArray(g.passed) || g.passed.length > GATES.length ||
+      !g.passed.every((id,i) => id === GATES[i]) || !g.milestones || !g.alternatives ||
+      !bounded(pl) || !Number.isFinite(pl.y) || Array.isArray(g.milestones) || typeof g.milestones!=='object' ||
+      Object.keys(g.milestones).some(key=>!['summit','lake','home'].includes(key)) ||
+      Array.isArray(g.alternatives) || typeof g.alternatives!=='object' ||
+      Object.entries(g.alternatives).some(([key,val])=>val!==true || !branches.some(b=>b.id===key))) fail();
+  for (const ary of [g.seen, g.visited]) {
+    if (!Array.isArray(ary) || new Set(ary).size !== ary.length ||
+        !ary.every(i => Number.isInteger(i) && !!WAYPOINTS[i])) fail();
+  }
+  const required = g.visited.map(i => WAYPOINTS[i].id).filter(id => GATES.includes(id));
+  if (!g.visited.every(i => g.seen.includes(i)) || required.join(',') !== g.passed.join(',')) fail();
+  const home = pl.outcome === 'home';
+  if (g.stage !== (home ? 'home' : stageOf(g.passed)) || (home && g.passed.length !== GATES.length)) fail();
+  let last = 0;
+  for (const key of ['summit', 'lake', 'home']) {
+    const t = g.milestones[key];
+    if (!!t !== (key === 'home' ? home : g.passed.includes(key))) fail();
+    if (!t) continue;
+    if (!Number.isInteger(t.day) || t.day < 1 || !Number.isInteger(t.minute) || t.minute < 0 || t.minute >= 1440 ||
+        !Number.isFinite(t.simSec) || t.simSec < last || t.simSec > p.room.simSec + .001) fail();
+    // Stored stamps round seconds to 1 ms. Accept either side of a minute
+    // boundary when an imported sample was rounded onto that boundary.
+    const sameClock=sec=>{
+      const expected=stamp(v13Day(rs.mode,Math.max(0,sec)));
+      return t.minute===expected.minute && t.day===expected.day;
+    };
+    if(!sameClock(t.simSec) && !sameClock(t.simSec-.0005) && !sameClock(t.simSec+.0005))fail();
+    last = t.simSec;
+  }
+  const uids = new Set();
+  function register(it) {
+    if (!it || !Object.hasOwn(ITEMS,it.id) || typeof it.uid!=='string' || !it.uid || uids.has(it.uid) ||
+        !Number.isInteger(it.qty) || it.qty<1 ||
+        (it.id==='water' && (!Number.isInteger(it.servings)||it.servings<0||it.servings>2)) ||
+        (it.id==='fuel' && (!Number.isInteger(it.fuel)||it.fuel<0||it.fuel>ITEMS.fuel.unitFuel)))
+      throw new SaveError('物品实例重复、缺失或数量无效','shape');
+    uids.add(it.uid);
+  }
+  for (const it of pl.inventory) register(it);
+  if (pl.tentUid && !uids.has(pl.tentUid)) throw new SaveError('帐篷引用不存在', 'shape');
+  const roomTents = Array.isArray(p.room.tents) ? p.room.tents : [];
+  const tentIds = new Set();
+  for (const t of roomTents) {
+    if (!bounded(t) || !Array.isArray(t.occupants) || !Number.isFinite(t.durability) ||
+        typeof t.id !== 'string' || tentIds.has(t.id) || ITEMS[t.tentId]?.kind!=='tent') throw new SaveError('房间帐篷记录无效', 'shape');
+    tentIds.add(t.id);
+    if (t.ownerId === pl.id && (!t.uid || !uids.has(t.uid))) throw new SaveError('房间帐篷物资引用不存在', 'shape');
+  }
+  if (pl.tentId && !tentIds.has(pl.tentId)) throw new SaveError('悬空帐篷引用', 'shape');
+  if (pl.task?.kind === 'build' && pl.task.params?.tentUid && !uids.has(pl.task.params.tentUid)) {
+    throw new SaveError('搭建任务引用的帐篷不存在', 'shape');
+  }
+  for(const d of rs.drops){
+    if (!bounded(d,.01) || typeof d.id!=='string' || ids.has(d.id) || d.uid!==d.item?.uid)
+      throw new SaveError('放置物无效','shape');
+    register(d.item);
+    ids.add(d.id);
+  }
+  return obj.payload;
+}
+// Keep a well-formed save from another version intact. If only the
+// version field is corrupt its checksum fails and backup recovery still works.
+function differentVersion(raw) {
+  if (!raw) return false;
+  try {
+    const { checksum, ...rest } = JSON.parse(raw);
+    return rest.format === SAVE_FORMAT &&
+      (rest.saveVersion !== SAVE_VERSION || rest.rulesVersion !== RULES_VERSION ||
+       rest.protocol !== PROTOCOL || rest.mapVersion !== MAP_VERSION) &&
+      checksum === fnv1a(canonical(rest));
+  } catch { return false; }
+}
+export function saveKey(mode) { return `aotai-v14-save:${mode}`; }
+export function backupKey(mode) { return `aotai-v14-backup:${mode}`; }
+
+export class SaveStore {
+  constructor(storage, { now = () => Date.now() } = {}) {
+    this.storage = storage;
+    this.now = now;
+    this.unavailable = false;
+    this.lastMessage = '';
+  }
+  _set(k, v) { this.storage.setItem(k, v); }
+  _get(k) { return this.storage.getItem(k); }
+  save(mode, payload) {
+    try {
+      if (!this.storage) throw new Error('storage missing');
+      const old = this._get(saveKey(mode));
+      if (differentVersion(old) || differentVersion(this._get(backupKey(mode))))
+        return { ok:false, incompatible:true, error:'本模式有其他版本的存档，原件已保留' };
+      const wrapped = wrapSave({ ...payload, savedAtReal: this.now() });
+      parseSave(wrapped, { mode });
+      const raw = JSON.stringify(wrapped);
+      // Do not overwrite a known-good backup with invalid input. A new
+      // journey also receives an initial recovery slot on its first save.
+      let sameRun=false;
+      if (old) {
+        try { sameRun=parseSave(old,{mode}).player.runId===payload.player.runId; } catch {}
+      }
+      if (sameRun && !payload.player.outcome) {
+        try { this._set(backupKey(mode), old); } catch {}
+      }
+      this._set(saveKey(mode), raw);
+      // A terminal save closes the run in both slots. A later corrupt primary
+      // must never restore an earlier active snapshot of this finished run.
+      if (payload.player.outcome || !sameRun) {
+        try { this._set(backupKey(mode), raw); }
+        catch { this.storage.removeItem(backupKey(mode)); }
+      }
+      this.unavailable = false;
+      this.lastMessage = '已保存';
+      return { ok: true, at: wrapped.payload.savedAtReal };
+    } catch (e) {
+      this.unavailable = true;
+      this.lastMessage = '存储不可用，当前可继续游玩，但无法保存：' + (e?.message || e);
+      return { ok: false, error: this.lastMessage };
+    }
+  }
+  load(mode) {
+    if (!this.storage) {
+      this.unavailable = true;
+      return { ok: false, error: '浏览器存储不可用', empty: true };
+    }
+    let primaryError = null;
+    for (const [key, source] of [[saveKey(mode), 'primary'], [backupKey(mode), 'backup']]) {
+      try {
+        const raw = this._get(key);
+        if (!raw) continue;
+        if (differentVersion(raw))
+          return { ok:false, incompatible:true, error:'本模式的存档属于其他版本，原件已保留' };
+        const payload = parseSave(raw, { mode });
+        if (source === 'backup') {
+          // 备份有效而主档损坏：恢复主档，不静默丢弃备份。
+          try { this._set(saveKey(mode), raw); } catch {}
+        }
+        return { ok: true, payload, source, recoveredFromBackup: source === 'backup', primaryError };
+      } catch (e) {
+        if (source === 'primary') primaryError = e.message;
+        else return { ok: false, error: `主档损坏：${primaryError || '无主档'}；备份也无效：${e.message}`, empty: !primaryError };
+      }
+    }
+    return { ok: false, empty: true, error: primaryError ? `主档损坏：${primaryError}` : '' };
+  }
+  // 只在明确放弃本局时使用，避免继续按钮从备份复活旧局。
+  discard(mode) {
+    try {
+      this.storage?.removeItem(backupKey(mode));
+      this.storage?.removeItem(saveKey(mode));
+      return true;
+    } catch { this.unavailable = true; return false; }
+  }
+  remove(mode) {
+    try { this.storage?.removeItem(saveKey(mode)); } catch { this.unavailable = true; }
+  }
+  status() { return { unavailable: this.unavailable, message: this.lastMessage }; }
+}

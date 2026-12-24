@@ -1,0 +1,292 @@
+{
+  "progress": {
+    "route": "qinling-1.4",
+    "seen": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "visited": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "passed": [
+      "camp2900",
+      "ao",
+      "shrine",
+      "plane",
+      "saddle",
+      "west",
+      "scree",
+      "array",
+      "plateau",
+      "summit",
+      "lake",
+      "divide",
+      "shelter",
+      "forest",
+      "brook",
+      "exit"
+    ],
+    "stage": "home",
+    "milestones": {
+      "summit": {
+        "day": 3,
+        "minute": 36,
+        "simSec": 1902
+      },
+      "lake": {
+        "day": 3,
+        "minute": 119,
+        "simSec": 1964.25
+      },
+      "home": {
+        "day": 3,
+        "minute": 1019,
+        "simSec": 2639.75
+      }
+    },
+    "alternatives": {}
+  },
+  "stats": {
+    "falls": 0,
+    "downs": 0,
+    "lifted": 0,
+    "rescuedByTeam": 0,
+    "rescueOthers": 0,
+    "npc": 0,
+    "watch": 0,
+    "together": 0,
+    "gifts": 0,
+    "builds": 6,
+    "assistedBuilds": 0,
+    "cook": 3,
+    "melt": 0,
+    "dry": 0,
+    "treat": 0,
+    "repair": 0,
+    "clues": 0,
+    "safe": false,
+    "distanceUnits": 8649.631286767411,
+    "storms": 2
+  },
+  "outcome": "home",
+  "seconds": 2639.75,
+  "teamStatus": null,
+  "errors": [],
+  "actions": [
+    [
+      221,
+      "claimSupply"
+    ],
+    [
+      505,
+      "drink"
+    ],
+    [
+      590,
+      "toggleLamp"
+    ],
+    [
+      590,
+      "buildTent"
+    ],
+    [
+      596,
+      "cook"
+    ],
+    [
+      626,
+      "sleep"
+    ],
+    [
+      671,
+      "packTent"
+    ],
+    [
+      784,
+      "buildTent"
+    ],
+    [
+      790,
+      "sleep"
+    ],
+    [
+      835,
+      "sleep"
+    ],
+    [
+      880,
+      "sleep"
+    ],
+    [
+      1028,
+      "drink"
+    ],
+    [
+      1044,
+      "toggleLamp"
+    ],
+    [
+      1185,
+      "packTent"
+    ],
+    [
+      1219,
+      "fillWater"
+    ],
+    [
+      1345,
+      "claimSupply"
+    ],
+    [
+      1451,
+      "drink"
+    ],
+    [
+      1490,
+      "fillWater"
+    ],
+    [
+      1670,
+      "toggleLamp"
+    ],
+    [
+      1670,
+      "buildTent"
+    ],
+    [
+      1676,
+      "cook"
+    ],
+    [
+      1706,
+      "sleep"
+    ],
+    [
+      1751,
+      "sleep"
+    ],
+    [
+      1796,
+      "packTent"
+    ],
+    [
+      1878,
+      "drink"
+    ],
+    [
+      1968,
+      "buildTent"
+    ],
+    [
+      1974,
+      "sleep"
+    ],
+    [
+      2019,
+      "packTent"
+    ],
+    [
+      2246,
+      "buildTent"
+    ],
+    [
+      2252,
+      "cook"
+    ],
+    [
+      2282,
+      "drink"
+    ],
+    [
+      2282,
+      "packTent"
+    ],
+    [
+      2284,
+      "claimSupply"
+    ],
+    [
+      2287,
+      "fillWater"
+    ],
+    [
+      2486,
+      "buildTent"
+    ],
+    [
+      2492,
+      "sleep"
+    ],
+    [
+      2537,
+      "packTent"
+    ]
+  ],
+  "seed": 97849372,
+  "mode": "trek",
+  "resumedAtLake": true,
+  "wallSeconds": 2644
+}

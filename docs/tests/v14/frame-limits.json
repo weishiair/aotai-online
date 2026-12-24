@@ -1,0 +1,130 @@
+[
+  {
+    "online": false,
+    "limit": 30,
+    "draws": 63,
+    "ticks": 127,
+    "fps": 29.8,
+    "seconds": 2.1166,
+    "sim": 2,
+    "moved": 11.305684948197111,
+    "sent": 0,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 28.3
+  },
+  {
+    "online": false,
+    "limit": 60,
+    "draws": 127,
+    "ticks": 127,
+    "fps": 60,
+    "seconds": 2.1166000000000005,
+    "sim": 2.25,
+    "moved": 11.308524676409533,
+    "sent": 0,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 41.7
+  },
+  {
+    "online": false,
+    "limit": 90,
+    "draws": 126,
+    "ticks": 126,
+    "fps": 60,
+    "seconds": 2.1,
+    "sim": 2.25,
+    "moved": 11.221410078227482,
+    "sent": 0,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 47.1
+  },
+  {
+    "online": false,
+    "limit": 0,
+    "draws": 127,
+    "ticks": 127,
+    "fps": 60,
+    "seconds": 2.1165,
+    "sim": 2,
+    "moved": 11.319559994516306,
+    "sent": 0,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 50.1
+  },
+  {
+    "online": true,
+    "limit": 30,
+    "draws": 64,
+    "ticks": 127,
+    "fps": 30.2,
+    "seconds": 2.1166,
+    "sim": 2,
+    "moved": 11.303547901674031,
+    "sent": 19,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 30
+  },
+  {
+    "online": true,
+    "limit": 60,
+    "draws": 127,
+    "ticks": 127,
+    "fps": 60,
+    "seconds": 2.1165999999999996,
+    "sim": 2,
+    "moved": 11.306934423296756,
+    "sent": 19,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 43.1
+  },
+  {
+    "online": true,
+    "limit": 90,
+    "draws": 127,
+    "ticks": 127,
+    "fps": 60,
+    "seconds": 2.1166000000000005,
+    "sim": 3,
+    "moved": 11.307308160347192,
+    "sent": 18,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 48.3
+  },
+  {
+    "online": true,
+    "limit": 0,
+    "draws": 127,
+    "ticks": 127,
+    "fps": 60,
+    "seconds": 2.1166000000000005,
+    "sim": 2,
+    "moved": 11.316363755221131,
+    "sent": 18,
+    "resolution": [
+      1280,
+      720
+    ],
+    "measured": 51
+  }
+]

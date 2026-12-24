@@ -1,0 +1,2 @@
+Verified Windows x64, CRC and bytes of 124 files
+a2191a2fe4c4b83cda70de618afb5550f1171797a9f638c30a3ba034e61a584d aotai-online-v1.4.0-windows-x64.zip

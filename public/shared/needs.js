@@ -1,0 +1,355 @@
+// v1.3 六项需求、湿冷、伤势与高反。所有系统用同一模拟时长积分，不写浏览器存储或 DOM。
+import { MODES, derive, recompute, hasWorking } from './catalog.js';
+import { consume, drinkHalf } from './inventory.js';
+
+export const tempStageOf = (t) => (t >= 35.5 ? 0 : t >= 33.5 ? 1 : t >= 31 ? 2 : 3);
+export const STAGE_LABEL = ['正常', '轻度失温', '中度失温 · 快保暖', '重度失温 · 危险'];
+export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+export function freshNeeds() {
+  return {
+    health: 100, stamina: 100, satiety: 100, hydration: 100, energy: 100, temp: 37,
+    tempStage: 0, change: 0, wet: 0,
+    zeroSatietySec: 0, zeroHydrationSec: 0, lastMealAt: -1, lastDrinkAt: -1,
+    warnings: [],
+  };
+}
+
+export function freshBody() {
+  return {
+    needs: freshNeeds(),
+    injuries: [],
+    warmUntilSim: 0,
+    protectionUntilSim: 0,
+    altitude: { cumAscent: 0, level: 0, highSec: 0, lowSec: 0, lastAlt: null },
+    warningHold: {},
+    trends: { temp: 0, satiety: 0, hydration: 0, energy: 0, stamina: 0, health: 0 },
+    activity: 'idle', activitySince: 0,
+    lastCause: '',
+  };
+}
+
+export function addInjury(p, type, { severity = 1, cause = '' } = {}) {
+  if (!p.injuries) p.injuries = [];
+  const existing = p.injuries.find((i) => i.type === type);
+  if (existing) {
+    existing.severity = Math.max(existing.severity, severity);
+    if (severity >= existing.severity) existing.treated = false;
+    return existing;
+  }
+  const injury = {
+    id: `${p.runId || 'run'}/injury/${type}/${p.injuries.length + 1}`,
+    type, severity, cause, treated: false, sinceSim: p.simSec || 0,
+  };
+  p.injuries.push(injury);
+  p.needs.lastCause = cause || type;
+  return injury;
+}
+
+export function injuryLabel(type) {
+  return { sprain: '扭伤', fracture: '骨折', frostbite: '冻伤', altitude: '高原反应' }[type] || type;
+}
+
+export function restrictions(p) {
+  let paceMul = 1, staminaRecoveryMul = 1, operationPenalty = 0, canSprint = true, canJump = true;
+  const energy = p.needs?.energy ?? 100;
+  if (energy < 45) paceMul *= 0.86 + 0.14 * (energy / 45);
+  for (const i of p.injuries || []) {
+    if (i.type === 'sprain') {
+      paceMul *= i.treated ? 0.88 : 0.72;
+      canSprint = false; canJump = false;
+    } else if (i.type === 'fracture') {
+      paceMul *= i.treated ? 0.66 : 0.3;
+      staminaRecoveryMul *= i.treated ? 0.8 : 0.55;
+      canSprint = false; canJump = false; operationPenalty += i.treated ? 0.1 : 0.25;
+    } else if (i.type === 'frostbite') {
+      staminaRecoveryMul *= i.treated ? 0.82 : 0.55;
+      operationPenalty += i.treated ? 0.1 : 0.22;
+    }
+  }
+  if (p.carryingId) {
+    paceMul *= 0.45; staminaRecoveryMul *= 0.5; canSprint = false; canJump = false; operationPenalty += 0.12;
+  }
+  const alt = p.altitude?.level || 0;
+  if (alt) {
+    paceMul *= [1, 0.93, 0.85, 0.76][alt];
+    operationPenalty += [0, 0.08, 0.17, 0.27][alt];
+  }
+  if (p.assisted) paceMul *= 0.82;
+  if (p.needs.stamina < 20) canSprint = false;
+  // 基础鞋磨损只降低抓地与步效，永不锁死移动；最低仍可缓慢行走。
+  const shoe = clamp(p.shoeDurability ?? 100, 10, 100) / 100;
+  paceMul *= 0.78 + 0.22 * shoe;
+  return { paceMul, staminaRecoveryMul, operationPenalty: clamp(operationPenalty, 0, 0.7), canSprint, canJump, shoeGrip: 0.55 + 0.45 * shoe };
+}
+
+export function eatDry(p) {
+  if (!p.inventory || !consume(p.inventory, 'food', 1)) return { ok: false, reason: '没有压缩食品' };
+  p.needs.satiety = clamp(p.needs.satiety + 35, 0, 100);
+  p.needs.lastMealAt = p.simSec;
+  recompute(p);
+  return { ok: true, kind: 'eat', satiety: 35 };
+}
+
+export function drinkWater(p) {
+  if (!drinkHalf(p.inventory)) return { ok: false, reason: '没有可饮用水' };
+  p.needs.hydration = clamp(p.needs.hydration + 30, 0, 100);
+  p.needs.lastDrinkAt = p.simSec;
+  recompute(p);
+  return { ok: true, kind: 'drink', hydration: 30 };
+}
+
+export function applyWarm(p, simSec, seconds = 300) {
+  p.warmUntilSim = Math.max(p.warmUntilSim || 0, simSec + seconds);
+}
+
+export function applyCooked(p, simSec) {
+  p.needs.satiety = clamp(p.needs.satiety + 45, 0, 100);
+  p.needs.lastMealAt = simSec;
+  applyWarm(p, simSec, 300);
+  recompute(p);
+}
+
+export function treatInjury(p, injuryId, healer = p) {
+  const inj = (p.injuries || []).find((i) => i.id === injuryId);
+  if (!inj) return { ok: false, reason: '没有找到该伤势' };
+  if (inj.treated) return { ok: false, reason: '该伤势已处理，仍需持续休养' };
+  const kitOwner = healer || p;
+  if (!consume(kitOwner.inventory, 'kit', 1)) return { ok: false, reason: '需要 1 个急救包' };
+  inj.treated = true;
+  inj.treatedAtSim = kitOwner.simSec ?? p.simSec;
+  recompute(kitOwner);
+  if (kitOwner !== p) recompute(p);
+  return { ok: true, kind: 'treat', injury: inj.type };
+}
+
+export function updateAltitude(p, dt, ctx) {
+  const alt = p.altitude;
+  if (!alt) return;
+  const a = ctx.alt ?? 0;
+  if (alt.lastAlt != null && a > alt.lastAlt) alt.cumAscent += a - alt.lastAlt;
+  alt.lastAlt = a;
+  const high = a >= 3400;
+  const energyLow = p.needs.energy < 75;
+  const primed = high && alt.cumAscent >= 180 && energyLow;
+  const risk = ctx.mode?.altitudeRisk ?? 1;
+  if (primed && ctx.moving) alt.highSec += dt * risk;
+  else if (primed) alt.highSec = Math.max(0, alt.highSec - dt * (ctx.sleeping ? 1.5 : .55));
+  else if (alt.highSec > 0) alt.highSec = Math.max(0, alt.highSec - dt * (ctx.moving ? 0.35 : 1.4));
+  if (!high && alt.lowSec < 120) alt.lowSec += dt;
+  else if (high) alt.lowSec = 0;
+  const prev = alt.level;
+  let level = alt.highSec >= 420 ? 3 : alt.highSec >= 160 ? 2 : alt.highSec >= 45 ? 1 : 0;
+  if (!high && alt.lowSec >= 60) {
+    // Below the ridge the previous episode must not return instantly on a small rise.
+    alt.highSec = Math.max(0, alt.highSec - dt * 3);
+    level = alt.highSec >= 420 ? 3 : alt.highSec >= 160 ? 2 : alt.highSec >= 45 ? 1 : 0;
+  }
+  alt.level = level;
+  if (level > prev) {
+    p.altitudeEvents = p.altitudeEvents || [];
+    p.altitudeEvents.push({ level, atSim: ctx.simSec, alt: a });
+    p.needs.lastCause = '高反';
+  }
+}
+
+export function updateWarnings(p) {
+  const n = p.needs, hold = p.warningHold || (p.warningHold = {});
+  const defs = [
+    ['health', n.health < 35, n.health > 42, '健康危急'],
+    ['temp', n.temp < 35.5, n.temp > 36.1, n.temp < 33.5 ? '重度失温' : '体温下降'],
+    ['stamina', n.stamina < 20, n.stamina > 30, '体力不足'],
+    ['satiety', n.satiety < 25, n.satiety > 32, '饥饿'],
+    ['hydration', n.hydration < 25, n.hydration > 32, '缺水'],
+    ['energy', n.energy < 20, n.energy > 28, '精力透支'],
+  ];
+  const list = [];
+  for (const [key, on, off, label] of defs) {
+    if (on) hold[key] = true;
+    else if (off) hold[key] = false;
+    if (hold[key]) list.push({ key, label, value: Math.round(n[key] ?? n.temp) });
+  }
+  if (p.altitude?.level > 0) list.push({ key: 'altitude', label: '高原反应 ' + p.altitude.level + ' 级', value: p.altitude.level });
+  for (const inj of p.injuries || []) if (!inj.treated) list.push({ key: 'injury-' + inj.type, label: injuryLabel(inj.type) + '未处理', value: inj.severity });
+  n.warnings = list;
+  return list;
+}
+
+// Instantaneous change (degrees per simulation second). Shared by the game
+// and placement preview. Guests receive the shelter of the tent they entered.
+export function heatRate(p, ctx) {
+  const n = p.needs, d = p.derived || derive(p.inventory,p.mode), mode = ctx.mode || MODES[p.mode] || MODES.trek;
+  const sleeping = !!ctx.sleeping || p.activity === 'sleeping';
+  const inside = !!ctx.inTent;
+  const moving = !!ctx.moving && !inside && !['down','trapped','evacuating'].includes(p.activity);
+  const sprinting = moving && !!ctx.sprinting;
+  // 体温：按秒热量净值标定（典型：暴露暴风夜无衣 -0.04°C/s ≈ -2.4°C/分钟；普通帐+普通睡袋风暴夜约 0 平衡；
+  // 高山帐+羽绒睡袋在风暴夜睡眠可 +0.012°C/s ≈ +0.7°C/分钟）。遮风、衣物、睡袋、睡眠与热食独立贡献。
+  const storm = clamp(ctx.storm || 0, 0, 1);
+  const altCold = clamp(((ctx.alt ?? 0) - 3100) / 900, 0, 1);
+  const wetPenalty = n.wet * 0.022;
+  const warmActive = (p.warmUntilSim || 0) > (ctx.simSec || 0);
+  // 外界冷负荷（每分钟 °C 需求）
+  let coldLoadPerMin = (storm * 1.55 + (ctx.night ? 0.78 : 0) + altCold * 0.32) * (mode.cold || 1);
+  coldLoadPerMin *= inside ? 0.22 : ctx.shelter === 'lee' ? 0.5 : ctx.shelter === 'camp' ? 0.42 : 1;
+  if (ctx.exposed && storm > 0.5) coldLoadPerMin *= 1.12; // 山脊暴露风道
+  // 装备保暖（每分钟 °C 抵消）
+  let insulPerMin = (d.insulation - 0.5) * 1.15 + (d.windproof || 0) * storm * 0.45;
+  // 无外套（仅有免费基础衣）时衣层差：down/shell 分别贡献保暖与防湿
+  if (d.down) insulPerMin += 0.42;
+  if (d.shell) insulPerMin += 0.12;
+  insulPerMin *= (1 - n.wet * 0.55);
+  const bagPerMin = sleeping
+    ? (d.bagId === 'downBag' ? 1.55 : d.bagId === 'bag' ? 1.0 : 0) * (1 - n.wet * 0.6)
+    : (d.bagId === 'downBag' ? 0.14 : d.bagId === 'bag' ? 0.08 : 0) * (1 - n.wet * 0.5);
+  const tentId = ctx.tentType || d.tentId;
+  const tentPerMin = inside ? (tentId === 'alpineTent' ? 1.35 : tentId === 'tent' ? 0.85 : 0) : ctx.shelter === 'lee' ? 0.25 : ctx.shelter === 'camp' ? 0.42 : 0;
+  const activityPerMin = inside ? 0 : (moving ? (sprinting ? 0.55 : 0.34) : -0.08); // 停步不动产热最少
+  const warmPerMin = warmActive ? 1.6 : 0;
+  const balancePerMin = insulPerMin + bagPerMin + tentPerMin + activityPerMin + warmPerMin - coldLoadPerMin - wetPenalty * 60 / 10;
+  let rate = balancePerMin / 60;
+  // 睡眠在低体温下仍缓慢回暖但受低温折半；极端环境强风下保温边际递减
+  if (n.temp < 33.5 && rate > 0 && !warmActive) rate *= 0.65;
+  if (n.temp >= 37 && rate > 0) rate = 0;
+  // 极端低温仍缓慢消耗，不会永远停在 37。
+  if (ctx.storm > 0.8 && ctx.exposed && !inside && !warmActive) rate = Math.min(rate, -0.00035);
+  return rate;
+}
+
+// 固定步长积分。ctx 由权威房间计算：天气、昼夜、遮蔽、帐篷、移动与海拔。
+export function stepNeeds(p, dt, ctx) {
+  if (!(dt > 0)) return p.needs;
+  const n = p.needs, d = p.derived || derive(p.inventory, p.mode), mode = ctx.mode || MODES[p.mode] || MODES.trek;
+  const day = mode.dayLen;
+  const sleeping = ctx.sleeping || p.activity === 'sleeping';
+  const building = p.activity === 'building';
+  const inside = !!ctx.inTent;
+  const moving = !!ctx.moving && !inside && p.activity !== 'down' && p.activity !== 'trapped' && p.activity !== 'evacuating';
+  const sprinting = moving && !!ctx.sprinting;
+  const carrying = !!p.carryingId;
+  let actMul = sleeping ? 0.4 : !moving ? (building ? 0.8 : 0.6) : sprinting ? 1.4 : 1;
+  const altLevel = p.altitude?.level || 0;
+  const fatigueMul = mode.fatigue * (ctx.night ? 1.12 : 1) * d.tier.moveCostMul;
+  const prev = { ...n };
+
+  // 食水：按模拟时长积分，休息/睡眠仍消耗。
+  let ds = (65 / day) * actMul;
+  let dh = (90 / day) * actMul;
+  if (n.temp < 33.5) { ds *= 0.8; dh *= 0.9; }
+  n.satiety = clamp(n.satiety - ds * dt, 0, 100);
+  n.hydration = clamp(n.hydration - dh * dt, 0, 100);
+
+  // 精力：常规行走约 80/日；短歇只能回到 45，连续睡眠更高。
+  // 常规行走每游戏日约 80（只有纯移动 actMul=1 时满额；室内非睡眠 0.45、睡眠由恢复抵消）
+  if (!sleeping && !moving && inside) actMul = 0.42;
+  let de = (80 / day) * actMul * fatigueMul * (1 + altLevel * 0.16 * (mode.altitudeRisk || 1));
+  if (inside) de *= 0.72;
+  const gameHourSim = day / 24;
+  if (sleeping) {
+    const bag = d.bagId === 'downBag' ? 1.12 : d.bagId === 'bag' ? 0.95 : 0.62;
+    const wetMul = 1 - 0.28 * n.wet * (d.bagId === 'downBag' ? 1.2 : 0.8);
+    const altRecovery = n.temp < 34.5 ? 0.5 : 1;
+    n.energy = clamp(n.energy + (12 / gameHourSim) * dt * bag * wetMul * altRecovery, 0, 100);
+    // 约 12 点/游戏小时（2 小时约 +24，乘睡袋与湿冷修正），连续睡眠效率高于站立短歇。
+  } else if (!moving && !building && n.energy < 45) {
+    // 短歇低于 45 可缓慢恢复到 45（约 1.5 游戏小时回满短歇上限，站立不能刷满全部精力）
+    n.energy = clamp(n.energy + (28 / gameHourSim) * dt, 0, 45);
+  }
+  n.energy = clamp(n.energy - de * dt, 0, 100);
+
+  // 湿冷：冲锋衣减缓风雪浸湿，帐篷内不继续被雨雪打湿；被动干燥受环境限制。
+  if (inside) n.wet = Math.max(0, n.wet - dt * 0.00022);
+  else if (ctx.storm > 0.05) {
+    const gain = 0.00155 * ctx.storm * (1 - d.wetResistance * 0.82) * (ctx.shelter === 'lee' ? 0.72 : 1);
+    n.wet = clamp(n.wet + gain * dt, 0, 1);
+  } else n.wet = Math.max(0, n.wet - dt * (ctx.night ? 0.00018 : 0.00042));
+  if (ctx.waterExposure) n.wet = clamp(n.wet + 0.004 * dt, 0, 1);
+
+  const rate = heatRate(p, ctx);
+  n.change = rate;
+  n.temp = clamp(n.temp + rate * dt, 29.5, 37.5);
+  n.tempStage = tempStageOf(n.temp);
+
+  // 持续饥渴归零：先预警，后损血；缺水更快。
+  if (n.satiety <= 0.001) n.zeroSatietySec += dt; else n.zeroSatietySec = Math.max(0, n.zeroSatietySec - dt * 2);
+  if (n.hydration <= 0.001) n.zeroHydrationSec += dt; else n.zeroHydrationSec = Math.max(0, n.zeroHydrationSec - dt * 2);
+  let harm = 0;
+  // 修正量纲：缺水和饥饿归零后按秒明显扣血（零水约 8 分钟致命，零粮约 22 分钟致命）。
+  if (n.zeroSatietySec > 90) harm += 0.035 * dt;
+  if (n.zeroHydrationSec > 30) harm += 0.105 * dt;
+  if (n.temp < 33.5) harm += (33.5 - n.temp) * 0.075 * dt;
+  if (ctx.freezing) harm += 0.008 * dt;
+  if (harm > 0) n.health = clamp(n.health - harm, 0, 100);
+  else if (n.satiety > 45 && n.hydration > 45 && n.temp > 35.5 && n.zeroSatietySec === 0 && n.zeroHydrationSec === 0) {
+    n.health = clamp(n.health + 0.012 * dt, 0, 100);
+  }
+
+  // 体力：受精力上限、食水、体温、伤势、负重与高反共同影响；固定步长。
+  const rest = restrictions(p);
+  const energyCap = 45 + 0.55 * n.energy;
+  const waterCap = n.hydration < 25 ? 0.78 : 1;
+  const cap = Math.min(100, energyCap * waterCap);
+  let staminaRate;
+  if (sleeping) staminaRate = 5.5 * rest.staminaRecoveryMul * (n.temp < 33.5 ? 0.5 : 1);
+  else if (!moving) staminaRate = 4.2 * rest.staminaRecoveryMul * (n.satiety < 25 ? 0.5 : 1) * (n.hydration < 25 ? 0.55 : 1);
+  else {
+    const slope = ctx.slope || 0;
+    // 平路正常步行接近收支平衡，陡坡/疾跑/负重/风雪快速消耗。
+    const climb = Math.max(0, slope - 0.08);
+    const baseRate = sprinting ? -3.2 : slope > 0.12 ? -climb * 4.2 : 0.34 - (ctx.storm || 0) * 0.12;
+    staminaRate = (baseRate * d.tier.moveCostMul) * (1 + (ctx.storm || 0) * 0.3) * (1 + altLevel * 0.1) - (carrying ? 0.9 : 0);
+    if (d.poles) staminaRate *= 0.92;
+  }
+  n.stamina = clamp(n.stamina + staminaRate * dt, 0, Math.max(1, cap));
+  if (n.stamina > cap) n.stamina = Math.max(cap, n.stamina - dt * 2.5);
+  p.lock = n.stamina <= 0.01 || n.energy <= 0.01;
+  if (n.stamina > 15 && n.energy > 5) p.lock = false;
+  p.fatigue = 100 - n.energy;
+  p.wet = n.wet;
+  p.temp = n.temp;
+  p.tempStage = n.tempStage;
+  p.change = n.change;
+
+  updateAltitude(p, dt, ctx);
+  const span = Math.max(dt, 1e-6);
+  n.trends = {
+    temp: n.temp - prev.temp, satiety: n.satiety - prev.satiety, hydration: n.hydration - prev.hydration,
+    energy: n.energy - prev.energy, stamina: n.stamina - prev.stamina, health: n.health - prev.health,
+    perSec: {
+      temp: (n.temp - prev.temp) / span, satiety: (n.satiety - prev.satiety) / span,
+      hydration: (n.hydration - prev.hydration) / span, energy: (n.energy - prev.energy) / span,
+      stamina: (n.stamina - prev.stamina) / span, health: (n.health - prev.health) / span,
+    },
+  };
+  updateWarnings(p);
+  return n;
+}
+
+export function isFatalDown(p) {
+  return p.needs.temp <= 30 || p.needs.health <= 0.01;
+}
+
+export function downCause(p, fallCritical = false) {
+  if (fallCritical) return 'fall';
+  if (p.needs.temp <= 30) return 'hypothermia';
+  if (p.needs.health <= 0.01) return 'health';
+  return 'lost';
+}
+
+export function reviveNeeds(p, simSec, { rescue = false } = {}) {
+  const n = p.needs;
+  if (rescue) {
+    n.health = Math.max(n.health, 38);
+    n.temp = Math.max(n.temp, 34.5);
+    n.stamina = Math.max(n.stamina, 45);
+    n.energy = Math.max(n.energy, 30);
+    p.protectionUntilSim = simSec + 15;
+  }
+  p.lock = false;
+  updateWarnings(p);
+}
+
+export function effectiveCap(p) {
+  const n = p.needs;
+  return Math.min(100, (45 + 0.55 * n.energy) * (n.hydration < 25 ? 0.78 : 1));
+}

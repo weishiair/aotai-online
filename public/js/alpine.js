@@ -1,0 +1,233 @@
+import * as THREE from 'three';
+import { WORLD_W, WORLD_D } from '/shared/mountain.js';
+
+async function table(name, w, h, repeat) {
+  const res = await fetch('/art/' + name + '.bin');
+  if (!res.ok) throw Error('无法加载山景数据 ' + name);
+  const data = new Uint8Array(await res.arrayBuffer());
+  if (data.length !== w * h * 4) throw Error('山景数据不完整 ' + name);
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export const presets = [
+  {
+    label: '流畅',
+    ratio: 1,
+    range: 0.52,
+    density: 0.48,
+    shadow: 0,
+    steps: 0,
+    mirror: 0,
+    desc: '简化云雾和草木，关闭实时阴影',
+  },
+  {
+    label: '标准',
+    ratio: 1.25,
+    range: 0.76,
+    density: 0.74,
+    shadow: 1024,
+    steps: 3,
+    mirror: 0,
+    desc: '山体遮光、动态云影和近景阴影',
+  },
+  {
+    label: '高画质',
+    ratio: 1.65,
+    range: 1,
+    density: 1,
+    shadow: 2048,
+    steps: 6,
+    mirror: 384,
+    desc: '完整植被、山间流雾和湖面倒影',
+  },
+  {
+    label: '极致',
+    ratio: 2,
+    range: 1.42,
+    density: 1,
+    shadow: 3072,
+    steps: 12,
+    mirror: 768,
+    desc: '延长植被视距，精细光束、阴影和倒影',
+  },
+];
+export function savedQuality() {
+  try {
+    const s = localStorage.getItem('aotai.scenery');
+    if (s !== null && /^[0-3]$/.test(s)) return Number(s);
+  } catch {}
+  return matchMedia('(pointer:coarse)').matches ? 1 : 2;
+}
+export function bindQuality(world) {
+  const menu = document.querySelector('#quality'),
+    options = document.querySelector('#qualityOptions');
+  for (const [i, p] of presets.entries()) {
+    menu.add(new Option(p.label, String(i)));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = p.label;
+    b.addEventListener('click', () => select(i));
+    options.appendChild(b);
+  }
+  function select(i, persist = true) {
+    menu.value = String(i);
+    world.setQuality(i);
+    Array.from(options.children).forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+    document.querySelector('#qualityNote').textContent = presets[i].desc;
+    if (persist)
+      try {
+        localStorage.setItem('aotai.scenery', String(i));
+      } catch {}
+  }
+  menu.addEventListener('change', () => select(Number(menu.value)));
+  select(savedQuality(), false);
+}
+
+const env = {
+  uHorizon: { value: null },
+  uField: { value: null },
+  uSunPath: { value: new THREE.Vector3() },
+  uVapor: { value: new THREE.Color() },
+  uTint: { value: new THREE.Color() },
+  uSkyLight: { value: 1 },
+  uCloudTime: { value: 0 },
+  uTempest: { value: 0 },
+  uSteps: { value: 6 },
+  uDetail: { value: 2 },
+};
+export async function loadAlpine() {
+  [env.uHorizon.value, env.uField.value] = await Promise.all([
+    table('ridgelight', 1025, 513, false),
+    table('strata', 512, 512, true),
+  ]);
+}
+export function lightAlpine(quality, time, sun, day, storm, colors) {
+  env.uSunPath.value.copy(sun);
+  env.uVapor.value.copy(colors.cloud);
+  env.uTint.value.copy(colors.sun);
+  env.uSkyLight.value = day;
+  env.uTempest.value = storm;
+  env.uCloudTime.value = time;
+  env.uSteps.value = presets[quality].steps;
+  env.uDetail.value = quality;
+}
+
+// The same world-space cloud field shades the surface and modulates the
+// scattered light along the eye ray. The player and path stay clear nearby.
+const air = `
+ uniform sampler2D uHorizon, uField;
+ uniform vec3 uSunPath, uVapor, uTint;
+ uniform float uSkyLight, uCloudTime, uTempest, uDetail;
+ uniform int uSteps;
+ varying vec3 vAlpine;
+ float cloudCover(vec3 p){
+   vec2 uv=(p.xz+uSunPath.xz*(260.-p.y)*.63-vec2(2.7,.78)*uCloudTime)*.00054;
+   vec2 n=texture2D(uField,uv).rg;
+   return smoothstep(.39,.65,n.r*.82+n.g*.18);
+ }
+ vec4 reliefAt(vec3 p){
+   vec2 uv=p.xz/vec2(${WORLD_W.toFixed(4)},${WORLD_D.toFixed(4)})+.5;
+   return texture2D(uHorizon,(uv*vec2(1024.,512.)+.5)/vec2(1025.,513.));
+ }
+ float horizonLight(vec4 ridge){
+   float horizon=mix(ridge.g,ridge.r,smoothstep(-.12,.12,uSunPath.x));
+   return smoothstep(horizon-.063,horizon+.074,uSunPath.y);
+ }
+ vec3 airLight(vec3 color,vec3 p){
+   vec3 d=p-cameraPosition;
+   float dist=length(d);
+   if(dist<18. || uTempest>.92)return color;
+   vec3 ray=d/max(dist,.1);
+   float forwardSun=max(0.,dot(ray,uSunPath));
+   float gold=(1.-smoothstep(.035,.52,uSunPath.y))*smoothstep(-.09,.08,uSunPath.y);
+   float low=1.-smoothstep(34.,170.,(cameraPosition.y+p.y)*.5);
+   float depth=1.-exp(-max(0.,dist-22.)*(.00052+.00054*low));
+   vec3 scatter=mix(vec3(.106,.157,.26),vec3(.475,.635,.798),uSkyLight);
+   scatter+=vec3(.42,.156,.045)*gold*pow(forwardSun,3.);
+   color=mix(color,scatter,depth*.8*(1.-uTempest));
+   if(uSteps==0 || dist<46.)return color;
+   float fogSum=0.,shaft=0.;
+   float endD=min(dist,1720.);
+   float seg=(endD-38.)/float(uSteps);
+   float beam=pow(forwardSun,5.)*(.26+.74*gold)*smoothstep(-.02,.15,uSunPath.y);
+   for(int i=0;i<12;i++){
+     if(i>=uSteps)break;
+     vec3 q=cameraPosition+ray*(38.+(float(i)+.5)*seg);
+     vec2 drift=vec2(2.25,.62)*uCloudTime;
+     vec2 uv=(q.xz-drift)*.00136;
+     vec2 vap=texture2D(uField,uv,-1.).rg;
+     float fine=texture2D(uField,uv*2.64+q.y*.0022+drift*.00073).g;
+     float billow=vap.r*.68+vap.g*.14+fine*.18;
+     float top=78.+144.*(billow-.45)+10.*gold;
+     float veil=1.-smoothstep(top-45.,top+29.,q.y);
+     float ribbon=(1.-smoothstep(2.,18.,abs(q.y-143.+(vap.g-.5)*63.)))*smoothstep(.44,.65,billow);
+     float moisture=veil*smoothstep(.355,.685,billow)+ribbon*.37;
+     fogSum+=moisture;
+     if(beam>.018)shaft+=(1.-cloudCover(q))*(.42+moisture);
+   }
+   float fog=(1.-exp(-fogSum*seg*.0036))*smoothstep(46.,171.,dist);
+   vec3 mist=mix(scatter,uVapor,.61)+gold*vec3(.21,.055,.014)*forwardSun;
+   color=mix(color,mist,fog*(1.-uTempest)*.86);
+   color+=uTint*beam*(1.-exp(-shaft*seg*.0029))*.32*(1.-uTempest);
+   return color;
+ }
+`;
+export function weatherSurface(shader, terrain = false) {
+  Object.assign(shader.uniforms, env);
+  shader.vertexShader =
+    'varying vec3 vAlpine;\n' +
+    shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `
+   #include <project_vertex>
+   vec4 alpineWorld=vec4(transformed,1.);
+   #ifdef USE_INSTANCING
+   alpineWorld=instanceMatrix*alpineWorld;
+   #endif
+   vAlpine=(modelMatrix*alpineWorld).xyz;
+ `,
+    );
+  shader.fragmentShader =
+    air +
+    shader.fragmentShader
+      .replace(
+        '#include <lights_fragment_end>',
+        `
+   #include <lights_fragment_end>
+   vec4 ridgeLight=reliefAt(vAlpine);
+   float cover=cloudCover(vAlpine);
+   float sunlight=horizonLight(ridgeLight);
+   float fadeSky=uSkyLight*(1.-uTempest);
+   float sunlightMask=(1.-.43*cover)*mix(.43,1.,sunlight);
+   reflectedLight.directDiffuse*=mix(vec3(1.),mix(vec3(.68,.8,1.),vec3(1.),sunlight)*sunlightMask,fadeSky);
+   reflectedLight.indirectDiffuse*=1.-ridgeLight.b*(.35+.18*step(1.5,uDetail));
+   float alpineGlow=(1.-smoothstep(.04,.4,uSunPath.y))*smoothstep(-.08,.1,uSunPath.y);
+   reflectedLight.directDiffuse*=mix(vec3(1.),vec3(1.69,1.12,.83),alpineGlow*sunlight*(1.-uTempest));
+ `,
+      )
+      .replace(
+        '#include <fog_fragment>',
+        `
+   gl_FragColor.rgb=airLight(gl_FragColor.rgb,vAlpine);
+   #include <fog_fragment>
+ `,
+      );
+  if (!terrain) return;
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <normal_fragment_maps>',
+    `
+   #include <normal_fragment_maps>
+   vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+   vec3 a=cross(dy,normal), b=cross(normal,dx);
+   float det=dot(dx,a);
+   vec3 perturb=sign(det)*(dFdx(rockBump)*a+dFdy(rockBump)*b)/max(.0000001,abs(det));
+   normal=normalize(normal-perturb/max(1.,length(perturb)*4.));
+ `,
+  );
+}

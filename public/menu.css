@@ -1,0 +1,174 @@
+:root {
+  --amber: #ffd49d;
+  --ink: #101e2a;
+  --song: "Songti SC", STSong, "Noto Serif CJK SC", SimSun, serif;
+}
+button, input { font-family: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+svg.icon, #joinOverlay svg {
+  fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65;
+  flex: none; pointer-events: none;
+}
+.icon { width: 18px; height: 18px; }
+@keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; } }
+
+#joinOverlay {
+  --gutter: clamp(40px, 8vw, 190px);
+  position: fixed; inset: 0; z-index: 50; isolation: isolate; overflow: auto;
+  display: flex; flex-direction: column; padding: 0 var(--gutter); color: #fffaf1;
+  background: #10202d;
+}
+#joinOverlay::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background:
+    linear-gradient(0deg, #05121ee6, transparent 24%),
+    linear-gradient(90deg, #061522da, #0b1d2f96 29%, transparent 58%),
+    url(/art/dawn.jpg) 62% 52% / cover;
+}
+.join-content { width: clamp(352px, 28vw, 440px); margin: auto 0; padding: 56px 0 24px; animation: rise .65s ease-out; }
+.masthead { margin-bottom: clamp(30px, 6vh, 76px); text-shadow: 0 3px 28px #12233375; }
+.eyebrow, .itinerary, .equipment, .name-field, #joinOverlay footer, #fieldGuide { display: flex; align-items: center; }
+.eyebrow { gap: 14px; color: var(--amber); font: 600 11px/1.2 Georgia,serif; letter-spacing: .32em; }
+.ridge { width: 46px; }
+#gameTitle {
+  display: flex; align-items: center; gap: .12em; margin: .14em 0 .24em -.035em;
+  font: 900 clamp(84px,7.65vw,119px)/1.1 var(--song); letter-spacing: .08em;
+}
+#gameTitle span {
+  border: 1px solid #ffc7a880; padding: .28em .15em; color: #fff1d0; background: #b84026;
+  writing-mode: vertical-rl; font: 700 .18em/1.12 var(--song); letter-spacing: .12em;
+  transform: rotate(3deg); border-radius: 3px;
+}
+.itinerary { font: 600 15px var(--song); letter-spacing: .2em; gap: 14px; }
+.itinerary i { width: 42px; height: 1px; background: #fdd29e80; position: relative; }
+.itinerary i::before { content: ""; position: absolute; left: 0; top: -2px; width: 5px; height: 5px; transform: rotate(45deg); background: var(--amber); }
+.itinerary i:last-of-type { transform: rotate(180deg); }
+.itinerary b { color: var(--amber); font: 500 13px Georgia,serif; letter-spacing: .16em; }
+.preparation { font-size: 13px; font-weight: 500; letter-spacing: .12em; }
+.name-field, .loadout-card, #offlineBtn {
+  color: #f3f6f7; border-radius: 6px; background: #10202ebf; border: 1px solid #cedae04d;
+  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+}
+.name-field { margin-top: 10px; padding: 0 16px; gap: 12px; color: #ced8dd; }
+.name-field:focus-within { border-color: var(--amber); }
+#joinName { flex: 1; min-width: 0; height: 46px; font-size: 16px; background: none; outline: 0; border: 0; color: white; }
+.pencil { opacity: .7; width: 15px; }
+.equipment { margin: 24px 0 10px; justify-content: space-between; }
+#packInfo { font-size: 12px; font-weight: 400; letter-spacing: .04em; color: #e1e6e8; }
+#loadoutCards { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+#joinOverlay button { cursor: pointer; transition: color .2s, background-color .2s, border-color .2s, transform .2s; }
+.loadout-card {
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 9px;
+  height: clamp(80px,11vh,100px); font-size: 14px; letter-spacing: .07em;
+}
+.loadout-card svg { width: 30px; height: 30px; }
+.loadout-card:hover, #offlineBtn:hover { border-color: #ffdfa9ab; background-color: #2b3943; }
+.loadout-card.selected { color: var(--amber); background: #493827db; border-color: #ffc181; }
+.loadout-card.selected::after { content: ""; position: absolute; right: 9px; top: 9px; width: 8px; height: 4px; border: solid; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+#joinBtn {
+  display: block; width: 100%; margin-top: 24px; position: relative; height: 54px; border-radius: 5px;
+  color: #271b12; background: #ffb16a; background-image: linear-gradient(108deg, #ffe2a980, transparent);
+  border: 1px solid #ffdfaa70; box-shadow: 0 5px 24px #100c082b;
+  font-size: 17px; letter-spacing: .32em; font-weight: 650;
+}
+#joinBtn svg { position: absolute; right: 20px; top: 50%; width: 26px; transform: translateY(-50%); transition: right .25s; }
+#joinBtn:enabled:hover { background-color: #ffd098; }
+#joinBtn:enabled:hover svg { right: 15px; }
+#joinBtn:disabled { opacity: .66; }
+#offlineBtn { width: 100%; padding: 10px; margin-top: 8px; }
+#joinStatus { margin-top: 9px; color: var(--amber); font-size: 12px; min-height: 18px; }
+#joinOverlay footer { justify-content: space-between; gap: 16px; padding-bottom: max(26px,env(safe-area-inset-bottom)); color: #cdd5db; font-size: 12px; letter-spacing: .09em; }
+#fieldGuide { color: #fff7e9; background: transparent; border: none; font-size: 14px; gap: 9px; letter-spacing: .12em; padding: 12px 0; white-space: nowrap; }
+#fieldGuide:hover { color: var(--amber); }
+@media (max-height: 730px) {
+  .join-content { padding: 24px 0 0; }
+  #gameTitle { font-size: 75px; }
+  .masthead { margin-bottom: 24px; }
+  .equipment { margin-top: 16px; }
+  #joinBtn { margin-top: 16px; height: 48px; }
+  #joinOverlay footer { padding-bottom: 8px; }
+}
+@media (max-aspect-ratio: 1/1), (max-width: 690px) {
+  #joinOverlay { --gutter: 6vw; }
+  #joinOverlay::before {
+    background: linear-gradient(0deg,#081725 15%,#0c1b2be8 40%, transparent 62%),
+      linear-gradient(110deg,#08192cc7, transparent 46%),url(/art/dawn.jpg) 70% 0 / auto 66% no-repeat;
+  }
+  .join-content { width: 100%; padding: 0; display: flex; flex-direction: column; flex: 1; }
+  .masthead { margin: 0 0 auto; padding: max(6vh,28px) 0 24px; }
+  #gameTitle { font-size: clamp(50px,14.5vw,84px); margin: .25em 0; }
+  .eyebrow { font-size: 9px; gap: 9px; }
+  .ridge { width: 32px; }
+  .itinerary { gap: 9px; font-size: 13px; }
+  .itinerary i { width: 24px; }
+  .itinerary b { font-size: 11px; }
+  .preparation { width: min(100%,460px); margin: 0 auto; }
+  #joinOverlay footer { font-size: 10px; gap: 8px; letter-spacing: 0; padding-bottom: max(8px,env(safe-area-inset-bottom)); }
+  #fieldGuide { font-size: 12px; gap: 5px; letter-spacing: 0; }
+  .loadout-card { font-size: 13px; height: 80px; }
+  #packInfo { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+#previewBtn { background: none; border: none; color: var(--amber); font: inherit; letter-spacing: inherit; display: flex; align-items: center; gap: 7px; }
+#previewBtn:hover { color: white; }
+#fitting {
+  margin: auto; position: relative; overflow: hidden; color: #f5f3eb; text-align: center;
+  width: min(450px,94vw); max-height: 96dvh; background: #102131;
+  border: 1px solid #ffffff40; border-radius: 12px; box-shadow: 0 24px 68px #0007;
+  padding: 0 0 22px; overflow-y: auto;
+}
+#fitting::backdrop { background: #091421ba; backdrop-filter: blur(9px); }
+#fitting button { cursor: pointer; transition: color .2s; }
+#fitting .modal-close { position: absolute; right: 15px; top: 15px; z-index: 1; }
+#fitting .turntable { height: min(54dvh,490px); touch-action: none; cursor: grab; position: relative; }
+#fitting .turntable:active { cursor: grabbing; }
+.turntable::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 22% 4% at 50% 92%, #0006, transparent),
+    linear-gradient(transparent 75%, #102131),radial-gradient(ellipse at center,transparent 50%,#06152288);
+}
+#fitting .previous, #fitting .next {
+  width: 44px; height: 54px; background: none; border: none; color: #f6d6ad; font: 34px Georgia,serif;
+  position: absolute; top: min(25dvh,220px); left: 12px;
+}
+#fitting .next { left: auto; right: 12px; }
+#fitting .previous:hover, #fitting .next:hover { color: white; }
+.rotateHint { color: #b4c2cd; font-size: 12px; }
+#modelName { margin: 20px auto 5px; font: 700 24px var(--song); letter-spacing: .12em; }
+.specs { color: #e7d6bf; font-size: 13px; }
+#fitting .choose { margin-top: 20px; width: 75%; background: #ffc180; border: none; color: #281e16; padding: 12px 0; border-radius: 5px; font-size: 15px; font-weight: 600; letter-spacing: .14em; }
+#fitting .choose:hover { background: #ffcf9c; }
+
+.choices {display:grid; grid-template-columns:1.32fr 1fr; gap:10px; margin-top:18px}
+.choices select, #journal select {
+  padding:0 8px; margin-top:7px; height:41px; width:100%; border-radius:6px;
+  font-family:inherit;font-size:13px; color:#ffedcf; border:1px solid #d4e3ed5c; background:#142533eb; cursor:pointer;
+}
+.join-content {padding-top:28px;padding-bottom:6px}
+.masthead {margin-bottom:clamp(18px,3.8vh,42px)}
+@media(max-height:850px){.equipment,.choices,#joinBtn {margin-top:12px}.join-content{padding-top:16px}}
+
+.quality-label {
+  position:absolute; top:max(22px,env(safe-area-inset-top));right:var(--gutter);z-index:1;
+  display:flex;gap:8px;align-items:center;color:#fff5e6;background:#10202eb8;
+  padding:0 10px 0 14px;border:1px solid #f6e5c94d;border-radius:7px;
+  backdrop-filter:blur(9px);font-size:13px;letter-spacing:.1em;
+}
+#quality {background:transparent;color:var(--amber);border:0;height:39px;font:inherit;cursor:pointer;}
+#quality option {color:#ffeacf;background:#172b3a}
+.graphics {margin:0 0 16px;display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:center;color:#f2dfca;font-size:14px}
+#qualityOptions {display:flex;gap:4px}
+#qualityOptions button {flex:1;color:#e4edf3;background:#20384c;border:1px solid transparent;border-radius:5px;height:36px;font-size:13px;cursor:pointer}
+#qualityOptions button[aria-pressed=true]{border-color:#eba96c;color:#ffce9d;background:#47352a}
+#performanceNote {grid-column:1/-1; font-variant-numeric: tabular-nums; color:#f4d4a9;}
+#performanceNote:empty {display:none}
+#qualityNote {grid-column:2;color:#adbecd}
+@media(max-width:690px){
+ .quality-label {top:max(13px,env(safe-area-inset-top));gap:4px;font-size:12px;padding:0 6px;letter-spacing:0}
+ .quality-label svg{display:none}
+ #quality{height:34px}
+ .graphics{gap:6px 8px}
+ #qualityOptions button{padding:0 2px;font-size:12px}
+}

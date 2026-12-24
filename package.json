@@ -1,0 +1,13 @@
+{
+  "name": "aotai-online",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "鳌太线 · 虚拟秦岭山行，生存穿越（离线独行与局域网联机）",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node scripts/test-v13.mjs rules room",
+    "test:all": "node scripts/test-v13.mjs all",
+    "matrix": "node scripts/test-v13.mjs matrix"
+  }
+}

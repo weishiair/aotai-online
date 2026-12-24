@@ -1,0 +1,34 @@
+  PASS     rules:test-rules           (0.7s)
+  PASS     rules:controls             (0.1s)
+  PASS     rules:fork-F01             (0.1s)
+  PASS     rules:coop-replay          (0.1s)
+  PASS     room:test-net-v2           (53.0s)
+  PASS     matrix:60-and-extra        (11.6s)
+合计：PASS 6，FAIL 0，UNTESTED 0
+PASS mode-isolation-online-counts: A=同行 2 B=同行 2 C=同行 1
+PASS offline status, weather, steady, targets, sleep, 10 tent entries, packing and reload
+PASS online, map tracking, same-position entry, shared stove (A food 7→6, B fuel 12→11), pack cancel and confirm
+PASS disconnect, resume, online exit confirmation, original offline slot intact, restart clears both slots
+Browser errors []
+[v13] spawn 180 frames: {"frames":180,"avgMs":16.63,"medianMs":16.7,"p95Ms":16.7,"maxMs":16.8,"mem":{"usedMB":86.8}}
+[v13] 10x map toggle: memBefore=86.8MB memAfter=88.4MB
+[v13] audio: "ok(no-global-debug-hook)"
+[v13] ERRORS=0
+  PASS     browser:offline            (18.9s)
+  PASS     browser:online             (14.1s)
+  PASS     browser:narrative-audio    (3.3s)
+  PASS     browser:journey            (58.6s)
+  PASS     browser:perf               (6.6s)
+合计：PASS 5，FAIL 0，UNTESTED 0
+PASS crosswind spawn { steady: false }
+PASS crosswind center { steady: false }
+PASS crosswind center { steady: true }
+PASS ice spawn { steady: false }
+PASS ice center { steady: false }
+PASS ice center { steady: true }
+PASS whiteout spawn { steady: false }
+PASS whiteout center { steady: false }
+PASS whiteout center { steady: true }
+PASS rockfall spawn { steady: false }
+PASS rockfall center { steady: false }
+PASS rockfall center { steady: true }

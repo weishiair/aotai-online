@@ -1,0 +1,57 @@
+// Run from the extracted Windows bundle via the source tree's room-test.mjs.
+// Only visible controls and rendered page state are used here.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {launch,origin,validate,errors} from './browser.mjs';
+const dir=process.env.OUT||'docs/tests/v14/portable';
+fs.mkdirSync(dir,{recursive:true});
+const browser=await launch();
+try {
+  const tab=await browser.newPage({viewport:{width:1440,height:900}});
+  tab.setDefaultTimeout(14000);
+  tab.on('pageerror',e=>errors.push(e.message));
+  tab.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url())});
+  await tab.goto(origin);
+  await tab.waitForFunction(()=>document.querySelector('#joinStatus').innerText.includes('山脉已就绪'));
+  assert.match(await tab.title(),/1\.4\.0/);
+  await tab.selectOption('#shopFrameLimit','30');
+  await tab.click('#offlineBtn');
+  await tab.waitForSelector('#hud');
+  assert.match(await tab.innerText('#netText'),/离线独行/);
+  await tab.keyboard.down('w');
+  await tab.waitForTimeout(2900);
+  await tab.keyboard.up('w');
+  await tab.keyboard.press('h');
+  await tab.waitForSelector('#lampBtn[aria-pressed=true]');
+  await tab.keyboard.press('m');
+  await tab.waitForSelector('#mapOverlay');
+  await tab.keyboard.press('Escape');
+  await tab.click('#guideBtn');
+  assert.equal(await tab.inputValue('#frameLimit'),'30');
+  await tab.selectOption('#frameLimit','60');
+  await tab.click('#guideClose');
+  await tab.waitForTimeout(1800);
+  await tab.click('#guideBtn');
+  await tab.waitForFunction(()=>document.querySelector('#performanceSummary').innerText.includes('多档混合'));
+  await tab.screenshot({path:dir+'/guide.jpg',quality:92});
+  console.log('PASS 1.4 offline, lamp, map and in-game limit change');
+  await tab.reload();
+  await tab.waitForSelector('#continueBtn');
+  assert.equal(await tab.inputValue('#shopFrameLimit'),'60');
+  await tab.click('#continueBtn');
+  await tab.waitForSelector('#hud');
+  assert.match(await tab.innerText('#netText'),/离线独行/);
+  await tab.reload();
+  await tab.click('#classicLink');
+  await tab.waitForFunction(()=>document.querySelector('#joinStatus').innerText.includes('经典高山段'));
+  assert.match(await tab.title(),/经典/);
+  await tab.goto(origin);
+  await tab.waitForFunction(()=>document.querySelector('#joinStatus').innerText.includes('就绪'));
+  await tab.click('#joinBtn');
+  await tab.waitForSelector('#hud');
+  await tab.waitForFunction(()=>document.querySelector('#netText').innerText.includes('已连接'));
+  await tab.waitForTimeout(1200);
+  await tab.screenshot({path:dir+'/online.jpg',quality:91});
+  validate();
+  console.log('PASS continue, classic entry, online connection and assets');
+} finally {await browser.close()}

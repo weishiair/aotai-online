@@ -1,0 +1,8 @@
+
+════════════════ 汇总 ════════════════
+  PASS     rules:test-rules           (0.7s)
+  PASS     rules:controls             (0.1s)
+  PASS     rules:fork-F01             (0.2s)
+  PASS     rules:coop-replay          (0.1s)
+  PASS     room:test-net-v2           (53.0s)
+合计：PASS 5，FAIL 0，UNTESTED 0

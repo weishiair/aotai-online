@@ -1,0 +1,48 @@
+Rows at 500 m = game km | game | DEM | min | mean | max | DEM minus ring mean (m) | number higher out of 72
+Segments = middle | earlier ridge | later ridge
+GLO-30, resampled in game
+median |DEM - game| mid (m) 1.4
+fraction below 3000, mid 0.8582
+radius 250 samples >50m above / >50m below / rest [(2109, 384, 310, 1415), (785, 102, 47, 636), (463, 56, 7, 400)]
+31.98 km: center minus ring mean, higher count -53 56
+radius 500 samples >50m above / >50m below / rest [(2109, 748, 627, 734), (785, 264, 178, 343), (463, 183, 50, 230)]
+31.98 km: center minus ring mean, higher count -158 67
+8.87 3447 3448 3179 3370 3484 78 16
+16.72 3495 3496 3149 3329 3492 167 0
+18.94 2359 2358 2229 2515 2715 -157 60
+21.39 2239 2238 2084 2385 2601 -148 55
+24.74 2903 2903 2555 2702 2997 201 9
+27.28 2184 2184 2099 2323 2496 -139 62
+31.98 2043 2043 1972 2201 2350 -158 67
+34.66 2382 2383 2320 2546 2730 -163 66
+37.8 3418 3420 3118 3397 3518 23 36
+42.44 3753 3754 3437 3571 3688 183 0
+43.5 3548 3549 3205 3443 3640 105 15
+radius 1000 samples >50m above / >50m below / rest [(2109, 947, 773, 389), (785, 484, 101, 200), (463, 379, 0, 84)]
+31.98 km: center minus ring mean, higher count -285 65
+Terrarium z13
+median |DEM - game| mid (m) 8.6
+fraction below 3000, mid 0.8573
+radius 250 samples >50m above / >50m below / rest [(2109, 403, 334, 1372), (785, 82, 50, 653), (463, 55, 2, 406)]
+31.98 km: center minus ring mean, higher count -51 55
+radius 500 samples >50m above / >50m below / rest [(2109, 781, 628, 700), (785, 270, 172, 343), (463, 184, 45, 234)]
+31.98 km: center minus ring mean, higher count -153 66
+8.87 3447 3451 3186 3372 3487 79 16
+16.72 3495 3482 3138 3291 3413 191 0
+18.94 2359 2362 2210 2527 2716 -165 62
+21.39 2239 2252 2077 2379 2599 -128 52
+24.74 2903 2897 2565 2700 2997 198 8
+27.28 2184 2185 2097 2325 2503 -141 62
+31.98 2043 2049 1978 2202 2362 -153 66
+34.66 2382 2378 2301 2547 2733 -169 64
+37.8 3418 3421 3127 3397 3516 24 36
+42.44 3753 3754 3436 3571 3680 183 0
+43.5 3548 3530 3218 3445 3637 85 20
+radius 1000 samples >50m above / >50m below / rest [(2109, 958, 761, 390), (785, 482, 95, 208), (463, 380, 0, 83)]
+31.98 km: center minus ring mean, higher count -284 66
+Water elevation (game metres) 3536
+Game radius | base DEM range | runtime ground range | delta range (m)
+0 (3478.2, 3478.2) (3532.0, 3532.0) (53.8, 53.8)
+96 (3394.3, 3561.3) (3532.0, 3553.0) (-18.9, 146.6)
+160 (3349.4, 3616.6) (3507.0, 3614.0) (-6.3, 158.6)
+264 (3291.3, 3668.3) (3293.0, 3664.0) (-8.0, 5.3)

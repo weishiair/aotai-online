@@ -1,0 +1,65 @@
+--- a/public/js/main.js
++++ b/public/js/main.js
+@@ -1867,12 +1867,11 @@
+   s.x = state.pos.x; s.z = state.pos.z; s.y = state.pos.y;
+   s._alt = worldYToAlt(state.pos.y);
+   s._mileage = mileage(s.progress || { stage: 'ridge' }, state.pos, s.outcome === 'lake') / ROUTE_LENGTH;
+-  if (s.weather) {
+-    const remain = Math.max(0, (s.weather.remainSec ?? 0) - (performance.now() - state.weatherRecvAt) / 1000);
+-    s.weather.remainSec = remain;
+-  }
+   ui.updateNeedsHUD(s, { mode: state.mode, offline: state.offline, simSec: s.simSec });
+-  ui.updateProgressHUD(s, state.pos, s.simSec || 0);
++  // 直接使用本帧的天气采样，避免重复扣时或改写房间快照。
++  ui.updateProgressHUD(s, state.pos, s.simSec || 0, {
++    phase: state.weatherPhase, remainSec: state.weatherRemainSec,
++  });
+   ui.setOnline(remotes.size + 1);
+ 
+   // 罗盘
+--- a/public/js/hud-v13.js
++++ b/public/js/hud-v13.js
+@@ -241,7 +241,11 @@
+   if ($('tempFill')) $('tempFill').style.width = `${Math.max(0, Math.min(100, ((n.temp ?? 37) - 29.5) / 8 * 100))}%`;
+ }
+ 
+-export function updateProgressHUD(s, pos, simSec) {
++function countdownSeconds(value) {
++  return Number.isFinite(value) ? Math.max(0, Math.ceil(value)) : '—';
++}
++
++export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
+   if (!s) return;
+   let best = null, bd = 90;
+   for (const w of WAYPOINTS) {
+@@ -266,14 +270,19 @@
+     const span = $('campBtn').querySelector('.ctrl-label') || $('campBtn').querySelector('span');
+     if (span) span.textContent = s.tentId ? '帐内' : s.task?.kind === 'build' ? '搭建中' : '扎营';
+   }
+-  const wPhase = s.weather?.phase || 'sunny';
++  const wPhase = weather?.phase || 'sunny';
+   $('stormBadge')?.toggleAttribute('hidden', wPhase !== 'storm');
+   if ($('weatherBanner')) {
+     const b = $('weatherBanner');
+     if (wPhase === 'sunny') b.hidden = true;
+     else {
+       b.hidden = false; b.className = wPhase;
+-      b.textContent = wPhase === 'storm' ? `❄ 白毛风肆虐 · 预计剩 ${s.weather.remainSec} 秒 · 找背风处扎营` : `⚠ 变天预警 · 约 ${s.weather.remainSec} 秒后进风雪`;
++      const seconds = countdownSeconds(weather?.remainSec);
++      const advice = s.tentId ? '留意帐篷耐久' : '找背风处扎营';
++      const text = wPhase === 'storm'
++        ? `❄ 白毛风肆虐 · 预计剩 ${seconds} 秒 · ${advice}`
++        : `⚠ 变天预警 · 约 ${seconds} 秒后进风雪`;
++      if (b.textContent !== text) b.textContent = text;
+     }
+   }
+   if ($('hazardBanner')) {
+@@ -282,7 +291,7 @@
+     if (!hz || wPhase === 'storm' && hz.phase === 'warning') b.hidden = true;
+     else {
+       b.hidden = false; b.className = hz.phase === 'active' ? 'danger' : 'warning';
+-      b.textContent = `${hz.phase === 'active' ? '‼ 危险生效' : '⚠ 前兆预警'} · ${hz.name}（${hz.remainSec}秒）：${hz.guide || ''}`;
++      b.textContent = `${hz.phase === 'active' ? '‼ 危险生效' : '⚠ 前兆预警'} · ${hz.name}（${countdownSeconds(hz.remainSec)} 秒）：${hz.guide || ''}`;
+     }
+   }
+ }

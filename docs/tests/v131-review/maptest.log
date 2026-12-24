@@ -1,0 +1,15 @@
+"A" {"stage":"active","activeSec":0,"inside":null,"act":"idle","water":6,"food":7,"team":null,"toast":"已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4719，余 ¥281 · 携行 13.25 kg","last":[{"ok":true,"reason":null,"id":3}],"save":[],"joined":true}
+"B" {"stage":"active","activeSec":0,"inside":null,"act":"idle","water":6,"food":8,"team":null,"toast":"已确认冒险出发（存在装备缺口风险提示）\n已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4887，余 ¥113 · 携行 10.80 kg","last":[{"ok":true,"reason":null,"id":3}],"save":[],"joined":true}
+"person" "测试B #2（未组队）"
+"invite" {"stage":"active","activeSec":2.25,"inside":null,"act":"idle","water":6,"food":7,"team":null,"toast":"已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4719，余 ¥281 · 携行 13.25 kg\n测试B 进入了同房","last":[{"ok":true,"reason":null,"id":3},{"ok":true,"reason":null,"id":4}],"save":[],"joined":true}
+"incoming" {"stage":"active","activeSec":1.5,"inside":null,"act":"idle","water":6,"food":8,"team":null,"invite":"team","toast":"已确认冒险出发（存在装备缺口风险提示）\n已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4887，余 ¥113 · 携行 10.80 kg\n测试A 邀你组队 · 打开行程回应","last":[{"ok":true,"reason":null,"id":3}],"save":[],"joined":true}
+"accepted" {"stage":"active","activeSec":2.5,"inside":null,"act":"idle","water":6,"food":8,"team":"team-4","toast":"已确认冒险出发（存在装备缺口风险提示）\n已进入沉浸穿越 · 出发前先清点采购\n已出发 · 花费 ¥4887，余 ¥113 · 携行 10.80 kg\n测试A 邀你组队 · 打开行程回应","last":[{"ok":true,"reason":null,"id":3},{"ok":true,"reason":null,"id":4}],"save":[],"joined":true}
+"team list" "测试B\n队友 · 停留\n0 游戏米\n·\n东南\n·\n体温 37.0°\n最后同步：未知"
+"tracking" 2
+"after close" {"selected":null,"open":false}
+"built" {"stage":"active","activeSec":12,"inside":"tent-40344875-5","act":"inside","water":6,"food":7,"team":"team-4","toast":"","last":[{"ok":true,"reason":null,"id":5},{"ok":true,"reason":null,"id":6}],"save":[],"joined":true}
+"initial B" {"x":-2658.001412835513,"z":60.53752490979937,"tent":[{"id":"tent-40344875-5","uid":"alpineTent-40344875-1","ownerId":1,"tentId":"alpineTent","x":-2658.001412835513,"y":65.40262603350521,"z":60.53752490979937,"ry":1.24,"durability":100,"occupants":[1],"capacity":2}]}
+"B changes" [{"x":-2657.401412835513,"z":61.137524909799374,"in":"tent-40344875-5","act":"inside"},{"ok":true,"reason":null,"id":5},{"x":-2658,"z":60.54,"in":null,"act":"walking"},{"x":-2658,"z":60.54,"in":null,"act":"idle"},{"x":-2658,"z":60.54,"in":null,"act":"idle"}]
+"B after entry" {"stage":"active","activeSec":13.25,"inside":null,"act":"idle","water":6,"food":8,"team":"team-4","toast":"","last":[{"x":-2658,"z":60.54,"in":null,"act":"idle"},{"x":-2658,"z":60.54,"in":null,"act":"idle"}],"save":[],"joined":true}
+"online button and token" "保存并退出" true
+"after exit" {"token":false,"message":"已主动离开联机房间，本机恢复凭据已清除。"}

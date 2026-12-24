@@ -1,0 +1,12 @@
+{
+  gpu: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
+  width: 2560,
+  height: 1440,
+  quality: 2
+}
+start { firstRender: 9.100000023841858, gap: 14.600000023841858, remotes: 0 }
+spawn {"avg":16.67,"p95":16.7,"max":16.8,"slow":0,"draws":181,"renderMs":2.19,"distance":0,"map":false,"width":2560}
+walk {"avg":16.67,"p95":16.7,"max":16.8,"slow":0,"draws":181,"renderMs":2.24,"distance":5.99,"map":false,"width":2560}
+turn {"avg":16.67,"p95":16.8,"max":16.8,"slow":0,"draws":181,"renderMs":2.08,"distance":0,"map":false,"width":2560}
+map {"avg":16.67,"p95":16.7,"max":16.8,"slow":0,"draws":29,"renderMs":1.65,"distance":0,"map":true,"width":2560}
+npc and scale controls passed

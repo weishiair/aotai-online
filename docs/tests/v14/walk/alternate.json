@@ -1,0 +1,158 @@
+{
+  "progress": {
+    "route": "qinling-1.4",
+    "seen": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "visited": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "passed": [
+      "camp2900",
+      "ao",
+      "shrine",
+      "plane",
+      "saddle",
+      "west",
+      "scree",
+      "array",
+      "plateau",
+      "summit",
+      "lake",
+      "divide",
+      "shelter",
+      "forest",
+      "brook",
+      "exit"
+    ],
+    "stage": "home",
+    "milestones": {
+      "summit": {
+        "day": 1,
+        "minute": 1203,
+        "simSec": 343.25
+      },
+      "lake": {
+        "day": 1,
+        "minute": 1225,
+        "simSec": 352.25
+      },
+      "home": {
+        "day": 2,
+        "minute": 96,
+        "simSec": 481.75
+      }
+    },
+    "alternatives": {
+      "wind": true,
+      "slope": true
+    }
+  },
+  "stats": {
+    "falls": 0,
+    "downs": 0,
+    "lifted": 0,
+    "rescuedByTeam": 0,
+    "rescueOthers": 0,
+    "npc": 0,
+    "watch": 0,
+    "together": 0,
+    "gifts": 0,
+    "builds": 0,
+    "assistedBuilds": 0,
+    "cook": 0,
+    "melt": 0,
+    "dry": 0,
+    "treat": 0,
+    "repair": 0,
+    "clues": 0,
+    "safe": true,
+    "distanceUnits": 8819.620621512335,
+    "storms": 1
+  },
+  "outcome": "home",
+  "seconds": 480.25,
+  "teamStatus": "全员穿越",
+  "errors": [],
+  "actions": [
+    [
+      282,
+      "drink"
+    ],
+    [
+      328,
+      "toggleLamp"
+    ],
+    [
+      464,
+      "eat"
+    ]
+  ],
+  "seed": 88641884,
+  "mode": "roam",
+  "wallSeconds": 486
+}

@@ -1,0 +1,73 @@
+{
+  "description": "v1.3 设计样例 01。用于验算新局采购，非现行游戏配置。所有价格与重量均为虚构游戏数值。",
+  "baseMassG": 1800,
+  "limitG": 25000,
+  "budgetYuan": {
+    "roam": 10000,
+    "trek": 5000,
+    "extreme": 3000
+  },
+  "items": [
+    {"id":"tent","name":"普通帐篷","priceYuan":399,"massG":2500},
+    {"id":"alpineTent","name":"高山帐篷","priceYuan":1299,"massG":2800},
+    {"id":"bag","name":"普通睡袋","priceYuan":299,"massG":1500},
+    {"id":"downBag","name":"羽绒睡袋","priceYuan":899,"massG":1100},
+    {"id":"shell","name":"冲锋衣","priceYuan":699,"massG":600},
+    {"id":"down","name":"羽绒服","priceYuan":599,"massG":500},
+    {"id":"poles","name":"登山杖","priceYuan":199,"massG":500},
+    {"id":"stove","name":"炉具","priceYuan":299,"massG":600},
+    {"id":"fuel","name":"燃气罐","priceYuan":59,"massG":300},
+    {"id":"food","name":"压缩食品","priceYuan":39,"massG":200},
+    {"id":"water","name":"饮用水","priceYuan":15,"massG":1000},
+    {"id":"kit","name":"急救包","priceYuan":199,"massG":200},
+    {"id":"lamp","name":"头灯","priceYuan":159,"massG":200},
+    {"id":"sat","name":"卫星通信器","priceYuan":1499,"massG":300},
+    {"id":"repair","name":"维修包","priceYuan":99,"massG":250},
+    {"id":"grip","name":"防滑套","priceYuan":159,"massG":400},
+    {"id":"rope","name":"协作绳","priceYuan":249,"massG":900}
+  ],
+  "presets": [
+    {
+      "id": "light",
+      "name": "轻装通信",
+      "mode": "trek",
+      "cart": {"tent":1,"downBag":1,"shell":1,"lamp":1,"sat":1,"kit":1,"food":6,"water":2},
+      "expected": {"totalYuan":4118,"balanceYuan":882,"massG":9900}
+    },
+    {
+      "id": "balanced",
+      "name": "均衡自给",
+      "mode": "trek",
+      "cart": {"tent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":8,"water":3,"poles":1,"stove":1,"fuel":2,"repair":1,"grip":1},
+      "expected": {"totalYuan":4185,"balanceYuan":815,"massG":13850}
+    },
+    {
+      "id": "heavy",
+      "name": "重装抗风",
+      "mode": "trek",
+      "cart": {"alpineTent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":10,"water":5,"stove":1,"fuel":2,"repair":1,"grip":1},
+      "expected": {"totalYuan":4994,"balanceYuan":6,"massG":16050}
+    },
+    {
+      "id": "extreme",
+      "name": "极境入门",
+      "mode": "extreme",
+      "cart": {"tent":1,"bag":1,"shell":1,"lamp":1,"kit":1,"food":8,"water":3,"stove":1,"fuel":2,"repair":1,"poles":1},
+      "expected": {"totalYuan":2827,"balanceYuan":173,"massG":13350}
+    },
+    {
+      "id": "teamA",
+      "name": "双人甲·搭帐",
+      "mode": "trek",
+      "cart": {"alpineTent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":7,"water":3,"rope":1,"repair":1,"poles":1},
+      "expected": {"totalYuan":4719,"balanceYuan":281,"massG":13250}
+    },
+    {
+      "id": "teamB",
+      "name": "双人乙·炊事",
+      "mode": "trek",
+      "cart": {"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":8,"water":3,"stove":1,"fuel":3,"sat":1},
+      "expected": {"totalYuan":4887,"balanceYuan":113,"massG":10800}
+    }
+  ]
+}

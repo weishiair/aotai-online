@@ -1,0 +1,668 @@
+{
+  "config": {
+    "w": 2560,
+    "h": 1440,
+    "n": 180,
+    "quality": "2",
+    "online": false
+  },
+  "trials": [
+    {
+      "wait": 0,
+      "scenes": {
+        "spawn": {
+          "frames": 185,
+          "median": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 186,
+          "hudMutations": 54,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 159,
+          "tri": 458424,
+          "geometries": 127,
+          "textures": 12,
+          "programs": 47
+        },
+        "walk": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 59,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 160,
+          "tri": 472850,
+          "geometries": 136,
+          "textures": 12,
+          "programs": 47
+        }
+      },
+      "start": {
+        "game": "1.4.0",
+        "browser": "Chrome/159",
+        "platform": "Macintosh",
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "link": "offline",
+        "roundTripMs": null,
+        "viewport": [
+          2560,
+          1440
+        ],
+        "dpr": 1,
+        "renderSize": [
+          2560,
+          1440
+        ],
+        "frameLimit": 0,
+        "renderMode": "auto",
+        "quality": 2,
+        "qualityLevels": [
+          "流畅",
+          "标准",
+          "高画质",
+          "极致"
+        ],
+        "geometries": 136,
+        "textures": 12,
+        "firstFrame": {
+          "fromDepartureMs": 212.7,
+          "mainThreadMs": 15.3,
+          "calls": 159,
+          "triangles": 458424,
+          "quality": 2,
+          "resolution": [
+            2560,
+            1440
+          ],
+          "prewarmed": false
+        },
+        "activeSeconds": 6.2,
+        "first5s": {
+          "frames": 298,
+          "seconds": 5,
+          "fps": 59.4,
+          "medianMs": 16.7,
+          "p95Ms": 16.8,
+          "p99Ms": 16.8,
+          "worstMs": 66.7,
+          "frameLimits": [
+            "unlimited"
+          ],
+          "over25Ms": 1,
+          "over50Ms": 1,
+          "mainThreadP95Ms": 4.1,
+          "maxDrawCalls": 159,
+          "maxTriangles": 458424,
+          "settings": [
+            "2 / 2560×1440"
+          ]
+        },
+        "last30s": {
+          "frames": 368,
+          "seconds": 6.2,
+          "fps": 59.5,
+          "medianMs": 16.7,
+          "p95Ms": 16.8,
+          "p99Ms": 16.8,
+          "worstMs": 66.7,
+          "frameLimits": [
+            "unlimited"
+          ],
+          "over25Ms": 1,
+          "over50Ms": 1,
+          "mainThreadP95Ms": 4.2,
+          "maxDrawCalls": 160,
+          "maxTriangles": 472850,
+          "settings": [
+            "2 / 2560×1440"
+          ]
+        },
+        "spikes": [
+          {
+            "atSecond": 0.1,
+            "frameMs": 66.7,
+            "mainThreadMs": 15.3,
+            "calls": 159,
+            "triangles": 458424,
+            "resolution": [
+              2560,
+              1440
+            ],
+            "quality": 2,
+            "frameLimit": 0
+          }
+        ],
+        "notes": "仅统计前台游戏画面。时间单位为毫秒，主线程耗时含绘制提交，不代表显卡耗时。联机首帧含连接等待。帧率上限 0 表示不限，30 FPS 时超过 42 毫秒才计入尖峰。"
+      },
+      "longTasks": [
+        [
+          108,
+          403
+        ],
+        [
+          548,
+          57
+        ],
+        [
+          663,
+          121
+        ]
+      ]
+    },
+    {
+      "wait": 1900,
+      "scenes": {
+        "spawn": {
+          "frames": 185,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 186,
+          "hudMutations": 54,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 159,
+          "tri": 458424,
+          "geometries": 127,
+          "textures": 12,
+          "programs": 47
+        },
+        "walk": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 59,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 160,
+          "tri": 472850,
+          "geometries": 136,
+          "textures": 12,
+          "programs": 47
+        },
+        "look": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 52,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 179,
+          "tri": 487360,
+          "geometries": 278,
+          "textures": 13,
+          "programs": 47
+        },
+        "map": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 29,
+          "hudMutations": 51,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 146,
+          "tri": 437868,
+          "geometries": 278,
+          "textures": 13,
+          "programs": 47
+        },
+        "scree": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 51,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 235,
+          "tri": 497409,
+          "geometries": 308,
+          "textures": 18,
+          "programs": 50
+        },
+        "summit": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 56,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 159,
+          "tri": 252406,
+          "geometries": 314,
+          "textures": 19,
+          "programs": 80
+        },
+        "lake": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 50,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 227,
+          "tri": 321334,
+          "geometries": 320,
+          "textures": 23,
+          "programs": 80
+        },
+        "forest": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 53,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 178,
+          "tri": 359182,
+          "geometries": 323,
+          "textures": 22,
+          "programs": 80
+        },
+        "brook": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 56,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 142,
+          "tri": 364049,
+          "geometries": 329,
+          "textures": 25,
+          "programs": 80
+        },
+        "fields": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 48,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 150,
+          "tri": 362589,
+          "geometries": 330,
+          "textures": 27,
+          "programs": 80
+        },
+        "exit": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 51,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 146,
+          "tri": 280568,
+          "geometries": 331,
+          "textures": 27,
+          "programs": 80
+        },
+        "village": {
+          "frames": 180,
+          "median": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "over25": 0,
+          "over50": 0,
+          "avgMs": 16.67,
+          "fps": 60,
+          "renders": 181,
+          "hudMutations": 46,
+          "res": [
+            2560,
+            1440
+          ],
+          "calls": 158,
+          "tri": 456376,
+          "geometries": 334,
+          "textures": 27,
+          "programs": 80
+        }
+      },
+      "start": {
+        "game": "1.4.0",
+        "browser": "Chrome/159",
+        "platform": "Macintosh",
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "link": "offline",
+        "roundTripMs": null,
+        "viewport": [
+          2560,
+          1440
+        ],
+        "dpr": 1,
+        "renderSize": [
+          2560,
+          1440
+        ],
+        "frameLimit": 0,
+        "renderMode": "auto",
+        "quality": 2,
+        "qualityLevels": [
+          "流畅",
+          "标准",
+          "高画质",
+          "极致"
+        ],
+        "geometries": 136,
+        "textures": 12,
+        "firstFrame": {
+          "fromDepartureMs": 62.9,
+          "mainThreadMs": 15,
+          "calls": 159,
+          "triangles": 458424,
+          "quality": 2,
+          "resolution": [
+            2560,
+            1440
+          ],
+          "prewarmed": true
+        },
+        "activeSeconds": 6.2,
+        "first5s": {
+          "frames": 299,
+          "seconds": 5,
+          "fps": 59.6,
+          "medianMs": 16.7,
+          "p95Ms": 16.7,
+          "p99Ms": 16.8,
+          "worstMs": 50.1,
+          "frameLimits": [
+            "unlimited"
+          ],
+          "over25Ms": 1,
+          "over50Ms": 1,
+          "mainThreadP95Ms": 4.1,
+          "maxDrawCalls": 159,
+          "maxTriangles": 458424,
+          "settings": [
+            "2 / 2560×1440"
+          ]
+        },
+        "last30s": {
+          "frames": 368,
+          "seconds": 6.2,
+          "fps": 59.7,
+          "medianMs": 16.7,
+          "p95Ms": 16.7,
+          "p99Ms": 16.8,
+          "worstMs": 50.1,
+          "frameLimits": [
+            "unlimited"
+          ],
+          "over25Ms": 1,
+          "over50Ms": 1,
+          "mainThreadP95Ms": 4,
+          "maxDrawCalls": 160,
+          "maxTriangles": 472850,
+          "settings": [
+            "2 / 2560×1440"
+          ]
+        },
+        "spikes": [
+          {
+            "atSecond": 0.1,
+            "frameMs": 50.1,
+            "mainThreadMs": 15,
+            "calls": 159,
+            "triangles": 458424,
+            "resolution": [
+              2560,
+              1440
+            ],
+            "quality": 2,
+            "frameLimit": 0
+          }
+        ],
+        "notes": "仅统计前台游戏画面。时间单位为毫秒，主线程耗时含绘制提交，不代表显卡耗时。联机首帧含连接等待。帧率上限 0 表示不限，30 FPS 时超过 42 毫秒才计入尖峰。"
+      },
+      "lamp": {
+        "before": 47,
+        "frames": 90,
+        "median": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "max": 16.8,
+        "over25": 0,
+        "over50": 0,
+        "avgMs": 16.67,
+        "fps": 60,
+        "renders": 91,
+        "hudMutations": 25,
+        "res": [
+          2560,
+          1440
+        ],
+        "calls": 144,
+        "tri": 427290,
+        "geometries": 279,
+        "textures": 13,
+        "programs": 47
+      },
+      "end": {
+        "game": "1.4.0",
+        "browser": "Chrome/159",
+        "platform": "Macintosh",
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "link": "offline",
+        "roundTripMs": null,
+        "viewport": [
+          2560,
+          1440
+        ],
+        "dpr": 1,
+        "renderSize": [
+          2560,
+          1440
+        ],
+        "frameLimit": 0,
+        "renderMode": "auto",
+        "quality": 2,
+        "qualityLevels": [
+          "流畅",
+          "标准",
+          "高画质",
+          "极致"
+        ],
+        "geometries": 334,
+        "textures": 27,
+        "firstFrame": {
+          "fromDepartureMs": 62.9,
+          "mainThreadMs": 15,
+          "calls": 159,
+          "triangles": 458424,
+          "quality": 2,
+          "resolution": [
+            2560,
+            1440
+          ],
+          "prewarmed": true
+        },
+        "activeSeconds": 42,
+        "first5s": {
+          "frames": 299,
+          "seconds": 5,
+          "fps": 59.6,
+          "medianMs": 16.7,
+          "p95Ms": 16.7,
+          "p99Ms": 16.8,
+          "worstMs": 50.1,
+          "frameLimits": [
+            "unlimited"
+          ],
+          "over25Ms": 1,
+          "over50Ms": 1,
+          "mainThreadP95Ms": 4.1,
+          "maxDrawCalls": 159,
+          "maxTriangles": 458424,
+          "settings": [
+            "2 / 2560×1440"
+          ]
+        },
+        "last30s": {
+          "frames": 1800,
+          "seconds": 30,
+          "fps": 60,
+          "medianMs": 16.7,
+          "p95Ms": 16.7,
+          "p99Ms": 16.8,
+          "worstMs": 33.3,
+          "frameLimits": [
+            "unlimited"
+          ],
+          "over25Ms": 1,
+          "over50Ms": 0,
+          "mainThreadP95Ms": 4.1,
+          "maxDrawCalls": 235,
+          "maxTriangles": 497409,
+          "settings": [
+            "2 / 2560×1440"
+          ]
+        },
+        "spikes": [
+          {
+            "atSecond": 14.7,
+            "frameMs": 33.3,
+            "mainThreadMs": 35.2,
+            "calls": 159,
+            "triangles": 252406,
+            "resolution": [
+              2560,
+              1440
+            ],
+            "quality": 2,
+            "frameLimit": 0
+          }
+        ],
+        "notes": "仅统计前台游戏画面。时间单位为毫秒，主线程耗时含绘制提交，不代表显卡耗时。联机首帧含连接等待。帧率上限 0 表示不限，30 FPS 时超过 42 毫秒才计入尖峰。"
+      },
+      "longTasks": [
+        [
+          79,
+          394
+        ],
+        [
+          514,
+          59
+        ]
+      ]
+    }
+  ],
+  "browser": "159.0.8154.113"
+}

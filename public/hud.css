@@ -1,0 +1,244 @@
+/* 场景上方保留明暗渐变，避免大块面板遮住主脊。 */
+#hud {
+  --glass: #0b1929ba;
+  --line: 1px solid #f3f5ee38;
+  font-variant-numeric: tabular-nums;
+}
+#filmVignette {
+  background: radial-gradient(ellipse at center, transparent 53%, #03112040),
+    linear-gradient(0deg,#06122094,transparent 26%);
+}
+#topScrim { height: 165px; background: linear-gradient(#061320b8, #06152258 50%, transparent); }
+#brand .t { display: flex; align-items: center; gap: 9px; color: #fff9ed; font: 800 23px var(--song); letter-spacing: 3px; }
+#brand .t small { color: #fff9e7d9; margin-left: 0; font: 500 12px var(--song); letter-spacing: 2px; }
+#brand .ridge { width: 39px; stroke: var(--amber); stroke-width: 2; fill: none; }
+#brand .s { color: #e2edf3; text-shadow: 0 1px 3px #061423; }
+#brand .pill-badge { border-radius: 4px; }
+#compass { filter: drop-shadow(0 1px 2px #091522bf); }
+#topMeta { color: white; }
+#wpAlt, #runTime { color: var(--amber); }
+#progFill { background: #ffbc73; }
+#progWrap { height: 2px; background: #ffffff59; }
+#mapCard { opacity: .96; background: #122534ba; border: var(--line); border-radius: 7px; padding: 3px; }
+#topRightBtns { gap: 8px; }
+#ctrls button, #mobileToggles button, .pill-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 6px; border: var(--line); color: #faf9f3; background: var(--glass);
+  min-width: 38px; height: 38px; padding: 0 10px;
+}
+.pill-btn { height: 32px; }
+.pill-btn .icon { width: 15px; }
+#ctrls button:hover, .pill-btn:hover, #ctrls button[aria-pressed=true]:not(#labelBtn) {
+  background: #453225df; border-color: #fbbe6d9e; color: var(--amber);
+}
+#muteBtn[aria-pressed=true]::after, #labelBtn[aria-pressed=false]::after {
+  content: ""; position: absolute; background: #ffa974; width: 24px; height: 2px; transform: rotate(-45deg);
+}
+#ctrls { max-width: none; }
+#vitals { border-radius: 6px; border: var(--line); background: var(--glass); opacity: 1; padding: 11px 14px; }
+.bar-lbl, #tempText, #chatLog .sys, #chatHint { color: #d6e1e8; }
+#stamWrap, #tempWrap { height: 4px; }
+#resText { color: var(--amber); font-size: 11.5px; }
+#chat:not(.chat-active,.mobile-open) #chatLog > div { animation: chat-fade 12s ease forwards; }
+@keyframes chat-fade { 0%,75% { opacity: 1; } 100% { opacity: 0; } }
+#storyCaption {
+  bottom: 76px; font: 500 14px/1.75 var(--song); letter-spacing: 1px;
+  width: min(490px, calc(100vw - 590px)); color: #fff9ef;
+  text-shadow: 0 1px 3px #000, 0 0 10px #07192a;
+}
+#storyCaption strong { display: block; font: 700 21px/1.6 var(--song); letter-spacing: 3px; }
+#storyCaption strong::before, #storyCaption strong::after {
+  content: ""; display: inline-block; width: 28px; height: 1px; background: var(--amber);
+  box-shadow: 0 1px 3px #071521; margin: 0 12px 6px;
+}
+#rescueBar:not([hidden]) ~ #bottomLeft #chat:not(.chat-active,.mobile-open) { opacity: 0; }
+#hud:has(#rescueBar:not([hidden])) #storyCaption { opacity: 0; }
+.modal-card { background: #0c1c2bf0; border-radius: 10px; border: 1px solid #e8cba84a; padding: 24px; }
+.modal-head h3, #finishTitle { color: #fff1de; font: 700 21px var(--song); letter-spacing: 2px; }
+#finishAgain { background: #ffbd78; color: #251a12; }
+.finish-card { background: linear-gradient(#0c1c2b2e,#0c1c2bf7 32%),url(/art/dawn.jpg) center top / 100% auto no-repeat,#0c1c2b; }
+#finishTitle { text-shadow: 0 1px 5px #031220; }
+#finishRating { margin: 22px 0 14px; font-size: 32px; }
+.finish-btns button { border-radius: 5px; }
+.guide-tips { color: #c4d0dc; }
+#joyKnob { background: #ffcb8bd9; border-color: #ffe2b4; }
+#btnJump, #btnSprint { background: #14283bb8; border: var(--line); }
+
+@media (min-width: 769px) {
+  #brand { top: 22px; left: 24px; }
+  #brand .s { max-width: min(310px,27vw); margin-top: 6px; }
+  #centerHud { top: 18px; }
+  #rightTop { top: 22px; right: 24px; }
+  #bottomLeft { left: 24px; bottom: 22px; width: 260px; }
+  #ctrls { right: 24px; bottom: 22px; }
+  #ctrls button:nth-child(-n+4) { padding: 0 13px; }
+  #ctrls button:nth-child(n+5) { padding: 0; }
+  #ctrls button:first-child { margin-left: 0; }
+  #ctrls #labelBtn { margin-left: 7px; }
+  #brand .s #buddyBadge { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 769px) and (max-width: 1024px) {
+  #ctrls button:nth-child(-n+4) { padding: 0 8px; }
+  #storyCaption { font-size: 13px; width: calc(100vw - 570px); }
+  #storyCaption strong { font-size: 16px; }
+  #storyCaption strong::before, #storyCaption strong::after { display: none; }
+  #mapCard { zoom: .82; }
+}
+@media (max-width: 768px) {
+  #topScrim { height: 195px; }
+  #brand .t { font-size: 17px; }
+  #brand .ridge { width: 28px; }
+  #brand .s { font-size: 10px; gap: 4px; }
+  #pingText, #stormBadge { display: none; }
+  #brand .pill-badge { font-size: 10px; padding: 1px 4px; }
+  #brand .s #buddyBadge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 96px; }
+  #centerHud { top: 74px; }
+  #weatherBanner { top: 148px; }
+  #toasts { top: 188px; }
+  #mobileToggles { gap: 5px; }
+  #mobileToggles button { padding: 0; }
+  #bottomLeft { bottom: 144px; }
+  #vitals { padding: 7px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+  #vitals > * { margin: 0; }
+  #tempText, #resText { font-size: 10.5px; grid-column: 1 / -1; }
+  #ctrls { bottom: 225px; flex-wrap: nowrap; gap: 5px; }
+  #ctrls button { min-width: 0; padding: 0; width: 42px; flex-direction: column; gap: 2px; height: 46px; font-size: 10px; }
+  #ctrls button:nth-child(n+5) { width: 36px; }
+  #storyCaption { width: 84%; font-size: 13px; bottom: auto; top: 28%; }
+  #storyCaption strong { font-size: 17px; }
+  #hud:has(.toast) #storyCaption { opacity: 0; }
+  #rescueBar { bottom: 282px; }
+  #joyBase, #joyKnob { touch-action: none; }
+  .modal-card { padding: 16px; }
+}
+@media (max-height: 670px) and (max-width: 768px) {
+  #storyCaption { display: none; }
+  #ctrls { bottom: 125px; }
+  #ctrls button { height: 40px; }
+  #bottomLeft { bottom: 15px; left: 110px; right: 82px; }
+  #vitals { display: block; padding: 6px; }
+  #joystick { transform: scale(.8); transform-origin: bottom left; bottom: 7px; left: 2px; }
+  #mobileActions { transform: scale(.8); transform-origin: bottom right; bottom: 8px; }
+  #centerHud { top: 55px; }
+  #weatherBanner { top: 120px; }
+  #toasts { top: 152px; }
+  #rescueBar { bottom: 180px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #centerHud { top: 5px; width: min(320px,44vw); }
+  #topMeta { font-size: 10px; gap: 3px; }
+  #brand { max-width: 25vw; }
+  #bottomLeft { top: 80px; left: 8px; bottom: auto; width: 165px; }
+  #ctrls { bottom: 14px; left: 102px; right: 80px; }
+  #weatherBanner { top: 70px; }
+  #toasts { top: 115px; }
+}
+.panorama #hud > :not(#collapseOverlay,#rescueBar,#stormFx,#warmFx) { display: none; }
+
+#journal {margin:auto;width:min(94vw,410px);color:#eef3f6;line-height:1.8;font-size:13px;max-height:91dvh;overflow:auto}
+#journal::backdrop {background:#05101c75}
+#quick {display:flex;gap:6px;position:absolute;right:24px;bottom:68px}
+#quick button,#journal button:not(.modal-close),#keepsake button,#keepsake a {
+  background:#122438dd;color:#fff5e7;min-height:38px;padding:6px 13px;cursor:pointer;
+  border:1px solid #ffffff50;border-radius:6px;font-size:13px;letter-spacing:.06em;
+}
+#quick [aria-pressed=true],#quick #journalBtn {color:#ffce93;border-color:#ffbd78a6}
+#advice:not(:empty) {position:absolute;top:130px;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;
+  padding:6px 10px;color:#ffe4ba;font-size:13px;background:#102030d9;border-radius:5px;text-align:center}
+#toasts {top:177px}
+.panorama #hud > :is(#advice[data-risk],#weatherBanner):not([hidden]) {display:block}
+#collapseOverlay {padding:16px;text-align:center}
+@media(max-width:768px) {
+  #quick {bottom:56px;left:50%;right:auto;transform:translateX(-50%);gap:4px}
+  #quick button {width:48px;padding:4px;font-size:12px;height:42px}
+  #ctrls #campBtn {width:69px}
+  #ctrls button:nth-child(n+5){width:30px}
+  #advice:not(:empty){top:188px;font-size:11px}
+  #toasts {top:238px}
+  #hud:has(#advice:not(:empty)) #storyCaption{opacity:0}
+}
+@media (max-height:500px) and (orientation:landscape){
+  #quick {bottom:60px}
+  #advice:not(:empty){top:107px}
+  #toasts {top:148px}
+  #rescueBar {bottom:112px}
+  #rightTop {display:none}
+  #mobileToggles {display:flex}
+  #chat:not(.mobile-open){display:none}
+  #chat.mobile-open{position:fixed;left:0;bottom:0;max-height:146px;background:#0d1929ee}
+}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important}}
+
+#journal h4 {font:700 17px var(--song);letter-spacing:2px;color:var(--amber);margin:14px 0 7px}
+#journal p {white-space:pre-line;overflow-wrap:anywhere;color:#d5e2ea}
+#journal #detail {padding-bottom:13px;border-bottom:1px solid #ffffff30}
+#journal button:not(.modal-close),#review {margin:6px 3px 6px 0}
+#journal #exitNow,#journal #withdraw {color:#ffa68c}
+#journal #incident,#journal #invite,#journal #confirmBox {padding:10px;background:#263648;border-radius:5px;margin-top:10px}
+#journal #place {width:56%}
+#journal button:disabled {opacity:.45;cursor:default}
+#keepsake {margin:auto;width:min(420px,95vw);color:#f2f5fd;font-size:13px;max-height:96dvh}
+#keepsake::backdrop {background:#041325aa}
+#keepsake a {display:inline-block;text-decoration:none;color:var(--amber);margin-left:14px}
+#postcard {display:block;margin:0 auto 12px;width:100%;height:auto;max-height:68dvh;object-fit:contain}
+#records {font-size:13px;line-height:1.8;margin-top:10px;color:#ffcf98}
+#hud:has(#rescueBar:not([hidden])) #advice {display:none}
+#lbList .lb-left {flex-wrap:wrap;overflow-wrap:anywhere}
+@media(max-width:768px){
+  #chat.mobile-open{bottom:8px;max-height:128px;overflow:auto;z-index:55}
+  #hud:has(#chat.mobile-open) :is(#quick,#joystick,#mobileActions){visibility:hidden}
+  #chat.mobile-open #chatHint{display:none}
+}
+@media (max-height:500px) and (orientation:landscape) {
+  #hud:has(#chat.mobile-open) #chat {display:flex;left:6px;right:auto;width:30%;padding:8px;bottom:8px;max-height:130px}
+  #chat.mobile-open #chatLog{overflow:auto;max-height:62px}
+  #chat.mobile-open #chatInput{display:block}
+  #hud:has(#chat.mobile-open) #ctrls{left:33%;right:10px}
+  #hud:has(#chat.mobile-open) #rescueBar{bottom:78px}
+  #hud:has(#rescueBar:not([hidden])) #toasts{display:none}
+  #advice:not(:empty){max-width:55vw}
+}
+#rescueBar {width:max-content;max-width:94vw;text-align:center;white-space:normal}
+@media(max-width:768px){
+  #chat.mobile-open #chatLog {max-height:50px}
+  #chat.mobile-open #chatHead{display:none}
+}
+/* Give the footing warning priority over nearby interaction hints. */
+#hud #advice[data-risk] {
+  display:block;
+  --signal:#ffc05c;
+  color:#fff7e5;
+  padding:8px 15px 11px;
+  background:linear-gradient(var(--signal),var(--signal)) left bottom / var(--risk) 4px no-repeat, #27231df5;
+  border:1px solid var(--signal);
+  font-weight:600;
+}
+#hud #advice[data-risk="high"] { --signal:#ff745a; background-color:#481d16f5 }
+#hud:has(#advice[data-risk]) #steadyBtn { border-color:#ffb964; color:#ffda93 }
+
+body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help {display:none}
+@media (min-width:769px) and (min-height:501px) {
+  .touch-mode #bottomLeft, .touch-mode #ctrls {bottom:154px}
+  .touch-mode #quick {bottom:200px}
+  .touch-mode #rescueBar {bottom:250px}
+  body:not(.touch-mode) #quick button, body:not(.touch-mode) #ctrls button {
+    height:32px; min-height:32px; min-width:32px; gap:5px;
+  }
+  body:not(.touch-mode) #quick {bottom:61px}
+  body:not(.touch-mode) #quick button, body:not(.touch-mode) #ctrls button[aria-keyshortcuts] {
+    display:inline-flex; align-items:center; padding:0 8px; font-size:12px;
+  }
+}
+@media (min-width:960px) and (min-height:501px) {
+  body:not(.touch-mode) #hud button[aria-keyshortcuts]::after {
+    content:attr(aria-keyshortcuts); font:600 11px/16px monospace; min-width:16px;
+    color:#ffdb9f; border:1px solid #ffdc9c55; border-radius:4px; background:#192535b0;
+  }
+}
+@media (max-width:440px) and (min-height:671px) {
+  .touch-mode #joystick {width:104px;height:104px;left:6px;bottom:23px}
+  .touch-mode #quick {left:calc(50% + 12px)}
+}
+@media (max-width:440px) and (min-height:671px) {
+  .touch-mode #joyBase {margin:0;width:100%;height:100%}
+}

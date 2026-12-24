@@ -1,0 +1,7 @@
+=== 矩阵外种子抽查（seed=4099，managed，2026-12-23T16:16:40.245Z） ===
+trek    balanced h=6.33  -> lake      t= 60.4m cyc=3.36 vis= 8 minT=37.0 camps=5 reason=平安抵达大爷海
+trek    balanced h=17.5  -> lake      t= 65.1m cyc=3.62 vis= 9 minT=36.1 camps=8 reason=平安抵达大爷海
+extreme extreme  h=6.33  -> died      t= 89.5m cyc=4.97 vis= 6 minT=30.0 camps=5 reason=失温遇难
+extreme extreme  h=17.5  -> died      t= 93.1m cyc=5.17 vis= 8 minT=30.0 camps=8 reason=失温遇难
+roam    roam     h=6.33  -> lake      t=  5.1m cyc=0.51 vis= 8 minT=37.0 camps=0 reason=平安抵达大爷海
+roam    roam     h=17.5  -> lake      t=  9.9m cyc=0.99 vis= 8 minT=37.0 camps=0 reason=平安抵达大爷海

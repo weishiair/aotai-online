@@ -1,0 +1,42 @@
+{ time: 43.5, story: null, frames: 27, guest: [ 0, 0, 0 ] } 0
+TypeError: Cannot read properties of undefined (reading 'position')
+    at Object.update (http://localhost:19471/js/field.js:162:30)
+    at tick (http://localhost:19471/js/main.js:2006:11)
+{
+  time: 46.5,
+  story: {
+    id: '66801919:legacy:1',
+    kind: 'npc',
+    x: -2646.6246839806204,
+    y: 69.12142381637587,
+    z: 64.35243951307395,
+    s: 19.999999999999837,
+    origin: 19.999999999999837,
+    walking: true,
+    startSim: 45,
+    sentSim: 45,
+    untilSim: 120,
+    done: false
+  },
+  frames: 104,
+  guest: [ NaN, NaN, NaN ]
+} 92
+{
+  time: 48,
+  story: {
+    id: '66801919:legacy:1',
+    kind: 'npc',
+    x: -2646.6246839806204,
+    y: 69.12142381637587,
+    z: 64.35243951307395,
+    s: 19.999999999999837,
+    origin: 19.999999999999837,
+    walking: true,
+    startSim: 45,
+    sentSim: 45,
+    untilSim: 120,
+    done: false
+  },
+  frames: 104,
+  guest: [ NaN, NaN, NaN ]
+} 182

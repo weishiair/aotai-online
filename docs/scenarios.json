@@ -1,0 +1,489 @@
+{
+  "runs": [
+    {
+      "mode": "roam",
+      "pack": "light",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 0,
+        "clear": 107,
+        "storm": 51
+      },
+      "strategy": "B",
+      "result": "lake",
+      "time": 417.883,
+      "min": 35.6,
+      "stages": [
+        417.883,
+        0,
+        0,
+        0
+      ],
+      "eaten": 3,
+      "camp": 0,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.705,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 2,
+      "left": 2,
+      "visited": 14
+    },
+    {
+      "mode": "roam",
+      "pack": "balanced",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 0,
+        "clear": 107,
+        "storm": 51
+      },
+      "strategy": "B",
+      "result": "lake",
+      "time": 458.717,
+      "min": 35.599,
+      "stages": [
+        458.717,
+        0,
+        0,
+        0
+      ],
+      "eaten": 3,
+      "camp": 0,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.722,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 2,
+      "left": 5,
+      "visited": 14
+    },
+    {
+      "mode": "roam",
+      "pack": "heavy",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 0,
+        "clear": 107,
+        "storm": 51
+      },
+      "strategy": "B",
+      "result": "lake",
+      "time": 499.617,
+      "min": 35.6,
+      "stages": [
+        499.617,
+        0,
+        0,
+        0
+      ],
+      "eaten": 2,
+      "camp": 0,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.692,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 3,
+      "left": 8,
+      "visited": 14
+    },
+    {
+      "mode": "trek",
+      "pack": "light",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 68,
+        "clear": 192,
+        "storm": 41
+      },
+      "strategy": "C",
+      "result": "lake",
+      "time": 1216.95,
+      "min": 35.6,
+      "stages": [
+        1216.95,
+        0,
+        0,
+        0
+      ],
+      "eaten": 3,
+      "camp": 248.55,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.754,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 4,
+      "left": 4,
+      "visited": 14
+    },
+    {
+      "mode": "trek",
+      "pack": "balanced",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 68,
+        "clear": 192,
+        "storm": 41
+      },
+      "strategy": "C",
+      "result": "lake",
+      "time": 1372.117,
+      "min": 35.6,
+      "stages": [
+        1372.117,
+        0,
+        0,
+        0
+      ],
+      "eaten": 3,
+      "camp": 330,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.726,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 5,
+      "left": 6,
+      "visited": 14
+    },
+    {
+      "mode": "trek",
+      "pack": "heavy",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 68,
+        "clear": 192,
+        "storm": 41
+      },
+      "strategy": "C",
+      "result": "lake",
+      "time": 1458.65,
+      "min": 35.6,
+      "stages": [
+        1458.65,
+        0,
+        0,
+        0
+      ],
+      "eaten": 2,
+      "camp": 330,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.751,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 5,
+      "left": 8,
+      "visited": 14
+    },
+    {
+      "mode": "extreme",
+      "pack": "light",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 68,
+        "clear": 107,
+        "storm": 51
+      },
+      "strategy": "C",
+      "result": "lake",
+      "time": 2821.867,
+      "min": 34.922,
+      "stages": [
+        2780.967,
+        40.9,
+        0,
+        0
+      ],
+      "eaten": 6,
+      "camp": 1140,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.745,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 15,
+      "left": 0,
+      "visited": 14
+    },
+    {
+      "mode": "extreme",
+      "pack": "balanced",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 68,
+        "clear": 107,
+        "storm": 51
+      },
+      "strategy": "C",
+      "result": "lake",
+      "time": 3055.717,
+      "min": 35.6,
+      "stages": [
+        3055.717,
+        0,
+        0,
+        0
+      ],
+      "eaten": 6,
+      "camp": 1210.967,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.741,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 16,
+      "left": 1,
+      "visited": 14
+    },
+    {
+      "mode": "extreme",
+      "pack": "heavy",
+      "fps": 60,
+      "offset": 0,
+      "weather": {
+        "seed": 263,
+        "epoch": 0,
+        "direction": 1,
+        "range": [
+          -2119.7506248115005,
+          -471.0556944025557
+        ],
+        "delay": 68,
+        "clear": 107,
+        "storm": 51
+      },
+      "strategy": "C",
+      "result": "lake",
+      "time": 3373.767,
+      "min": 35.6,
+      "stages": [
+        3373.767,
+        0,
+        0,
+        0
+      ],
+      "eaten": 5,
+      "camp": 1368,
+      "slips": 0,
+      "falls": 0,
+      "braces": 0,
+      "maxOffset": 0.758,
+      "stalls": [],
+      "rescues": 0,
+      "storms": 18,
+      "left": 4,
+      "visited": 14
+    }
+  ],
+  "rows": [
+    {
+      "scene": "营地近",
+      "choice": "继续",
+      "elapsed": 80,
+      "min": 35.6,
+      "end": 35.87,
+      "eaten": 2,
+      "left": 1,
+      "met": false,
+      "advance": 368
+    },
+    {
+      "scene": "营地近",
+      "choice": "搭帐",
+      "elapsed": 80,
+      "min": 35.96,
+      "end": 36.56,
+      "eaten": 0,
+      "left": 3,
+      "met": false,
+      "advance": 0
+    },
+    {
+      "scene": "营地近",
+      "choice": "折返",
+      "elapsed": 80,
+      "min": 35.63,
+      "end": 37,
+      "eaten": 0,
+      "left": 5,
+      "met": false,
+      "advance": -116
+    },
+    {
+      "scene": "营地远",
+      "choice": "继续",
+      "elapsed": 80,
+      "min": 35.6,
+      "end": 36.36,
+      "eaten": 3,
+      "left": 0,
+      "met": false,
+      "advance": 288
+    },
+    {
+      "scene": "营地远",
+      "choice": "搭帐",
+      "elapsed": 80,
+      "min": 35.96,
+      "end": 36.56,
+      "eaten": 0,
+      "left": 3,
+      "met": false,
+      "advance": 0
+    },
+    {
+      "scene": "营地远",
+      "choice": "折返",
+      "elapsed": 80,
+      "min": 35.6,
+      "end": 35.76,
+      "eaten": 3,
+      "left": 0,
+      "met": false,
+      "advance": -404
+    },
+    {
+      "scene": "重度低温",
+      "choice": "继续",
+      "elapsed": 80,
+      "min": 30.85,
+      "end": 31.27,
+      "eaten": 3,
+      "left": 0,
+      "met": false,
+      "advance": 169
+    },
+    {
+      "scene": "重度低温",
+      "choice": "搭帐",
+      "elapsed": 80,
+      "min": 30.85,
+      "end": 37,
+      "eaten": 3,
+      "left": 0,
+      "met": false,
+      "advance": 0
+    },
+    {
+      "scene": "重度低温",
+      "choice": "折返",
+      "elapsed": 80,
+      "min": 30.85,
+      "end": 31.39,
+      "eaten": 3,
+      "left": 0,
+      "met": false,
+      "advance": -172
+    },
+    {
+      "scene": "队友落后",
+      "choice": "继续",
+      "elapsed": 80,
+      "min": 35.5,
+      "end": 36.24,
+      "eaten": 3,
+      "left": 0,
+      "met": false,
+      "advance": 372
+    },
+    {
+      "scene": "队友落后",
+      "choice": "搭帐",
+      "elapsed": 80,
+      "min": 35.5,
+      "end": 36.56,
+      "eaten": 1,
+      "left": 2,
+      "met": true,
+      "advance": 0
+    },
+    {
+      "scene": "队友落后",
+      "choice": "折返",
+      "elapsed": 80,
+      "min": 35.5,
+      "end": 37,
+      "eaten": 1,
+      "left": 4,
+      "met": true,
+      "advance": -224
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  gpu: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
+  width: 2560,
+  height: 1440,
+  quality: 2
+}
+start { firstRender: 8.799999952316284, gap: 14.399999976158142, remotes: 0 }
+spawn {"avg":16.67,"p95":16.7,"max":16.8,"slow":0,"draws":46,"renderMs":1.47,"distance":0,"map":false,"width":2560}
+walk {"avg":16.67,"p95":16.7,"max":16.8,"slow":0,"draws":46,"renderMs":2,"distance":1.57,"map":false,"width":2560}
+turn {"avg":16.66,"p95":16.7,"max":16.8,"slow":0,"draws":46,"renderMs":1.81,"distance":0,"map":false,"width":2560}
+map {"avg":16.66,"p95":16.8,"max":16.8,"slow":0,"draws":7,"renderMs":1.34,"distance":0,"map":true,"width":2560}

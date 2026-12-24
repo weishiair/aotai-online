@@ -1,0 +1,73 @@
+Development snapshot, first aggregate run
+  PASS     rules:route                (0.2s)
+  PASS     rules:land                 (0.2s)
+  PASS     rules:test-rules           (1.3s)
+  PASS     rules:controls             (0.1s)
+  PASS     rules:fork-F01             (0.2s)
+  PASS     rules:coop-replay          (0.1s)
+  PASS     room:test-net-v3           (53.0s)
+  PASS     browser:offline            (45.3s)
+  PASS     browser:online             (15.0s)
+  PASS     browser:narrative-audio    (4.4s)
+  PASS     browser:journey            (57.6s)
+  PASS     browser:perf               (6.9s)
+  PASS     browser:compat             (11.0s)
+  PASS     browser:coop               (46.5s)
+  PASS     browser:connection         (47.4s)
+  PASS     browser:map-team           (9.5s)
+  PASS     browser:watch              (13.8s)
+  FAIL     browser:rescue             (10.1s)
+  PASS     browser:device             (11.9s)
+  PASS     browser:hazard-ui          (74.5s)
+  PASS     browser:input              (10.4s)
+  PASS     browser:collision          (4.0s)
+  PASS     browser:report             (9.7s)
+  PASS     browser:layout             (46.6s)
+  PASS     matrix:60-and-extra        (8.9s)
+  PASS     matrix:wide-72             (17.6s)
+  PASS     long:experience-F03        (17.8s)
+合计：PASS 26，FAIL 1，UNTESTED 0
+
+Rescue after waiting for async restore
+PASS F rescue, one kit and teammate evacuation accepted
+PASS roam rescue tap and space delivered before timeout
+PASS saved evacuation resumes without consuming a second device
+PASS real-clock evacuation completion and countdown
+
+Frame cap, position, room time and local settings
+PASS frame limit, reload, movement, room time, network positions
+
+Merged source, rules and room
+Route and interaction tests passed: 18
+通过 217，失败 0，跳过 0
+  PASS     rules:frame-limit          (0.0s)
+  PASS     rules:budget               (0.0s)
+  PASS     rules:route                (0.2s)
+  PASS     rules:land                 (0.2s)
+  PASS     rules:test-rules           (1.4s)
+  PASS     rules:controls             (0.1s)
+  PASS     rules:fork-F01             (0.2s)
+  PASS     rules:coop-replay          (0.1s)
+  PASS     room:test-net-v3           (53.0s)
+合计：PASS 9，FAIL 0，UNTESTED 0
+
+Merged source, rendering and reports
+PASS lake entry, restored reflections and target release
+PASS QHD frame intervals, draw counts, shader and texture counts
+
+Desktop and mobile reports with frame limit switching
+PASS Download, privacy, menu exclusion, rendering scale, resumed recording
+
+Normal clock, solo
+LAKE RELOAD PASS 1964.25 1964.25
+WALK PASS trek solo
+
+Normal clock, extreme
+WALK PASS extreme solo
+
+Normal clock, online
+WALK PASS roam pair
+
+Extracted portable, local Node on macOS
+PASS 1.4 offline, lamp, map and in-game limit change
+PASS continue, classic entry, online connection and assets

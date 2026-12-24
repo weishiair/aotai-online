@@ -1,0 +1,134 @@
+[
+  {
+    "quality": "流畅",
+    "rows": [
+      {
+        "id": 0,
+        "steps": 48360,
+        "blocked": 0,
+        "maxShift": 9.374856803373542e-13,
+        "rockDelta": 0,
+        "maxStep": 0.29508311232794426,
+        "examples": []
+      },
+      {
+        "id": 1,
+        "steps": 4746,
+        "blocked": 0,
+        "maxShift": 5.084229945850415e-13,
+        "rockDelta": 0,
+        "maxStep": 0.20223627181650272,
+        "examples": []
+      },
+      {
+        "id": 2,
+        "steps": 1760,
+        "blocked": 0,
+        "maxShift": 6.915300366811401e-13,
+        "rockDelta": 0,
+        "maxStep": 0.2675302097445069,
+        "examples": []
+      }
+    ],
+    "deck": 0
+  },
+  {
+    "quality": "标准",
+    "rows": [
+      {
+        "id": 0,
+        "steps": 48360,
+        "blocked": 0,
+        "maxShift": 9.374856803373542e-13,
+        "rockDelta": 0,
+        "maxStep": 0.29508311232794426,
+        "examples": []
+      },
+      {
+        "id": 1,
+        "steps": 4746,
+        "blocked": 0,
+        "maxShift": 5.084229945850415e-13,
+        "rockDelta": 0,
+        "maxStep": 0.20223627181650272,
+        "examples": []
+      },
+      {
+        "id": 2,
+        "steps": 1760,
+        "blocked": 0,
+        "maxShift": 6.915300366811401e-13,
+        "rockDelta": 0,
+        "maxStep": 0.2675302097445069,
+        "examples": []
+      }
+    ],
+    "deck": 0
+  },
+  {
+    "quality": "高画质",
+    "rows": [
+      {
+        "id": 0,
+        "steps": 48360,
+        "blocked": 0,
+        "maxShift": 9.374856803373542e-13,
+        "rockDelta": 0,
+        "maxStep": 0.29508311232794426,
+        "examples": []
+      },
+      {
+        "id": 1,
+        "steps": 4746,
+        "blocked": 0,
+        "maxShift": 5.084229945850415e-13,
+        "rockDelta": 0,
+        "maxStep": 0.20223627181650272,
+        "examples": []
+      },
+      {
+        "id": 2,
+        "steps": 1760,
+        "blocked": 0,
+        "maxShift": 6.915300366811401e-13,
+        "rockDelta": 0,
+        "maxStep": 0.2675302097445069,
+        "examples": []
+      }
+    ],
+    "deck": 0
+  },
+  {
+    "quality": "极致",
+    "rows": [
+      {
+        "id": 0,
+        "steps": 48360,
+        "blocked": 0,
+        "maxShift": 9.374856803373542e-13,
+        "rockDelta": 0,
+        "maxStep": 0.29508311232794426,
+        "examples": []
+      },
+      {
+        "id": 1,
+        "steps": 4746,
+        "blocked": 0,
+        "maxShift": 5.084229945850415e-13,
+        "rockDelta": 0,
+        "maxStep": 0.20223627181650272,
+        "examples": []
+      },
+      {
+        "id": 2,
+        "steps": 1760,
+        "blocked": 0,
+        "maxShift": 6.915300366811401e-13,
+        "rockDelta": 0,
+        "maxStep": 0.2675302097445069,
+        "examples": []
+      }
+    ],
+    "deck": 0
+  }
+]
