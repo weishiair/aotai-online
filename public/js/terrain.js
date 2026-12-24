@@ -2,7 +2,8 @@ import { buildSettlements } from './settlements.js';
 import {weatherSurface} from './alpine.js';
 import {project} from '/shared/progress.js';
 // 地形与地貌建模（v0.6 精修版）：真实 DEM 高度场 + 多尺度花岗岩纹理
-// 地标专属建模（鳌山导航架 / 药王庙&雷公庙石屋 / 拔仙台经幡石台 / 大爷海冰斗湖与栈台）
+// 地标专属建模（白起庙石台 / 鳌山导航架 / 药王庙巨石龛 / 雷公庙遗址 / 万仙阵尼玛堆 /
+// 拔仙台石碑经幡 / 大爷海冰斗湖与栈台）
 // 穹顶抗风帐篷 / 4层冷杉与太白红杉林 / 削切棱角花岗岩石海 / 红布条玛尼堆
 import * as THREE from 'three';
 import { landscape } from './tiles.js';
@@ -265,6 +266,171 @@ export function buildTrailMarkers() {
 }
 
 // ---------------- 地标专属建筑模型 ----------------
+// 造型参考公开游记照片，仅作比例与材质对照；游戏内全部由程序化几何与 CanvasTexture 重建。
+const PRAYER_COLORS = [0x2f73ad, 0xe4e0d4, 0xbd3729, 0x3f8450, 0xd6b13f]; // 蓝白红绿黄（略褪色）
+const EARTH_CLOTH = [0xb23e2b, 0xc9a947, 0x3f6f9c, 0x4a7d4b, 0xd2cbb8];
+
+// 地标局部坐标系：+z 朝向步道。每件物体按实际世界地形取样，坡地上不悬空；
+// 靠近步道的散石由调用方按 routeDist 剔除，保证主路畅通。
+function siteFrame(ox, oz, rot) {
+  const baseY = groundY(ox, oz), c = Math.cos(rot), s = Math.sin(rot);
+  return {
+    ox, oz, rot, baseY,
+    groundAt: (lx, lz) => groundY(ox + lx * c + lz * s, oz - lx * s + lz * c) - baseY,
+    routeDist: (lx, lz) => routeDistance(ox + lx * c + lz * s, oz - lx * s + lz * c),
+  };
+}
+function placeSite(wp, offset, ahead = 6, lookBack = 0) {
+  const along = routePointByDist(Math.min(ROUTE_LENGTH, wp.s + ahead));
+  let tx = along.x - wp.x, tz = along.z - wp.z;
+  const len = Math.hypot(tx, tz) || 1;
+  tx /= len; tz /= len;
+  const ox = wp.x - tz * offset, oz = wp.z + tx * offset;
+  // lookBack > 0 时正面偏向来路，行进中即可看清龛口、石门与碑文。
+  const look = lookBack ? routePointByDist(Math.max(0, wp.s - lookBack)) : wp;
+  return siteFrame(ox, oz, Math.atan2(look.x - ox, look.z - oz));
+}
+
+let _landmarkKit = null;
+function landmarkKit() {
+  if (_landmarkKit) return _landmarkKit;
+  const unitRock = (seed, squash, detail) => {
+    const geo = makeSculptedRockGeo(seed, squash, detail);
+    geo.computeBoundingBox();
+    const b = geo.boundingBox, size = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3());
+    geo.translate(-mid.x, -mid.y, -mid.z);
+    geo.scale(1 / (size.x || 1), 1 / (size.y || 1), 1 / (size.z || 1));
+    geo.computeVertexNormals();
+    return geo;
+  };
+  _landmarkKit = {
+    boulder: unitRock(1101, 0.86, 1),
+    slab: unitRock(1102, 0.36, 1),
+    pebble: unitRock(1103, 0.62, 0),
+    box: new THREE.BoxGeometry(1, 1, 1),
+    cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
+    band: new THREE.CylinderGeometry(0.5, 0.53, 1, 10, 1, true),
+    plane: new THREE.PlaneGeometry(1, 1),
+    rockMat: new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95, flatShading: true }),
+    clothMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, side: THREE.DoubleSide }),
+    woodMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }),
+    steelMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.5 }),
+    slateMat: new THREE.MeshStandardMaterial({ map: stone, roughness: 0.93, flatShading: true }),
+    darkMat: new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 1 }),
+    solarMat: new THREE.MeshStandardMaterial({ color: 0x22384b, roughness: 0.32, metalness: 0.35 }),
+    steleMat: new THREE.MeshStandardMaterial({ map: stone, color: 0xd2d0ca, roughness: 0.96, flatShading: true }),
+  };
+  return _landmarkKit;
+}
+
+function instancedFromItems(geo, mat, items, castShadow = true) {
+  const inst = new THREE.InstancedMesh(geo, mat, items.length);
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  const e = new THREE.Euler(), c = new THREE.Color();
+  items.forEach((it, i) => {
+    p.set(it.x, it.y, it.z);
+    s.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
+    if (it.q) q.copy(it.q);
+    else { e.set(it.rx || 0, it.ry || 0, it.rz || 0, 'YXZ'); q.setFromEuler(e); }
+    m.compose(p, q, s);
+    inst.setMatrixAt(i, m);
+    if (it.color !== undefined) inst.setColorAt(i, c.set(it.color));
+    else inst.setColorAt(i, c.setHSL(...(it.hsl || [0.09, 0.03, 0.62])));
+  });
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  inst.castShadow = castShadow;
+  inst.userData.noShadow = !castShadow;
+  return inst;
+}
+
+const _beamUp = new THREE.Vector3(0, 1, 0), _beamDir = new THREE.Vector3();
+function beamItem(a, b, thick, color) {
+  _beamDir.subVectors(b, a);
+  const len = _beamDir.length() || 0.001;
+  return {
+    x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2,
+    sx: thick, sy: len, sz: thick, color,
+    q: new THREE.Quaternion().setFromUnitVectors(_beamUp, _beamDir.normalize()),
+  };
+}
+
+// 粗粝不规则花岗岩石碑：顶部两肩残损，正面保持平整以贴合红漆字。
+function makeRoughSteleGeo(seed, w, h, d) {
+  const geo = new THREE.BoxGeometry(w, h, d, 3, 6, 2);
+  const pos = geo.attributes.position, rand = seededRand(seed);
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const up = (y + h / 2) / h;
+    const front = z > d * 0.2;
+    const side = Math.abs(x) > w * 0.42;
+    x *= 1 - 0.1 * up;
+    if (up > 0.9) {
+      const shoulder = Math.max(0, Math.abs(x) / (w * 0.5) - 0.25);
+      y -= shoulder * h * (0.08 + rand() * 0.1) + rand() * h * 0.02;
+    }
+    if (front) {
+      z += (rand() - 0.5) * d * 0.06;
+      if (side) x += (rand() - 0.5) * w * 0.08;
+    } else {
+      x += (rand() - 0.5) * w * 0.1;
+      z += (rand() - 0.5) * d * 0.3;
+    }
+    if (side) z += (rand() - 0.5) * d * 0.2;
+    if (up < 0.15) { x *= 1.05; z *= 1.04; }
+    pos.setXYZ(i, x, y + h / 2, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 竖排红漆碑文（透明底，alphaTest 裁切；磨损处透出石面）。
+function makeRedInscriptionMaterial(text, planeHeight, { color = '#a8291b', cell = 232 } = {}) {
+  const chars = [...text], pad = 26;
+  const canvas = document.createElement('canvas');
+  canvas.width = cell;
+  canvas.height = cell * chars.length + pad * 2;
+  const ctx = canvas.getContext('2d');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `bold ${Math.round(cell * 0.78)}px "Songti SC", "STSong", "SimSun", serif`;
+  const rand = seededRand(20261200 + chars.length * 31 + cell);
+  chars.forEach((ch, i) => {
+    const cy = pad + cell * (i + 0.5);
+    ctx.fillStyle = color;
+    ctx.fillText(ch, cell * 0.5, cy);
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let j = 0; j < 18; j++) {
+      const x = cell * (0.2 + rand() * 0.6), y = cy + (rand() - 0.5) * cell * 0.6;
+      const r = 2 + rand() * 7;
+      ctx.fillStyle = `rgba(0,0,0,${0.35 + rand() * 0.45})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * (0.5 + rand()), r * (0.35 + rand() * 0.6), rand() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const material = new THREE.MeshStandardMaterial({
+    map, transparent: true, alphaTest: 0.18, roughness: 0.92,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+  return { material, width: planeHeight * canvas.width / canvas.height, height: planeHeight };
+}
+
+function addSmallStele(g, frame, k, lx, lz, text, w, h, d, yaw, planeH) {
+  const mesh = new THREE.Mesh(makeRoughSteleGeo(20261215 + Math.round(lx * 17 + lz * 13), w, h, d), k.steleMat);
+  mesh.position.set(lx, frame.groundAt(lx, lz) - 0.04, lz);
+  mesh.rotation.set(0.04, yaw, -0.03);
+  const ink = makeRedInscriptionMaterial(text, planeH, { cell: 196 });
+  const letters = new THREE.Mesh(new THREE.PlaneGeometry(ink.width, ink.height), ink.material);
+  letters.position.set(0, h * 0.55, d * 0.5 + 0.022);
+  mesh.add(letters);
+  g.add(mesh);
+}
+
 // 1) 高山穹顶抗风帐篷（带外撑交叉弧杆、门厅拉链门、地垫、夜间暖内光）
 const DOME_GEO = new THREE.SphereGeometry(1.72, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52);
 DOME_GEO.scale(1.04, 0.88, 1.32);
@@ -294,100 +460,523 @@ function makeAlpineDomeTent(colorHex, glowMatsOut) {
   return g;
 }
 
-// 2) 鳌山导航站（3328m）：标志性钢铁桁架导航塔架
-function makeNavTower() {
-  const g = new THREE.Group();
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8b95a0, roughness: 0.62, metalness: 0.45 });
-  const rustMat = new THREE.MeshStandardMaterial({ color: 0xa6422c, roughness: 0.78, metalness: 0.22 });
-  const legGeo = new THREE.CylinderGeometry(0.08, 0.12, 9.6, 6);
-  const baseCorners = [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]];
-  for (const [cx, cz] of baseCorners) {
-    const leg = new THREE.Mesh(legGeo, steelMat);
-    leg.position.set(cx * 0.72, 4.7, cz * 0.72);
-    leg.rotation.z = cx > 0 ? 0.095 : -0.095;
-    leg.rotation.x = cz > 0 ? -0.095 : 0.095;
-    g.add(leg);
+// 2) 鳌山导航站（3328m）：细长银灰四脚钢桁架塔 + 顶部小平台与细桅杆
+function makeNavTower(frame) {
+  const k = landmarkKit(), g = new THREE.Group();
+  const beams = [], concrete = [];
+  const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
+  const levels = [0, 2.5, 5, 7.5, 10];
+  const halfAt = y => 1.5 + (0.62 - 1.5) * (y / 10);
+  // 地标本体在局部原点，直接使用局部坐标生成实例矩阵。
+  const P = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (const [sx, sz] of corners) {
+    const x0 = sx * 1.5, z0 = sz * 1.5, x1 = sx * 0.62, z1 = sz * 0.62;
+    beams.push(beamItem(P(x0, 0, z0), P(x1, 10, z1), 0.1, 0xaab2b8));
+    concrete.push({ x: x0, y: frame.groundAt(x0, z0) + 0.14, z: z0, sx: 0.52, sy: 0.36, sz: 0.52, color: 0x909390 });
   }
-  // 3 层横撑框
-  for (const [y, w] of [[2.2, 2.5], [5.1, 2.0], [7.8, 1.55]]) {
-    const barX = new THREE.BoxGeometry(w, 0.1, 0.1);
-    const barZ = new THREE.BoxGeometry(0.1, 0.1, w);
-    for (const s of [-1, 1]) {
-      const bx = new THREE.Mesh(barX, steelMat); bx.position.set(0, y, s * w / 2); g.add(bx);
-      const bz = new THREE.Mesh(barZ, steelMat); bz.position.set(s * w / 2, y, 0); g.add(bz);
+  for (let l = 0; l < levels.length - 1; l++) {
+    const y0 = levels[l], y1 = levels[l + 1], w0 = halfAt(y0), w1 = halfAt(y1);
+    for (let c = 0; c < 4; c++) {
+      const [ax, az] = corners[c], [bx, bz] = corners[(c + 1) % 4];
+      beams.push(beamItem(P(ax * w0, y0, az * w0), P(bx * w0, y0, bz * w0), 0.05, 0x9ea7ae));
+      beams.push(beamItem(P(ax * w0, y0, az * w0), P(bx * w1, y1, bz * w1), 0.042, 0x98a1a8));
+      beams.push(beamItem(P(bx * w0, y0, bz * w0), P(ax * w1, y1, az * w1), 0.042, 0x98a1a8));
     }
   }
-  // 顶部观测箱 + 红白导航标杆
-  const box = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 1.3), rustMat);
-  box.position.y = 8.4;
-  g.add(box);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.6, 6), steelMat);
-  mast.position.y = 10.1;
-  g.add(mast);
-  const cross = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 0.12), rustMat);
-  cross.position.y = 10.7;
-  g.add(cross);
-  return g;
-}
-
-// 3) 药王庙 / 雷公庙：高山石砌小庙/避风石屋
-function makeStoneShrine() {
-  const g = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xb2b4b0, roughness: 0.96, flatShading: true });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.92, flatShading: true });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 1 });
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.4, 2.8), wallMat);
-  plinth.position.y = 0.2; g.add(plinth);
-  const walls = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.9, 2.2), wallMat);
-  walls.position.y = 1.35; g.add(walls);
-  // 人字石板斜屋顶
-  const slabGeo = new THREE.BoxGeometry(1.85, 0.18, 2.65);
-  const rL = new THREE.Mesh(slabGeo, roofMat); rL.position.set(-0.74, 2.62, 0); rL.rotation.z = 0.44; g.add(rL);
-  const rR = new THREE.Mesh(slabGeo, roofMat); rR.position.set(0.74, 2.62, 0); rR.rotation.z = -0.44; g.add(rR);
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 2.7), roofMat);
-  ridge.position.set(0, 3.02, 0); g.add(ridge);
-  // 门洞
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.35, 0.12), darkMat);
-  door.position.set(0, 1.05, 1.08); g.add(door);
-  return g;
-}
-
-// 4) 拔仙台（3753m 秦岭最高峰）：石砌登顶台 + 峰顶碑 + 五色风马旗经幡绳
-function makeSummitMonument() {
-  const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x808387, roughness: 0.95, flatShading: true });
-  const base1 = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 0.65, 8), stoneMat);
-  base1.position.y = 0.32; g.add(base1);
-  const base2 = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.45, 8), stoneMat);
-  base2.position.y = 0.85; g.add(base2);
-  const stele = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.4, 0.32), new THREE.MeshStandardMaterial({ color: 0x999b9e, roughness: 0.9 }));
-  stele.position.y = 2.25; g.add(stele);
-  // A carved plaque on the summit marker, lit only by the mountain light.
-  const canvas = document.createElement('canvas'); canvas.width=160; canvas.height=384;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#862f1f'; ctx.font='bold 88px "Songti SC","SimSun",serif'; ctx.textAlign='center';
-  [...byId.summit.name].forEach((ch,i)=>ctx.fillText(ch,80,106+i*104));
-  const texture=new THREE.CanvasTexture(canvas); texture.colorSpace=THREE.SRGBColorSpace;
-  const letters=new THREE.Mesh(new THREE.PlaneGeometry(1.01,2.32),new THREE.MeshStandardMaterial({map:texture,transparent:true,alphaTest:.35}));
-  letters.position.z=.166;stele.add(letters);
-  // 双杆五色经幡（蓝/白/红/绿/黄）
-  const poleGeo = new THREE.CylinderGeometry(0.055, 0.075, 5.4, 6);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x6f5b43, roughness: 0.95 });
-  const pL = new THREE.Mesh(poleGeo, poleMat); pL.position.set(-3.0, 2.7, 0); g.add(pL);
-  const pR = new THREE.Mesh(poleGeo, poleMat); pR.position.set(3.0, 2.7, 0); g.add(pR);
-  const flagColors = [0x2980b9, 0xecf0f1, 0xc0392b, 0x27ae60, 0xf1c40f];
-  const flagGeo = new THREE.PlaneGeometry(0.55, 0.72);
-  for (let i = 0; i < 9; i++) {
-    const t = (i + 0.5) / 9;
-    const fx = -2.8 + t * 5.6;
-    const sag = Math.sin(t * Math.PI) * 0.85;
-    const fl = new THREE.Mesh(flagGeo, new THREE.MeshStandardMaterial({
-      color: flagColors[i % flagColors.length], roughness: 0.85, side: THREE.DoubleSide,
-    }));
-    fl.position.set(fx, 4.75 - sag, Math.sin(i * 1.1) * 0.14);
-    fl.rotation.set(0.15, Math.sin(i) * 0.25, (t - 0.5) * 0.25);
-    g.add(fl);
+  // 顶部观测小平台与护栏
+  const deckY = 10.0, deckHalf = 0.86;
+  const deckItems = [{ x: 0, y: deckY, z: 0, sx: 1.8, sy: 0.12, sz: 1.8, color: 0x88929a }];
+  for (let c = 0; c < 4; c++) {
+    const [ax, az] = corners[c], [bx, bz] = corners[(c + 1) % 4];
+    beams.push(beamItem(P(ax * deckHalf, deckY + 0.06, az * deckHalf), P(ax * deckHalf, deckY + 0.86, az * deckHalf), 0.04, 0x9ea7ae));
+    beams.push(beamItem(P(ax * deckHalf, deckY + 0.86, az * deckHalf), P(bx * deckHalf, deckY + 0.86, bz * deckHalf), 0.038, 0xa6aeb5));
+    beams.push(beamItem(P(ax * deckHalf, deckY + 0.46, az * deckHalf), P(bx * deckHalf, deckY + 0.46, bz * deckHalf), 0.03, 0x98a1a8));
   }
+  // 细桅杆与小型测风横臂
+  beams.push(beamItem(P(0, deckY + 0.12, 0), P(0, deckY + 3.4, 0), 0.055, 0xb9c0c6));
+  beams.push(beamItem(P(-0.3, deckY + 3.14, 0), P(0.34, deckY + 3.14, 0), 0.022, 0xb9c0c6));
+  beams.push(beamItem(P(0, deckY + 3.36, 0), P(0.42, deckY + 3.58, 0.2), 0.02, 0xb9c0c6));
+  // 塔基一侧的小型太阳能板（照片中塔脚可见，低对比度点缀）
+  if (frame.routeDist(-2.4, 0.9) > 2.8) {
+    const sy = frame.groundAt(-2.4, 0.9);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.055, 0.85), k.solarMat);
+    panel.position.set(-2.4, sy + 0.68, 0.9);
+    panel.rotation.set(-0.62, 0.42, 0);
+    g.add(panel);
+    const r1 = [-2.4 - 0.42, -2.4 + 0.42], rz = 0.9;
+    for (const px of r1) beams.push(beamItem(P(px, sy + 0.04, rz - 0.25), P(px, sy + 0.58, rz + 0.1), 0.035, 0x8e979e));
+  }
+  g.add(instancedFromItems(k.box, k.steelMat, beams));
+  g.add(instancedFromItems(k.box, k.steelMat, deckItems));
+  g.add(instancedFromItems(k.box, k.rockMat, concrete));
+  return g;
+}
+
+// 3) 白起庙：平整花岗岩石板台 + 中央低矮叠石小石堆 + 周围散石与布条
+function makeBaiqiShrine(frame) {
+  const k = landmarkKit(), rand = seededRand(20261201), g = new THREE.Group();
+  const slabs = [], rocks = [], cloths = [], posts = [];
+  const deckY = frame.groundAt(0, 0);
+  // 错缝铺开的平整大石板台面
+  const deck = [
+    [0.0, 0.1, 2.5, 0.3, 2.0, 0.3], [-1.8, -0.8, 2.0, 0.26, 1.5, 0.7],
+    [1.7, -0.9, 2.1, 0.28, 1.6, -0.5], [-1.7, 0.9, 1.9, 0.24, 1.5, -0.6],
+    [1.8, 0.9, 2.0, 0.26, 1.5, 0.8], [0.1, -1.9, 2.2, 0.24, 1.4, 0.15],
+    [0.0, 1.9, 2.1, 0.25, 1.4, -0.1],
+  ];
+  for (const [lx, lz, w, h, d, ry] of deck) {
+    const base = Math.max(deckY, frame.groundAt(lx, lz)) - 0.06;
+    slabs.push({
+      x: lx, y: base + h * 0.5, z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.04, ry, rz: (rand() - 0.5) * 0.035,
+      hsl: [0.1, 0.02 + rand() * 0.03, 0.8 + (rand() - 0.5) * 0.1],
+    });
+  }
+  // 中央约 0.9m 高的叠石小石堆
+  const deckTop = deckY + 0.25;
+  const layers = [
+    [1.00, 0.2, 0.85], [0.86, 0.18, 0.72], [0.74, 0.16, 0.62],
+    [0.62, 0.14, 0.52], [0.50, 0.13, 0.42], [0.38, 0.12, 0.33], [0.24, 0.16, 0.22],
+  ];
+  let cy = deckTop;
+  layers.forEach(([w, h, d], i) => {
+    slabs.push({
+      x: (rand() - 0.5) * 0.08, y: cy + h * 0.5, z: 0.05 + (rand() - 0.5) * 0.07,
+      sx: w, sy: h, sz: d, rx: (rand() - 0.5) * 0.09, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.09,
+      hsl: [0.09, 0.025 + rand() * 0.03, 0.58 + (i % 2) * 0.08 + (rand() - 0.5) * 0.08],
+    });
+    cy += h * 0.93;
+  });
+  cloths.push(
+    { x: 0.02, y: deckTop + 0.6, z: 0.09, sx: 0.74, sy: 0.14, sz: 1, ry: 0.2, rz: 0.08, color: EARTH_CLOTH[0] },
+    { x: -0.04, y: deckTop + 0.36, z: 0.06, sx: 0.9, sy: 0.12, sz: 1, ry: -0.35, rz: -0.06, color: EARTH_CLOTH[1] },
+    { x: 0.55, y: deckTop + 0.6, z: 0.28, sx: 0.16, sy: 0.5, sz: 1, ry: -0.45, rz: 0.32, color: EARTH_CLOTH[0] },
+    { x: -0.6, y: deckTop + 0.46, z: 0.25, sx: 0.13, sy: 0.42, sz: 1, ry: 0.6, rz: -0.28, color: EARTH_CLOTH[1] },
+  );
+  // 周围散落的花岗岩块，避开步道
+  for (let i = 0; i < 26; i++) {
+    const a = rand() * Math.PI * 2, r = 2.7 + Math.sqrt(rand()) * 3.2;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    const w = 0.35 + rand() ** 1.6 * 0.95, h = w * (0.42 + rand() * 0.35), d = w * (0.65 + rand() * 0.5);
+    if (frame.routeDist(lx, lz) < 2.2 + Math.max(w, d) * 0.5) continue;
+    rocks.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.34, z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.5, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.5,
+      hsl: [0.1, 0.02 + rand() * 0.03, 0.72 + (rand() - 0.5) * 0.14],
+    });
+  }
+  for (const [px, pz] of [[1.6, -1.6], [-1.9, 1.3]]) {
+    if (frame.routeDist(px, pz) < 2.4) continue;
+    const gy = frame.groundAt(px, pz), h = 0.95 + rand() * 0.35;
+    posts.push({ x: px, y: gy + h / 2, z: pz, sx: 0.065, sy: h, sz: 0.065, color: 0x6f5a44 });
+    cloths.push({ x: px + 0.16, y: gy + h - 0.2, z: pz + 0.02, sx: 0.34, sy: 0.24, sz: 1, ry: 0.5, rx: 0.15, rz: 0.18, color: EARTH_CLOTH[0] });
+  }
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (rocks.length) g.add(instancedFromItems(k.boulder, k.rockMat, rocks));
+    g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  if (posts.length) g.add(instancedFromItems(k.box, k.woodMat, posts));
+  return g;
+}
+
+// 4) 药王庙：巨大的天然叠石堆，底部嵌石砌小龛（石柱+过梁+深色洞口），龛顶褪色布条，
+// 一侧矮石砌挡墙与纪念小石牌（仅用泛化单字，不复刻真实姓名）。
+function makeYaowangShrine(frame) {
+  const k = landmarkKit(), rand = seededRand(20261202), g = new THREE.Group();
+  const boulders = [], slabs = [], masonry = [], cloths = [];
+  const tint = (lit = 0.74) => [0.09 + (rand() - 0.5) * 0.03, 0.025, lit + (rand() - 0.5) * 0.12];
+  const boulder = (lx, lz, yBase, w, h, d, ry = 0, tilt = 0.06, lit = 0.74) => boulders.push({
+    x: lx, z: lz, y: yBase + h / 2, sx: w, sy: h, sz: d,
+    rx: (rand() - 0.5) * tilt, ry, rz: (rand() - 0.5) * tilt, hsl: tint(lit),
+  });
+  const slab = (lx, lz, yBase, w, h, d, ry = 0, tilt = 0.06, lit = 0.74) => slabs.push({
+    x: lx, z: lz, y: yBase + h / 2, sx: w, sy: h, sz: d,
+    rx: (rand() - 0.5) * tilt, ry, rz: (rand() - 0.5) * tilt, hsl: tint(lit),
+  });
+  // 基部左右巨石留出约 1.4m 龛位，中央后侧垫石封住背景
+  boulder(-1.95, -0.35, -0.2, 2.55, 2.0, 2.45, 0.18, 0.06, 0.72);
+  boulder(1.95, -0.3, -0.2, 2.6, 2.05, 2.45, -0.22, 0.06, 0.73);
+  boulder(0.0, -1.4, -0.2, 3.2, 2.05, 2.2, 0.1, 0.05, 0.7);
+  boulder(0.0, -0.85, -0.2, 1.9, 1.85, 1.5, 0.2, 0.04, 0.66);
+  // 逐层压叠的巨型扁平石块，互相咬合，总高约 4m
+  slab(-1.1, -0.05, 1.48, 2.65, 0.92, 2.05, 0.2, 0.07, 0.72);
+  slab(1.15, -0.2, 1.6, 2.45, 0.88, 2.0, -0.26, 0.07, 0.73);
+  slab(0.05, -1.0, 1.62, 2.8, 0.95, 1.85, 0.08, 0.06, 0.69);
+  slab(-1.75, -0.15, 2.08, 1.45, 0.66, 1.75, 0.35, 0.06, 0.71);
+  slab(1.75, -0.25, 2.12, 1.35, 0.62, 1.7, -0.3, 0.06, 0.72);
+  slab(-0.55, -0.05, 2.28, 2.25, 0.72, 1.9, 0.28, 0.06, 0.7);
+  slab(0.85, -0.25, 2.38, 2.0, 0.68, 1.75, -0.18, 0.06, 0.71);
+  slab(0.1, -0.6, 2.86, 1.75, 0.62, 1.5, 0.1, 0.06, 0.72);
+  slab(-0.15, -0.35, 3.34, 1.3, 0.46, 1.1, 0.5, 0.07, 0.69);
+  slab(0.02, -0.3, 3.68, 0.86, 0.32, 0.78, 0.2, 0.08, 0.72);
+  // 底部嵌石小龛：洞口、两侧叠石柱、过梁与压顶石
+  const nicheY = frame.groundAt(0, 1.05);
+  const opening = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.05, 0.28), k.darkMat);
+  opening.position.set(0, nicheY + 0.6, 1.0);
+  g.add(opening);
+  for (const sideX of [-0.52, 0.52]) {
+    for (let c = 0; c < 4; c++) {
+      masonry.push({
+        x: sideX + (rand() - 0.5) * 0.035, y: nicheY + 0.15 + c * 0.255, z: 1.08 + (rand() - 0.5) * 0.03,
+        sx: 0.3 + rand() * 0.03, sy: 0.25 + rand() * 0.025, sz: 0.42 + rand() * 0.04,
+        ry: (rand() - 0.5) * 0.08, rx: (rand() - 0.5) * 0.04, rz: (rand() - 0.5) * 0.04,
+        hsl: tint(0.7 + rand() * 0.1),
+      });
+    }
+  }
+  masonry.push({
+    x: 0, y: nicheY + 1.19, z: 1.1, sx: 1.54, sy: 0.24, sz: 0.52, ry: 0.02, rz: 0.015, hsl: tint(0.68),
+  });
+  masonry.push({
+    x: 0.03, y: nicheY + 1.39, z: 1.08, sx: 1.72, sy: 0.16, sz: 0.62, ry: -0.03, rz: -0.02, hsl: tint(0.72),
+  });
+  // 龛顶搭着的褪色浅绿布条
+  cloths.push(
+    { x: 0.04, y: nicheY + 1.49, z: 1.1, sx: 1.2, sy: 0.58, sz: 1, rx: -Math.PI / 2 + 0.12, rz: 0.06, color: 0x9cae88 },
+    { x: -0.02, y: nicheY + 1.14, z: 1.38, sx: 1.0, sy: 0.48, sz: 1, rx: 0.12, rz: -0.05, color: 0xa6b693 },
+    { x: 0.56, y: nicheY + 0.98, z: 1.37, sx: 0.15, sy: 0.42, sz: 1, ry: 0.2, rz: -0.22, color: 0xb8c2a6 },
+  );
+  // 一侧矮石砌挡墙（干砌薄石板，4 层错缝）
+  for (let x = 1.02; x <= 3.25; x += 0.37) {
+    const zBase = 1.16 + (x - 1.02) * 0.12;
+    const courses = 3 + Math.round(rand() * 1.4);
+    for (let c = 0; c < courses; c++) {
+      const lx = x + (c % 2 ? 0.14 : -0.08) + (rand() - 0.5) * 0.05;
+      const lz = zBase + (rand() - 0.5) * 0.06;
+      if (frame.routeDist(lx, lz) < 2.0) continue;
+      slabs.push({
+        x: lx, y: frame.groundAt(lx, lz) + 0.08 + c * 0.19, z: lz,
+        sx: 0.36 + rand() * 0.15, sy: 0.14 + rand() * 0.06, sz: 0.3 + rand() * 0.12,
+        rx: (rand() - 0.5) * 0.08, ry: 0.1 + (rand() - 0.5) * 0.25, rz: (rand() - 0.5) * 0.08,
+        hsl: tint(0.64 + rand() * 0.14),
+      });
+    }
+  }
+  // 前景压脚石与周围散落的大石块
+  if (frame.routeDist(-1.85, 2.05) > 2.2) boulder(-1.85, 2.05, frame.groundAt(-1.85, 2.05) - 0.12, 1.75, 1.0, 1.25, 0.35, 0.05, 0.75);
+  if (frame.routeDist(1.65, 2.35) > 2.2) boulder(1.65, 2.35, frame.groundAt(1.65, 2.35) - 0.12, 1.35, 0.8, 1.05, -0.3, 0.05, 0.73);
+  for (let i = 0; i < 12; i++) {
+    const a = rand() * Math.PI * 2, r = 3.6 + Math.sqrt(rand()) * 2.7;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    const w = 0.8 + rand() * 1.1, h = w * (0.48 + rand() * 0.28), d = w * (0.65 + rand() * 0.35);
+    if (frame.routeDist(lx, lz) < 2.3 + Math.max(w, d) * 0.5) continue;
+    if (Math.abs(lx) < 1.25 && lz > 1.2 && lz < 3.5) continue; // 留出石龛正面视线
+    boulders.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.3, z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.35, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.35, hsl: tint(0.68 + rand() * 0.1),
+    });
+  }
+  g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  g.add(instancedFromItems(k.box, k.rockMat, masonry));
+  g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  // 低调纪念小石牌：只刻一个泛化的“山”字，不出现真实姓名或事件文字
+  if (frame.routeDist(-2.55, 2.15) > 2.2) addSmallStele(g, frame, k, -2.55, 2.15, '山', 0.42, 0.86, 0.13, 0.22, 0.42);
+  return g;
+}
+
+// 5) 雷公庙遗址：低矮残墙、石基与倒塌石堆，不设屋顶
+function makeThunderRuins(frame) {
+  const k = landmarkKit(), rand = seededRand(20261203), g = new THREE.Group();
+  const slabs = [], boulders = [], pebbles = [], cloths = [];
+  const tint = (lit = 0.68) => [0.09 + (rand() - 0.5) * 0.03, 0.03, lit + (rand() - 0.5) * 0.12];
+  const dryWall = (x0, z0, x1, z1, maxH, gap = null) => {
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len, uz = dz / len, ry = Math.atan2(-uz, ux);
+    const steps = Math.max(2, Math.ceil(len / 0.38));
+    for (let i = 0; i < steps; i++) {
+      const f = (i + 0.5) / steps;
+      if (gap && f > gap[0] && f < gap[1]) continue;
+      const ragged = 0.5 + 0.5 * Math.sin(f * 9.3 + x0 * 1.7) * Math.cos(f * 4.1 + z0);
+      const h = maxH * (0.35 + 0.65 * ragged) * (gap ? Math.min(1, Math.abs(f - (gap[0] + gap[1]) / 2) * 2.4 + 0.35) : 1);
+      const courses = Math.max(1, Math.round(h / 0.2));
+      for (let c = 0; c < courses; c++) {
+        const lx = x0 + dx * f + ux * (c % 2 ? 0.13 : -0.1) + (rand() - 0.5) * 0.04;
+        const lz = z0 + dz * f + uz * (c % 2 ? 0.13 : -0.1) + (rand() - 0.5) * 0.04;
+        if (frame.routeDist(lx, lz) < 2.0) continue;
+        slabs.push({
+          x: lx, y: frame.groundAt(lx, lz) + 0.06 + c * 0.19, z: lz,
+          sx: 0.4 + rand() * 0.14, sy: 0.15 + rand() * 0.07, sz: 0.3 + rand() * 0.1,
+          rx: (rand() - 0.5) * 0.08, ry: ry + (rand() - 0.5) * 0.2, rz: (rand() - 0.5) * 0.08,
+          hsl: tint(0.58 + rand() * 0.16),
+        });
+      }
+    }
+  };
+  // 约 3.4m × 2.5m 的残基轮廓：后墙略高，左右与前沿断续塌落，不设屋顶
+  dryWall(-1.7, -1.25, 1.7, -1.25, 1.28);
+  dryWall(-1.7, -1.25, -1.7, 1.25, 0.95);
+  dryWall(1.7, -1.25, 1.7, 1.25, 1.05, [0.4, 0.62]);
+  dryWall(-1.7, 1.25, -0.55, 1.25, 0.68);
+  dryWall(0.55, 1.25, 1.7, 1.25, 0.56);
+  // 室内外倒塌石块与残存铺地石板
+  for (let i = 0; i < 13; i++) {
+    const lx = (rand() - 0.5) * 3.1, lz = -0.8 + rand() * 2.1;
+    const w = 0.35 + rand() * 0.55, h = 0.22 + rand() * 0.3;
+    if (frame.routeDist(lx, lz) < 2.0) continue;
+    boulders.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.34, z: lz, sx: w, sy: h, sz: w * (0.65 + rand() * 0.5),
+      rx: (rand() - 0.5) * 0.5, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.5, hsl: tint(0.62 + rand() * 0.14),
+    });
+  }
+  for (const [lx, lz, w, d] of [[-0.55, -0.25, 0.95, 0.7], [0.5, -0.55, 0.8, 0.6], [-0.2, 0.55, 0.75, 0.55]]) {
+    slabs.push({
+      x: lx, y: frame.groundAt(lx, lz) + 0.1, z: lz, sx: w, sy: 0.17, sz: d,
+      rx: (rand() - 0.5) * 0.06, ry: rand() * 1.2, rz: (rand() - 0.5) * 0.06, hsl: tint(0.66),
+    });
+  }
+  // 倒塌的过梁石板斜压在碎石上
+  slabs.push({
+    x: 1.1, y: frame.groundAt(1.1, 0.35) + 0.42, z: 0.35, sx: 1.25, sy: 0.18, sz: 0.35,
+    rx: 0.2, ry: 0.5, rz: -0.52, hsl: tint(0.64),
+  });
+  for (let i = 0; i < 10; i++) {
+    const a = rand() * Math.PI * 2, r = 2.3 + rand() * 2.2;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 1.9) continue;
+    const w = 0.18 + rand() * 0.32, h = w * 0.55;
+    pebbles.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * 0.8,
+      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4, hsl: tint(0.62),
+    });
+  }
+  const postGy = frame.groundAt(-1.95, 0.55);
+  cloths.push({ x: -1.95, y: postGy + 0.7, z: 0.55, sx: 0.12, sy: 0.34, sz: 1, ry: 0.4, rz: 0.22, color: EARTH_CLOTH[4] });
+  const stakes = [{ x: -1.95, y: postGy + 0.56, z: 0.55, sx: 0.06, sy: 1.12, sz: 0.06, color: 0x6f5a44 }];
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  if (pebbles.length) g.add(instancedFromItems(k.pebble, k.rockMat, pebbles));
+  g.add(instancedFromItems(k.box, k.woodMat, stakes));
+  g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  return g;
+}
+
+// 6) 山腰石屋：可避风的人字顶石砌小屋（营地帐篷与篝火仍由营地逻辑保留）
+function makeShelterHut(frame) {
+  const k = landmarkKit(), g = new THREE.Group();
+  const wallMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xa8a7a1, roughness: 0.96, flatShading: true });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x594633, roughness: 0.92 });
+  const W = 3.4, D = 2.8, wallH = 2.0, gableH = 0.95, baseH = 0.35;
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.36, 0.62, D + 0.36), wallMat);
+  plinth.position.y = 0.02;
+  g.add(plinth);
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D), wallMat);
+  walls.position.y = baseH + wallH / 2;
+  g.add(walls);
+  // 山墙（三角挤出）
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-W / 2, 0); gableShape.lineTo(W / 2, 0); gableShape.lineTo(0, gableH); gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D, bevelEnabled: false });
+  gableGeo.translate(0, 0, -D / 2);
+  const gable = new THREE.Mesh(gableGeo, wallMat);
+  gable.position.y = baseH + wallH;
+  g.add(gable);
+  // 人字石板屋顶：两片斜板 + 屋脊压石
+  const slope = Math.hypot(W / 2, gableH), pitch = Math.atan2(gableH, W / 2);
+  const roofs = [];
+  for (const side of [-1, 1]) {
+    roofs.push({
+      x: side * (W / 4 + 0.04), y: baseH + wallH + gableH / 2 + 0.13, z: 0,
+      sx: slope + 0.42, sy: 0.16, sz: D + 0.44,
+      rz: side > 0 ? -pitch : pitch, hsl: [0.58, 0.025, 0.42 + (side > 0 ? 0.02 : 0)],
+    });
+  }
+  roofs.push({ x: 0, y: baseH + wallH + gableH + 0.22, z: 0, sx: 0.3, sy: 0.18, sz: D + 0.5, hsl: [0.58, 0.025, 0.36] });
+  g.add(instancedFromItems(k.box, k.slateMat, roofs));
+  // 墙角与基座压石，弱化盒状轮廓
+  const stones = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    for (let c = 0; c < 4; c++) {
+      stones.push({
+        x: sx * (W / 2 + 0.02) + (c % 2 ? 0.04 : -0.03), y: baseH + 0.25 + c * 0.47, z: sz * (D / 2 + 0.02),
+        sx: 0.34, sy: 0.4, sz: 0.32, ry: (c % 2 ? 0.1 : -0.06), hsl: [0.09, 0.03, 0.5 + (c % 2) * 0.09],
+      });
+    }
+  }
+  for (let i = 0; i < 7; i++) {
+    stones.push({
+      x: -W / 2 + 0.3 + i * 0.47, y: baseH + 0.06, z: D / 2 + 0.03,
+      sx: 0.42 + (i % 2) * 0.08, sy: 0.2, sz: 0.28, ry: (i % 2 ? 0.05 : -0.04), hsl: [0.09, 0.03, 0.48 + (i % 3) * 0.05],
+    });
+  }
+  g.add(instancedFromItems(k.box, k.rockMat, stones));
+  // 门洞、石过梁与半掩木门
+  const doorW = 0.82, doorH = 1.55, doorY = baseH + doorH / 2 + 0.02;
+  const doorway = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.08), k.darkMat);
+  doorway.position.set(0.05, doorY, D / 2 + 0.02);
+  g.add(doorway);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.19, 0.3), wallMat);
+  lintel.position.set(0.05, baseH + doorH + 0.13, D / 2 + 0.08);
+  g.add(lintel);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.78, doorH * 0.95, 0.06), woodMat);
+  door.position.set(-0.05, doorY - 0.04, D / 2 + 0.07);
+  door.rotation.y = -0.5;
+  g.add(door);
+  return g;
+}
+
+// 7) 万仙阵：草甸山脊上的尼玛堆群（约 1.8m 主堆 + 多座 0.4–1.2m 小堆，部分挂经幡布条）
+function makeCairnField(frame) {
+  const k = landmarkKit(), rand = seededRand(20261206), g = new THREE.Group();
+  const slabs = [], pebbles = [], bands = [], strips = [];
+  const tint = (lit = 0.52) => [0.085 + (rand() - 0.5) * 0.03, 0.03 + rand() * 0.04, lit + (rand() - 0.5) * 0.14];
+  const clothCols = [0xbd3a2b, 0xd3ac42, 0x356f9c, 0x3f7f4a];
+  function clayCairn(lx, lz, height, width, withCloth) {
+    const gy = frame.groundAt(lx, lz);
+    const layers = Math.max(3, Math.round(height / 0.145));
+    let y = gy + 0.02;
+    for (let i = 0; i < layers; i++) {
+      const t = i / Math.max(1, layers - 1);
+      const w = width * (1 - 0.42 * t) * (0.88 + rand() * 0.2);
+      const h = height / layers * (0.8 + rand() * 0.35);
+      const d = w * (0.72 + rand() * 0.28);
+      slabs.push({
+        x: lx + (rand() - 0.5) * width * 0.09, y: y + h / 2, z: lz + (rand() - 0.5) * width * 0.09,
+        sx: w, sy: h, sz: d, rx: (rand() - 0.5) * 0.08, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.08,
+        hsl: tint(0.4 + rand() * 0.16),
+      });
+      y += h * 0.9;
+    }
+    if (!withCloth) return;
+    const bandsN = 1 + Math.floor(rand() * 2);
+    for (let b = 0; b < bandsN; b++) {
+      const t = 0.25 + rand() * 0.55;
+      const r = width * (1 - 0.42 * t) * 0.58;
+      bands.push({
+        x: lx, y: gy + height * t, z: lz, sx: r * 2.1, sy: 0.075 + rand() * 0.04, sz: r * 1.98,
+        rx: (rand() - 0.5) * 0.12, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.12,
+        color: clothCols[Math.floor(rand() * clothCols.length)],
+      });
+    }
+    const stripsN = 2 + Math.floor(rand() * 2);
+    for (let s = 0; s < stripsN; s++) {
+      const a = rand() * Math.PI * 2, rr = width * (0.3 + rand() * 0.2), sy = 0.26 + rand() * 0.22;
+      strips.push({
+        x: lx + Math.cos(a) * rr, y: gy + height * (0.45 + rand() * 0.35) - sy * 0.35, z: lz + Math.sin(a) * rr,
+        sx: 0.11 + rand() * 0.05, sy, sz: 1,
+        rx: (rand() - 0.5) * 0.3, ry: a + Math.PI / 2 + (rand() - 0.5) * 0.5, rz: (rand() - 0.5) * 0.35,
+        color: clothCols[Math.floor(rand() * clothCols.length)],
+      });
+    }
+  }
+  clayCairn(0, 0, 1.82, 1.12, true);
+  const spots = [];
+  let guard = 0;
+  while (spots.length < 16 && guard++ < 160) {
+    const a = rand() * Math.PI * 2, r = 2.4 + Math.sqrt(rand()) * 8.2;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 2.6) continue;
+    if (spots.some(([px, pz]) => Math.hypot(px - lx, pz - lz) < 1.7)) continue;
+    spots.push([lx, lz]);
+  }
+  spots.forEach(([lx, lz], i) => {
+    const h = 0.42 + rand() * 0.78;
+    clayCairn(lx, lz, h, h * (0.5 + rand() * 0.15), i % 2 === 0 || rand() < 0.4);
+  });
+  for (let i = 0; i < 24; i++) {
+    const a = rand() * Math.PI * 2, r = 2 + Math.sqrt(rand()) * 9;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 2.0) continue;
+    const w = 0.2 + rand() * 0.55, h = w * (0.4 + rand() * 0.35);
+    pebbles.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * (0.7 + rand() * 0.5),
+      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4, hsl: tint(0.5),
+    });
+  }
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (pebbles.length) g.add(instancedFromItems(k.pebble, k.rockMat, pebbles));
+  if (bands.length) g.add(instancedFromItems(k.band, k.clothMat, bands, false));
+  if (strips.length) g.add(instancedFromItems(k.plane, k.clothMat, strips, false));
+  return g;
+}
+
+// 8) 拔仙台：乱石基座 + 约 1.4m 粗粝花岗岩石碑（竖排红漆“拔仙台”）+ 多道密集五色经幡绳
+function makeSummitMonument(frame) {
+  const k = landmarkKit(), rand = seededRand(20261207), g = new THREE.Group();
+  const slabs = [], boulders = [], pebbles = [], posts = [], ropes = [], flags = [];
+  const baseY = frame.groundAt(0, 0);
+  const tint = (lit = 0.7) => [0.09 + (rand() - 0.5) * 0.03, 0.025, lit + (rand() - 0.5) * 0.12];
+  // 乱石基座
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2 + rand() * 0.25, r = 0.35 + rand() * 0.85;
+    const w = 0.4 + rand() * 0.5, h = 0.24 + rand() * 0.3, d = 0.35 + rand() * 0.4;
+    const item = {
+      x: Math.cos(a) * r, y: baseY + 0.12 + h * 0.35 + (r < 0.6 ? 0.1 : 0), z: Math.sin(a) * r,
+      sx: w, sy: h, sz: d, rx: (rand() - 0.5) * 0.3, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.3,
+      hsl: tint(0.62 + rand() * 0.16),
+    };
+    (i % 3 === 0 ? boulders : slabs).push(item);
+  }
+  slabs.push({ x: 0, y: baseY + 0.34, z: 0, sx: 1.55, sy: 0.26, sz: 1.2, ry: 0.1, hsl: tint(0.68) });
+  const steleBase = baseY + 0.46;
+  const steleW = 0.82, steleH = 1.38, steleD = 0.24;
+  const stele = new THREE.Mesh(makeRoughSteleGeo(20261208, steleW, steleH, steleD), k.steleMat);
+  stele.position.set(0, steleBase, 0.02);
+  stele.rotation.set(-0.03, 0.16, -0.035);
+  const ink = makeRedInscriptionMaterial(byId.summit.name, 1.08, { cell: 230 });
+  const letters = new THREE.Mesh(new THREE.PlaneGeometry(ink.width, ink.height), ink.material);
+  letters.position.set(0, steleH * 0.56, steleD * 0.5 + 0.024);
+  stele.add(letters);
+  g.add(stele);
+  // 木桩与多道经幡绳
+  const postSpecs = [
+    [2.35, 1.55, 3.45], [-2.35, 1.55, 3.45], [2.05, -1.8, 3.75], [-2.05, -1.8, 3.65], [0.05, -2.45, 4.0],
+  ];
+  const tops = postSpecs.map(([lx, lz, h]) => {
+    const gy = frame.groundAt(lx, lz);
+    posts.push({
+      x: lx, y: gy + h / 2 - 0.08, z: lz, sx: 0.1, sy: h + 0.16, sz: 0.1,
+      rx: (rand() - 0.5) * 0.06, rz: (rand() - 0.5) * 0.06, color: 0x6f5a44,
+    });
+    return new THREE.Vector3(lx, gy + h - 0.06, lz);
+  });
+  const ropePairs = [[0, 1, 0.32], [2, 3, 0.36], [0, 2, 0.28], [1, 3, 0.28], [0, 3, 0.42], [1, 2, 0.42], [0, 4, 0.36], [1, 4, 0.36]];
+  let flagIdx = 0;
+  for (const [ia, ib, sag] of ropePairs) {
+    const a = tops[ia], b = tops[ib], segs = 10;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      pts.push(new THREE.Vector3(
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * sag,
+        a.z + (b.z - a.z) * t,
+      ));
+    }
+    for (let i = 0; i < segs; i++) ropes.push(beamItem(pts[i], pts[i + 1], 0.022, 0x6a5a47));
+    const count = Math.max(5, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 0.4));
+    for (let j = 0; j < count; j++) {
+      const t = (j + 0.5) / count;
+      const p = new THREE.Vector3(
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * sag,
+        a.z + (b.z - a.z) * t,
+      );
+      const tx = b.x - a.x, tz = b.z - a.z;
+      const fw = 0.26, fh = 0.34;
+      flags.push({
+        x: p.x, y: p.y - fh * 0.5 - 0.015, z: p.z, sx: fw, sy: fh, sz: 1,
+        rx: (rand() - 0.5) * 0.35, ry: Math.atan2(-tz, tx) + (rand() - 0.5) * 0.35, rz: (rand() - 0.5) * 0.2,
+        color: PRAYER_COLORS[(flagIdx++) % PRAYER_COLORS.length],
+      });
+    }
+  }
+  // 峰顶碎石地面
+  for (let i = 0; i < 22; i++) {
+    const a = rand() * Math.PI * 2, r = 1.4 + Math.sqrt(rand()) * 3.4;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 1.9) continue;
+    const w = 0.18 + rand() * 0.42, h = w * (0.42 + rand() * 0.3);
+    pebbles.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * (0.7 + rand() * 0.5),
+      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4, hsl: tint(0.62),
+    });
+  }
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (boulders.length) g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  if (pebbles.length) g.add(instancedFromItems(k.pebble, k.rockMat, pebbles));
+  g.add(instancedFromItems(k.cyl, k.woodMat, posts));
+  g.add(instancedFromItems(k.box, k.woodMat, ropes, false));
+  g.add(instancedFromItems(k.plane, k.clothMat, flags, false));
   return g;
 }
 
@@ -557,23 +1146,49 @@ export function buildWaypoints() {
       pennant.position.set(fx + 0.02, groundY(fx, fz) + 4.8, fz);
       pennant.rotation.y = -0.6;
       propGroup.add(pennant);
+      // 山腰石屋：在营地对面加一座可避风的人字顶石屋，帐篷与篝火照旧保留
+      if (wp.id === 'shelter') {
+        const frame = placeSite(wp, 6.6, 6, 3);
+        const hut = makeShelterHut(frame);
+        hut.position.set(frame.ox, frame.baseY, frame.oz);
+        hut.rotation.y = frame.rot;
+        propGroup.add(hut);
+      }
     } else if (wp.id === 'beacon') {
-      const tower = makeNavTower();
-      tower.position.set(wp.x - 3.8, groundY(wp.x - 3.8,wp.z) - 0.2, wp.z);
-      tower.rotation.y = 0.35;
+      const frame = placeSite(wp, 4.8);
+      const tower = makeNavTower(frame);
+      tower.position.set(frame.ox, frame.baseY - 0.04, frame.oz);
+      tower.rotation.y = frame.rot;
       propGroup.add(tower);
-    } else if (['baiqi','shrine','thunder','shelter'].includes(wp.id)) {
-      const shrine = makeStoneShrine();
-      const along = routePointByDist(wp.s + 6.5);
-      const sx = wp.x - (along.z - wp.z);
-      const sz = wp.z + (along.x - wp.x);
-      shrine.position.set(sx, groundY(sx,sz) - .23, sz);
-      shrine.rotation.y = wp.id === 'shrine' ? 0.4 : -0.6;
-      propGroup.add(shrine);
+    } else if (wp.id === 'baiqi') {
+      const frame = placeSite(wp, 5.8);
+      const site = makeBaiqiShrine(frame);
+      site.position.set(frame.ox, frame.baseY - 0.03, frame.oz);
+      site.rotation.y = frame.rot;
+      propGroup.add(site);
+    } else if (wp.id === 'shrine') {
+      const frame = placeSite(wp, 6.4, 6, 4);
+      const site = makeYaowangShrine(frame);
+      site.position.set(frame.ox, frame.baseY - 0.04, frame.oz);
+      site.rotation.y = frame.rot;
+      propGroup.add(site);
+    } else if (wp.id === 'thunder') {
+      const frame = placeSite(wp, 5.3, 6, 4);
+      const site = makeThunderRuins(frame);
+      site.position.set(frame.ox, frame.baseY - 0.03, frame.oz);
+      site.rotation.y = frame.rot;
+      propGroup.add(site);
+    } else if (wp.id === 'array') {
+      const frame = placeSite(wp, 6.2);
+      const field = makeCairnField(frame);
+      field.position.set(frame.ox, frame.baseY, frame.oz);
+      field.rotation.y = frame.rot;
+      propGroup.add(field);
     } else if (wp.id === 'summit') {
-      const mon = makeSummitMonument();
-      mon.position.set(wp.x + 5.6, groundY(wp.x + 5.6,wp.z) - 0.28, wp.z);
-      mon.rotation.y = -.96;
+      const frame = placeSite(wp, 5.9, 6, 4);
+      const mon = makeSummitMonument(frame);
+      mon.position.set(frame.ox, frame.baseY, frame.oz);
+      mon.rotation.y = frame.rot;
       propGroup.add(mon);
     } else if (!isLake && !['start','exit'].includes(wp.kind) && wp.id!=='brook') {
       const isPeak = wp.kind === 'peak';
@@ -700,31 +1315,33 @@ export function buildWaypoints() {
         if (routeDistance(rx, rz) > 1.15 * s + .65) propGroup.add(rk);
       }
 
-      // 大爷海东南来路干岸（wp.x, wp.z）的质朴石碑 + 观湖石阶
+      // 大爷海东南来路干岸（wp.x, wp.z）的粗粝石碑（原文无清晰照片，沿用拔仙台红漆刻字风格）
       const steleX = wp.x - 3.6, steleZ = wp.z + 2.3;
       const steleY = groundY(steleX, steleZ);
-      const steleMat = new THREE.MeshStandardMaterial({ map: stone, color: 0x9b9996, roughness: 0.95, metalness: 0.02 });
-      const stele = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.25, 0.34), steleMat);
-      stele.position.set(steleX, steleY + 1.38, steleZ);
-      stele.rotation.y = 0.65;
-      const inscription = document.createElement('canvas');
-      inscription.width = 128; inscription.height = 320;
-      const ink = inscription.getContext('2d');
-      ink.font = 'bold 77px "Songti SC", serif';
-      ink.textAlign = 'center';
-      ink.fillStyle = '#ffdfae';
-      [...wp.name].forEach((char,i) => ink.fillText(char,64,84+86*i));
-      const inscriptionMap = new THREE.CanvasTexture(inscription);
-      inscriptionMap.colorSpace = THREE.SRGBColorSpace;
-      const letters = new THREE.Mesh(new THREE.PlaneGeometry(.78,1.95),
-        new THREE.MeshBasicMaterial({map:inscriptionMap,transparent:true,alphaTest:.3}));
-      letters.position.z = .175;
-      stele.add(letters);
-      propGroup.add(stele);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.6, 0.95), steleMat);
-      base.position.set(steleX, steleY - 0.44, steleZ);
-      base.rotation.y = 0.65;
-      propGroup.add(base);
+      const kit = landmarkKit();
+      const lakeGroup = new THREE.Group();
+      lakeGroup.position.set(steleX, steleY, steleZ);
+      lakeGroup.rotation.y = 0.65;
+      const lakeW = 0.95, lakeH = 1.62, lakeD = 0.3;
+      const lakeStele = new THREE.Mesh(makeRoughSteleGeo(20261209, lakeW, lakeH, lakeD), kit.steleMat);
+      lakeStele.position.y = 0.24;
+      const lakeInk = makeRedInscriptionMaterial(wp.name, 1.16, { cell: 230 });
+      const lakeLetters = new THREE.Mesh(new THREE.PlaneGeometry(lakeInk.width, lakeInk.height), lakeInk.material);
+      lakeLetters.position.set(0, lakeH * 0.57, lakeD * 0.5 + 0.024);
+      lakeStele.add(lakeLetters);
+      lakeGroup.add(lakeStele);
+      const lakeRand = seededRand(20261210), lakeBase = [];
+      for (let i = 0; i < 9; i++) {
+        const a = i / 9 * Math.PI * 2 + lakeRand() * 0.4, r = 0.35 + lakeRand() * 0.55;
+        const w = 0.45 + lakeRand() * 0.45, h = 0.2 + lakeRand() * 0.22, d = 0.4 + lakeRand() * 0.35;
+        lakeBase.push({
+          x: Math.cos(a) * r, y: 0.1 + h * 0.35, z: Math.sin(a) * r, sx: w, sy: h, sz: d,
+          rx: (lakeRand() - 0.5) * 0.3, ry: lakeRand() * 6.28, rz: (lakeRand() - 0.5) * 0.3,
+          hsl: [0.09, 0.03, 0.5 + lakeRand() * 0.16],
+        });
+      }
+      lakeGroup.add(instancedFromItems(kit.slab, kit.rockMat, lakeBase));
+      propGroup.add(lakeGroup);
     }
 
     const label = makeTextSprite({
@@ -744,7 +1361,7 @@ export function buildWaypoints() {
     labelGroup.add(label);
   }
   const propGroup = allSites;
-  propGroup.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  propGroup.traverse(o => { if (o.isMesh) o.castShadow = !o.userData.noShadow; });
   districts.push(...buildSettlements(propGroup));
   for (const m of noCastShadow) m.castShadow = false;
   return { propGroup, districts, labelGroup, fireLights, fireFlames, emberSystems, lakeWater, tentGlowMats };
