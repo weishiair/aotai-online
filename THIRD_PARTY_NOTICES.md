@@ -1,0 +1,29 @@
+# 素材与第三方声明
+
+项目自有程序代码使用 [GPL-3.0-only](LICENSE)。下列素材和第三方组件单独列明，原有版权与许可声明继续适用。
+
+## 游戏素材
+
+本次源码授权不涵盖 `public/art/` 下的美术与地形资源、`docs/` 中的截图和游戏剧情原文。如需单独使用或随修改版分发这些内容，请核对相应授权或替换为有权使用的素材。剧情触发、状态更新和界面展示等程序逻辑仍适用 GPL 第 3 版。
+
+## Three.js
+
+`public/vendor/three.module.js` 来自 [Three.js r160](https://github.com/mrdoob/three.js/tree/r160)，版权所有 © 2010–2023 Three.js 作者。分发时请保留随附的 [MIT 许可全文及版权声明](public/vendor/three.LICENSE.txt)。
+
+## 地形数据
+
+### Copernicus DEM GLO-30
+
+`public/shared/qinling-v11.bin` 由 GLO-30 数据重采样生成，`public/shared/pass-v14.bin` 使用该数据并按游戏关卡调整。相关地形渲染资源也使用了这些数据。参见 [Copernicus DEM 数据目录及许可入口](https://registry.opendata.aws/copernicus-dem/)。
+
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+### Mapzen Terrain Tiles
+
+旧版 `public/shared/terrain.bin` 与 `route-data.js` 中的高程数据使用了 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 的 Terrarium 瓦片。详见 [Mapzen 数据来源和署名说明](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。
+
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. Global ETOPO1 terrain data courtesy of the U.S. National Oceanic and Atmospheric Administration.
+
+## Node.js
+
+Windows 独立包另附 Node.js 运行时。其许可和随附组件声明见独立包内的 `runtime/LICENSE.txt`。

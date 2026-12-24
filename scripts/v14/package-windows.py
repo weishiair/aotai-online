@@ -17,7 +17,9 @@ args = parser.parse_args()
 if args.output.resolve() == args.runtime_zip.resolve():
     raise ValueError('Choose a different output path from the runtime archive')
 
-files = {name: (root / name).read_bytes() for name in ('README.md', 'package.json', 'Start-Windows.bat')}
+files = {name: (root / name).read_bytes() for name in (
+    'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'package.json', 'Start-Windows.bat',
+)}
 for folder in ('public', 'server'):
     for path in sorted((root / folder).rglob('*')):
         rel = path.relative_to(root)
@@ -39,7 +41,8 @@ if exe[:2] != b'MZ' or signature != b'PE\0\0' or machine != 0x8664:
     raise ValueError('Expected a Windows x64 runtime')
 if not files['runtime/LICENSE.txt'] or b'\r\n' not in files['Start-Windows.bat']:
     raise ValueError('Missing license or invalid launcher')
-for required in ['server/server.js','public/index.html','public/js/frame-limit.js','public/shared/pass-v14.bin',
+for required in ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'public/vendor/three.LICENSE.txt',
+                 'server/server.js','public/index.html','public/js/frame-limit.js','public/shared/pass-v14.bin',
                  'public/art/ridgelight.bin','public/art/traverse-relief.png','public/classic/index.html']:
     if not files.get(required):
         raise ValueError('Missing ' + required)

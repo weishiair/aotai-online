@@ -1,6 +1,7 @@
 {
   "name": "aotai-online",
   "version": "1.4.0",
+  "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
   "description": "鳌太线 · 虚拟秦岭山行，生存穿越（离线独行与局域网联机）",

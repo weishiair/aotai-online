@@ -59,7 +59,13 @@ v1.3 旧局请从「经典旧档」进入，选择原模式。经典入口首次
 
 ## 源码测试
 
-源码目录中执行 `node scripts/test-v13.mjs rules room`，使用 `matrix` 跑平衡模拟，`all` 另外包含浏览器和体验测试。浏览器测试需要 Chrome 和 Playwright，可设置 `PLAYWRIGHT_PATH` 指向 Playwright 的 index.mjs。未配置时浏览器项标为 UNTESTED。完整自动实走和地形重建见源码目录的 `docs/acceptance-v14.md`。独立运行包只含游戏与运行时。
+源码目录中执行 `node scripts/test-v13.mjs rules room`，使用 `matrix` 跑平衡模拟，`all` 另外包含浏览器和体验测试。浏览器测试需要 Chrome 和 Playwright，可设置 `PLAYWRIGHT_PATH` 指向 Playwright 的 index.mjs。未配置时浏览器项标为 UNTESTED。完整自动实走和地形重建见源码目录的 `docs/acceptance-v14.md`。独立运行包附带游戏、运行时和许可说明，测试脚本请从源码仓库获取。
+
+## 开源许可与素材
+
+《鳌太线 · 归途》由项目贡献者开发。项目自有程序代码采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`），允许商用、修改和再分发。分发修改版时，请保留相关声明、标明修改及日期，并按 GPL 第 3 版向接收者提供相应源码。软件按原样提供，不附带担保。
+
+授权范围包括客户端、服务端、共享规则、经典版程序和开发脚本。游戏美术、剧情原文、截图及地形数据单独处理。代码许可不授予这些素材的使用权。Three.js 适用 MIT 许可。有关文件范围和数据来源见[素材与第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ## 高程数据署名
 
