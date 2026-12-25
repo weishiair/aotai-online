@@ -95,9 +95,11 @@ export function initFitting(world, loadouts, getChoice, select) {
     if (event.key === 'ArrowRight') angle += Math.PI/8;
   };
   stage.onpointerdown = e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     stage.setPointerCapture(e.pointerId);
     drag = e.clientX;
   };
+  stage.oncontextmenu = e => e.preventDefault();
   stage.onpointermove = e => {
     if (drag == null || !stage.hasPointerCapture(e.pointerId)) return;
     angle += (e.clientX-drag)*.016;

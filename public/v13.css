@@ -2044,6 +2044,7 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
 #buddyBadge { color: #d6f1ff; background: rgba(40, 102, 144, 0.52); border-color: rgba(130, 205, 255, 0.52); }
 #stormBadge { color: #dceaff; background: rgba(65, 98, 140, 0.56); border-color: rgba(160, 200, 255, 0.45); }
 #campBadge { color: #ffdda6; background: rgba(136, 94, 34, 0.52); border-color: rgba(255, 200, 120, 0.48); }
+#lookLockBadge { color: #d8f8e8; background: rgba(28, 108, 86, 0.54); border-color: rgba(124, 226, 184, 0.48); }
 
 /* ---------- 顶部中央：罗盘与地理信息 ---------- */
 #centerHud {

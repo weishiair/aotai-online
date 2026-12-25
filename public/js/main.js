@@ -64,7 +64,8 @@ const frameGate = world.frameGate = bindFrameLimit(() => {
   $('performanceNote').textContent = '';
 });
 
-const headlamp = new THREE.SpotLight(0xfff4d6, 0, 58, Math.PI / 5.2, 0.55, 1.3);
+// A soft, wide beam with slow falloff keeps the trail visible beyond the first few steps.
+const headlamp = new THREE.SpotLight(0xfff4d6, 0, 32, 1.02, .95, .55);
 // Keep the spotlight in the compiled light set even while it is switched off.
 // Changing the number of lights forces a new shader for every lit material.
 headlamp.castShadow = false;
@@ -112,7 +113,7 @@ const state = {
   camping: false, insideTent: false, inTent: false, tentId: null, building: 0,
   downed: false, downCause: null, finished: false, finishSec: null, outcome: null,
   joy: { x: 0, y: 0 }, jumpPressed: false, touchSprint: false, steady: false, sprinting: false,
-  muted: false, headlampOn: false, weatherPhase: 'sunny', weatherRemainSec: 0, weatherRecvAt: 0, wind: 1,
+  muted: false, headlampOn: false, pointerLocked: false, weatherPhase: 'sunny', weatherRemainSec: 0, weatherRecvAt: 0, wind: 1,
   lastWp: WAYPOINTS[0], visited: new Set(), localCairns: [], disconnected: false,
   hazardEffects: null, restrictions: restrictions({ needs: { stamina: 100, energy: 100 }, injuries: [] }),
   nearbyNode: null, nearbyDowned: null, nearbyWater: null, spectating: false,
@@ -183,6 +184,8 @@ let lobbyFetching = false;
 let localClientInfo = null;
 let localClientUpdating = false;
 let forcedUpdateReason = null;
+let intentionalUnload = false;
+let dragId = null, px = 0, py = 0, altSolo = false;
 
 async function probeLocalClient() {
   const configured = window.AOTAI_SERVER || new URLSearchParams(location.search).get('server') || '';
@@ -256,6 +259,7 @@ $('clientUpdateBtn')?.addEventListener('click', async () => {
         ? `已增量同步 ${count} 个文件，正在刷新页面…`
         : '本地文件已是最新，正在刷新页面…';
     }
+    intentionalUnload = true;
     setTimeout(() => location.reload(), 350);
   } catch (err) {
     localClientUpdating = false;
@@ -416,6 +420,9 @@ function releaseInputs() {
   keys.clear();
   state.joy.x = state.joy.y = 0;
   state.jumpPressed = state.touchSprint = false;
+  dragId = null;
+  altSolo = false;
+  exitPointerLock();
   touchJoyReset();
 }
 function resetMotionLocal() {
@@ -2287,7 +2294,26 @@ function toggleSteady() {
 addEventListener('keydown', (e) => {
   // The map's document-level handler consumes Escape, arrows, Home, 0 and zoom
   // before they reach this window listener. Respect native browser shortcuts.
+  if (e.key === 'Alt') {
+    if (state.joined && !isTypingTarget(e)) {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (isPointerLocked()) {
+          altSolo = false;
+          exitPointerLock();
+        } else if (canLockPointer()) {
+          altSolo = true;
+        }
+      }
+    }
+    return;
+  }
+  if (e.altKey) altSolo = false;
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e)) return;
+  if (e.code === 'Backquote' && !e.repeat && state.joined) {
+    if (isPointerLocked()) { e.preventDefault(); exitPointerLock(); return; }
+    if (canLockPointer()) { e.preventDefault(); requestPointerLock(false); return; }
+  }
   const k = e.key.toLowerCase();
   if (!$('joinOverlay').hidden) {
     if (e.key === 'Escape') {
@@ -2327,15 +2353,15 @@ addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   if (state.finished && k !== 'p') return;
-  if (e.key === 'Tab') { e.preventDefault(); ui.setRegistryOpen($('registryModal')?.hidden); return; }
-  if (k === '?') { ui.setGuideOpen($('guideModal')?.hidden); return; }
+  if (e.key === 'Tab') { e.preventDefault(); if ($('registryModal')?.hidden) exitPointerLock(); ui.setRegistryOpen($('registryModal')?.hidden); return; }
+  if (k === '?') { if ($('guideModal')?.hidden) exitPointerLock(); ui.setGuideOpen($('guideModal')?.hidden); return; }
   if (k === 'j') { openJournal('summary'); return; }
   if (k === 'm') { e.preventDefault(); toggleMap(); return; }
   if (k === 'q') {
     qPressed = true;
     helpHoldOpened = false;
     clearTimeout(helpHoldTimer);
-    helpHoldTimer = setTimeout(() => { helpHoldOpened = true; openHelpPhraseMenu(); }, 260);
+    helpHoldTimer = setTimeout(() => { helpHoldOpened = true; exitPointerLock(); openHelpPhraseMenu(); }, 260);
     return;
   }
   if (!$('helpPhraseMenu')?.hidden && ['1', '2', '3', '4'].includes(k)) {
@@ -2356,7 +2382,7 @@ addEventListener('keydown', (e) => {
   if (k === 'r') { action('recoverPosition', {}, { force: true }); return; }
   if (k === 'k') { confirmRestart(); return; }
   if (k === 'p') { setPanorama(!document.body.classList.contains('panorama')); return; }
-  if (e.key === 'Enter') { e.preventDefault(); ui.openChat(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); exitPointerLock(); ui.openChat(); return; }
   if (['w', 'a', 's', 'd', 'shift', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
     if (k === ' ' && state.mode !== 'roam') state.jumpPressed = true;
     else keys.add(k);
@@ -2364,6 +2390,15 @@ addEventListener('keydown', (e) => {
   }
 });
 addEventListener('keyup', (e) => {
+  if (e.key === 'Alt') {
+    const shouldLock = altSolo;
+    altSolo = false;
+    if (state.joined && !isTypingTarget(e)) e.preventDefault();
+    if (shouldLock && !document.hidden && document.hasFocus() && canLockPointer()) {
+      requestPointerLock(true);
+    }
+    return;
+  }
   const k = e.key.toLowerCase();
   if (k === 'q' && qPressed) {
     qPressed = false;
@@ -2379,11 +2414,20 @@ addEventListener('blur',releaseInputs);
 function pauseOffline() {
   if (state.offline && solo && run && saveDirty && !run.outcome) maybeSaveNow('离开页面');
 }
+function shouldGuardUnload() {
+  return !intentionalUnload && state.joined && !state.finished && !run?.outcome;
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { releaseInputs(); pauseOffline(); audioSys?.setMuted(true); }
   else if (state.offline && solo) solo.lastWall = Date.now();
 });
 addEventListener('pagehide', pauseOffline);
+addEventListener('beforeunload', (e) => {
+  pauseOffline();
+  if (!shouldGuardUnload()) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
 
 // ---------------- 触屏 ----------------
 function detectTouchMode() {
@@ -2431,17 +2475,121 @@ function initTouchControls() {
 detectTouchMode(); initTouchControls();
 
 const cv = renderer.domElement;
-let dragId = null, px = 0, py = 0;
-cv.addEventListener('pointerdown', (e) => { if (!state.joined || dragId !== null) return; dragId = e.pointerId; px = e.clientX; py = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch {} });
+let pointerLockLastExit = 0, pointerLockErrorAt = 0, pointerLockFromAlt = false;
+let rightClickTipAt = 0;
+
+function isPointerLocked() { return document.pointerLockElement === cv; }
+function canLockPointer() {
+  return state.joined && !state.spectating && !anyOverlayBlocking()
+    && !document.body.classList.contains('touch-mode')
+    && !!$('joinOverlay')?.hidden && !!$('collapseOverlay')?.hidden;
+}
+function syncPointerLockUi() {
+  const locked = isPointerLocked();
+  const prev = state.pointerLocked;
+  state.pointerLocked = locked;
+  document.body.classList.toggle('pointer-locked', locked);
+  if ($('lookLockBadge')) $('lookLockBadge').hidden = !locked;
+  if (locked && !prev) {
+    dragId = null;
+    ui.toast('已锁定视角：直接移动鼠标转向，按 Alt / ` / Esc 释放光标', 2800);
+  } else if (!locked && prev) {
+    pointerLockLastExit = Date.now();
+  }
+}
+function exitPointerLock() {
+  if (document.pointerLockElement) {
+    try { document.exitPointerLock?.(); } catch {}
+  }
+}
+function notifyPointerLockError(fromAlt) {
+  const now = Date.now();
+  if (isPointerLocked() || now - pointerLockErrorAt < 800) return;
+  pointerLockErrorAt = now;
+  const cooling = now - pointerLockLastExit < 1400;
+  ui.toast(
+    cooling ? '刚释放光标，请稍候 1 秒再按 Alt 或 ` 重新锁定'
+      : fromAlt ? '浏览器拦截了 Alt 锁定，请按 `（Tab 上方）锁定或左键拖动转向'
+      : '无法锁定鼠标视角，请按住鼠标左键拖动转向',
+    3800,
+  );
+}
+function requestPointerLock(fromAlt = false) {
+  if (!canLockPointer()) return false;
+  if (isPointerLocked()) return true;
+  if (typeof cv.requestPointerLock !== 'function') {
+    ui.toast('当前浏览器不支持锁定视角，请按住鼠标左键拖动转向');
+    return false;
+  }
+  dragId = null;
+  pointerLockFromAlt = fromAlt;
+  try {
+    const res = cv.requestPointerLock();
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => notifyPointerLockError(fromAlt));
+    }
+    return true;
+  } catch {
+    notifyPointerLockError(fromAlt);
+    return false;
+  }
+}
+function allowNativeContextMenu(target) {
+  return !!target?.closest?.('input, textarea, select, [contenteditable="true"], a[href]');
+}
+function tipRightClick() {
+  const now = Date.now();
+  if (now - rightClickTipAt < 45000) return;
+  rightClickTipAt = now;
+  ui.toast('请按住鼠标左键拖动，或按 Alt / ` 锁定视角自由转向（避免右键触发浏览器手势误退）', 4600);
+}
+
+document.addEventListener('pointerlockchange', syncPointerLockUi);
+document.addEventListener('pointerlockerror', () => notifyPointerLockError(pointerLockFromAlt));
+document.addEventListener('mousemove', (e) => {
+  if (!isPointerLocked() || !state.joined || state.spectating || anyOverlayBlocking()) return;
+  const dx = clamp(Number(e.movementX) || 0, -240, 240);
+  const dy = clamp(Number(e.movementY) || 0, -240, 240);
+  if (!dx && !dy) return;
+  state.yaw -= dx * 0.0032;
+  state.pitch = clamp(state.pitch + dy * 0.0026, -0.25, 1.15);
+});
+cv.addEventListener('pointerdown', (e) => {
+  if (!state.joined) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) {
+    e.preventDefault();
+    if (e.button === 2 && !isPointerLocked()) tipRightClick();
+    return;
+  }
+  if (isPointerLocked() || dragId !== null) return;
+  dragId = e.pointerId; px = e.clientX; py = e.clientY;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+});
 cv.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== dragId || state.spectating) return;
+  if (e.pointerId !== dragId || state.spectating || isPointerLocked()) return;
+  if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) { dragId = null; return; }
   const dx = e.clientX - px, dy = e.clientY - py; px = e.clientX; py = e.clientY;
   state.yaw -= dx * 0.0045; state.pitch = clamp(state.pitch + dy * 0.0035, -0.25, 1.15);
 });
 const endDrag = (e) => { if (e.pointerId === dragId) dragId = null; };
-for (const ev of ['pointerup', 'pointercancel']) { cv.addEventListener(ev, endDrag); addEventListener(ev, endDrag); }
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) { cv.addEventListener(ev, endDrag); addEventListener(ev, endDrag); }
 cv.addEventListener('wheel', (e) => { if (!state.joined) return; e.preventDefault(); state.dist = clamp(state.dist * (e.deltaY > 0 ? 1.1 : 0.9), 1.85, 42); }, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => {
+  if (e.target === cv || e.target?.closest?.('#fullMap, #fitting .turntable')) { e.preventDefault(); return; }
+  if (state.joined && !allowNativeContextMenu(e.target)) e.preventDefault();
+});
+document.addEventListener('mousedown', (e) => {
+  if (!state.joined || allowNativeContextMenu(e.target)) return;
+  if (e.button === 2 || e.button === 3 || e.button === 4) {
+    e.preventDefault();
+    if (e.button === 2 && !isPointerLocked() && !anyOverlayBlocking()) tipRightClick();
+  }
+}, { capture: true });
+document.addEventListener('auxclick', (e) => {
+  if (!state.joined || allowNativeContextMenu(e.target)) return;
+  if (e.button === 2 || e.button === 3 || e.button === 4) e.preventDefault();
+}, { capture: true });
 function setPanorama(hidden) { document.body.classList.toggle('panorama', hidden); world.setPanorama(hidden); }
 
 // ---------------- 试穿与画质兼容 ----------------
@@ -2531,14 +2679,17 @@ function updateHeadlamp(dt) {
   const watched = state.spectating && remotes.get(spectatingId);
   const on = watched ? watched.t.lampOn && !watched.t.down && !watched.t.tentId : state.headlampOn && !state.downed;
   if (self?.headlamp) { self.headlamp.visible = on; self.headlamp.material.emissiveIntensity = on ? 2.8 : 0; }
-  const target = on ? 42 : 0;
+  const target = on ? 4 + 18 * world.dayInfo.nightMix : 0;
   headlamp.intensity += (target - headlamp.intensity) * Math.min(1, dt * 6);
   if (!on && headlamp.intensity < .25) { headlamp.intensity=0; return; }
   const pos = watched ? watched.hiker.root.position : state.pos;
-  const headYaw = watched ? watched.hiker.root.rotation.y : state.ry, fx = Math.sin(headYaw), fz = Math.cos(headYaw);
-  headlamp.position.set(pos.x + fx * .19, pos.y + HIKER_HEIGHT * .96, pos.z + fz * .19);
-  const tx = headlamp.position.x + fx * 16, tz = headlamp.position.z + fz * 16;
-  headlamp.target.position.set(tx, clamp(groundY(tx, tz) + 0.35, pos.y - 6, pos.y + 9), tz);
+  // Aim with the view even while standing still. Offset the virtual light
+  // above and behind the hiker so the soft edge reaches the ground at their feet.
+  const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
+  headlamp.position.set(pos.x - fx * 1.15, pos.y + 2.25, pos.z - fz * 1.15);
+  const tx = pos.x + fx * 7, tz = pos.z + fz * 7;
+  // Limit uphill tilt to keep the first steps lit, even at a steep break in slope.
+  headlamp.target.position.set(tx, clamp(groundY(tx, tz), pos.y - 2, pos.y + .45), tz);
   headlamp.target.updateMatrixWorld();
 }
 

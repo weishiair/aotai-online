@@ -463,6 +463,7 @@ export class MapView {
         up: (e) => this.handlePointerUp(e),
         cancel: (e) => this.handlePointerCancel(e),
         wheel: (e) => this.handleWheel(e),
+        contextmenu: (e) => this._prevent(e),
       };
       this._listen(canvas, 'pointerdown', this._h.down);
       this._listen(canvas, 'pointermove', this._h.move);
@@ -470,6 +471,7 @@ export class MapView {
       this._listen(canvas, 'pointercancel', this._h.cancel);
       this._listen(canvas, 'lostpointercapture', this._h.cancel);
       this._listen(canvas, 'wheel', this._h.wheel, { passive: false });
+      this._listen(canvas, 'contextmenu', this._h.contextmenu);
     }
     // 点击委托：优先 overlay（含名单、标点、按钮），否则分别绑定。
     const clickTargets = [];
@@ -1014,6 +1016,10 @@ export class MapView {
 
   handlePointerDown(e) {
     if (!this._open || !e) return;
+    if (e.pointerType === 'mouse' && e.button != null && e.button !== 0) {
+      this._prevent(e);
+      return;
+    }
     const canvas = this._el('canvas');
     if (!canvas) return;
     const id = e.pointerId != null ? e.pointerId : 0;
