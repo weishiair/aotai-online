@@ -801,13 +801,14 @@ export class Room {
     if (k === 'toggleLamp') {
       if (!p.derived.lamp) return '没有头灯，无法照明（可在出发页购买）';
       p.lampOn = m.on != null ? !!m.on : !p.lampOn;
+      this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'lamp' });
       this.sync(p); return;
     }
     if (k === 'pos') return '位置通过 pos 通道同步';
     if (k === 'help') return this.callHelp(p, m, out);
     if (k === 'replyHelp') return this.replyHelp(p, m, out);
-    if (k === 'eat') { const r = eatDry(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'eat', '干吃压缩食品'); this.sync(p); return; }
-    if (k === 'drink') { const r = drinkWater(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'drink', '饮用半份水'); this.sync(p); return; }
+    if (k === 'eat') { const r = eatDry(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'eat', '干吃压缩食品'); this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'eat' }); this.sync(p); return; }
+    if (k === 'drink') { const r = drinkWater(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'drink', '饮用半份水'); this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'drink' }); this.sync(p); return; }
     if (k === 'inspectWater') {
       const src = WATER_BY_ID[m.id];
       if (!src) return '未知水源';
@@ -977,6 +978,7 @@ export class Room {
     recompute(p);
     out.water = { source: src.id, addedHalf: added, massBefore: before, massAfter: totalMass(p.inventory) };
     this.addDecision(p, 'water', `在${src.name}补足 ${added} 次饮水`);
+    this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'fillWater' });
     this.sync(p);
     return;
   }

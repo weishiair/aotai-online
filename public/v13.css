@@ -2963,6 +2963,80 @@ body.touch-mode #mobileActions { display: flex; }
 body.panorama #hud > :not(#collapseOverlay, #rescueBar, #stormFx, #warmFx) { display: none; }
 
 /* HUD text stays at native resolution without separate backdrop passes over WebGL. */
-#hud :is(#needsPanel, #ctrls, #quick button, .pill-btn, #mapCard, #mobileToggles button, #advice, #weatherBanner, #hazardBanner),
+#hud :is(#needsPanel, #ctrls, #quick button, .pill-btn, #mapCard, #mobileToggles button, #advice, #weatherBanner, #hazardBanner, #trekGuideBar),
 #mapOverlay { backdrop-filter: none; -webkit-backdrop-filter: none; }
 #mapOverlay { background-color: rgba(4, 12, 21, 0.94); }
+
+/* ---------- 沉浸模式引导：行前提示卡、HUD 轻量引导条与地图快捷开关 ---------- */
+.mode-guide-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 213, 158, 0.24);
+  background: rgba(14, 29, 34, 0.68);
+  color: #e6dfd0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mode-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.mode-guide-head b { font-size: 12.5px; color: #ffe2b8; font-weight: 700; }
+.mode-guide-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 201, 143, 0.16);
+  border: 1px solid rgba(255, 201, 143, 0.34);
+  color: #ffd79f;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.mode-guide-list {
+  margin: 0;
+  padding-left: 15px;
+  display: grid;
+  gap: 3px;
+  color: rgba(235, 239, 242, 0.88);
+}
+.trek-guide-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 100%;
+  padding: 6px 10px 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 224, 206, 0.34);
+  background: rgba(10, 29, 34, 0.86);
+  color: #e7f6f1;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+.trek-guide-bar[hidden] { display: none !important; }
+.trek-guide-dismiss {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(235, 245, 242, 0.88);
+  font-size: 11px;
+  cursor: pointer;
+}
+.trek-guide-dismiss:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+#hud:has(#advice[data-risk]) #trekGuideBar,
+#hud:has(#hazardBanner:not([hidden])) #trekGuideBar,
+#hud:has(#rescueBar:not([hidden])) #trekGuideBar,
+#hud:has(#stationPrompt:not([hidden])) #trekGuideBar { display: none !important; }
+.map-nav-section { padding-bottom: 10px; }
+.map-nav-toggle { margin: 0; }
+@media (max-width: 768px) {
+  .trek-guide-bar { padding: 5px 8px 5px 10px; font-size: 11px; border-radius: 12px; }
+  .trek-guide-dismiss { font-size: 10px; padding: 2px 6px; }
+}
+

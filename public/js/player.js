@@ -7,6 +7,9 @@ import { gaitSpan, stanceFraction, gaitPhaseRate, gaitLegProfile } from '/shared
 import { updateRagdoll, resetRagdoll } from './ragdoll.js';
 import { groundY } from './relief.js';
 import { makeTextSprite } from './sprites.js';
+import { triggerHikerItemAction, clearHikerItemAction, updateHikerItemPose } from './item-poses.js';
+
+export { triggerHikerItemAction, clearHikerItemAction };
 
 // Terrain is compressed for traversal. Use the same human scale for
 // every in-world hiker, walking equipment, footprints and tent.
@@ -107,6 +110,7 @@ export function setDowned(hiker, on, cause = 'cold') {
     hiker.downPhase = 0;
     if (hiker.tent) hiker.tent.visible = false;
     hiker.body.visible = true;
+    clearHikerItemAction(hiker);
     if (hiker.ragdoll?.active) resetRagdoll(hiker);
     for (const arm of hiker.arms) arm.stick.visible = false;
     fallPose(hiker, 1.15);
@@ -236,6 +240,7 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
     return;
   }
   if (hiker.fallLeft > 0 || hiker.tumbling) {
+    clearHikerItemAction(hiker);
     updateRagdoll(hiker, dt, {
       speed: hiker.tumbleSpeed ?? speed,
       slope,
@@ -308,19 +313,31 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const crouch = hiker.crouching && !moving && !airborne ? 1 : 0;
   hiker.crouchMix = damp(hiker.crouchMix || 0, crouch, 10, dt);
   const cm = hiker.crouchMix;
+  const itemPose = updateHikerItemPose(hiker, dt, {
+    downed: !!hiker.downed,
+    fallLeft: hiker.fallLeft || 0,
+    tumbling: !!hiker.tumbling,
+    sliding: !!hiker.sliding,
+    airborne: !!airborne,
+    insideTent: !hiker.body.visible,
+    crouching: !!hiker.crouching,
+    sprinting: !!hiker.sprinting,
+    moving,
+  });
+  const itemCrouch = itemPose?.crouchAdd || 0;
   const shiverAmt = hiker.shiver && !hiker.reducedMotion ? 1 : 0;
   const shiverWave = shiverAmt ? Math.sin(wind * 11.5) : 0;
   if ((hiker.waveLeft || 0) > 0) hiker.waveLeft = Math.max(0, hiker.waveLeft - dt);
   const waveMix = Math.min(1, (hiker.waveLeft || 0) * 3.2) * (1 - cm);
   upper.rotation.x = damp(upper.rotation.x, lean + stride * (.06 + climb * .32 + run * .11 - descent * .14)
-    + windMix * .068 + dip + air * .09 + cm * .46 + ex * .03 * breath, 12, dt);
+    + windMix * .068 + dip + air * .09 + cm * .46 + (itemPose?.upperX || 0) + ex * .03 * breath, 12, dt);
   upper.rotation.y = (.10 + .032 * run) * legNorm[0] * stride * reduced + idle * .012 * Math.sin(hiker.breathPhase * .5) + shiverWave * .026;
   upper.rotation.z = (hiker.imbalance || 0) * .28 + limp * .15 + .038 * legNorm[0] * stride * reduced
     + idle * .009 * Math.sin(hiker.breathPhase * .5 + .8) + shiverWave * .022;
   upper.position.y = 1.035 + ((.008 + tired * .015) * Math.sin(wind * .64) + ((hiker.wet || 0) * .009 + shiverAmt * .008) * Math.sin(wind * 5)) * reduced
     + idle * .012 * breath + ex * (.016 * breath + .007 * Math.sin(wind * 3.1));
   body.position.x = -.038 * legNorm[0] * stride * scale * reduced;
-  let hipOffset = -.018 - limp * .08 - (hiker.sliding ? .22 : 0) - dip - cm * .24
+  let hipOffset = -.018 - limp * .08 - (hiker.sliding ? .22 : 0) - dip - Math.max(cm, itemCrouch) * .24
     - (cautious ? .052 : 0) * stride - (.059 + run * .025) * swingSq + idle * .004 * breath
     - ex * (.055 + .008 * (0.5 - 0.5 * breath));
 
@@ -394,8 +411,8 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   hipOffset -= hipDrop;
   body.position.y = hipOffset * body.scale.y;
   if (headGroup) {
-    headGroup.rotation.x = damp(headGroup.rotation.x, ex * .24 + descent * .05 - climb * .03 + idle * .01 * breath, 8, dt);
-    headGroup.rotation.z = damp(headGroup.rotation.z, (hiker.imbalance || 0) * -.12 + ex * .04 * Math.sin(phase), 8, dt);
+    headGroup.rotation.x = damp(headGroup.rotation.x, ex * .24 + descent * .05 - climb * .03 + idle * .01 * breath + (itemPose?.headX || 0), 8, dt);
+    headGroup.rotation.z = damp(headGroup.rotation.z, (hiker.imbalance || 0) * -.12 + ex * .04 * Math.sin(phase) + (itemPose?.headZ || 0), 8, dt);
   }
   for (const d of legData) {
     const { leg, s, pr, reach, fx, fz, baseHeight } = d;
@@ -411,7 +428,9 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
     const arm = arms[i], s = arm.side;
     const armNorm = legNorm[i] ?? legNorm[0];
     const drive = armNorm * stride;
-    const pole = hiker.hasPoles !== false && cm < 0.35 && !(s > 0 && waveMix > 0.25);
+    const itemArm = itemPose ? (s < 0 ? itemPose.right : itemPose.left) : null;
+    const itemHidePole = itemPose ? (s < 0 ? itemPose.hideRightPole : itemPose.hideLeftPole) : false;
+    const pole = hiker.hasPoles !== false && cm < 0.35 && !(s > 0 && waveMix > 0.25) && !itemHidePole;
     arm.stick.visible = pole;
     if (s > 0 && waveMix > 0.02) {
       const wag = Math.sin((hiker.waveLeft || 0) * 14) * .28 * waveMix;
@@ -424,10 +443,20 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
       arm.shoulder.rotation.x = -.78 * cm + work - upper.rotation.x * .35;
       arm.elbow.rotation.x = -.62 * cm - work * .6;
     } else {
-      arm.shoulder.rotation.z = (.15 + (hiker.imbalance || 0) * .86 + air * .46 + dip + shiverWave * .04 + ex * .05) * s;
-      arm.shoulder.rotation.x = (pole ? .22 : .08) + drive * (cautious ? .26 : .41) - upper.rotation.x - air * .26 + ex * .06;
-      arm.elbow.rotation.x = (pole ? -.91 : -.24) + drive * .15 - stride * (.07 + run * .37) - air * .2 - ex * .1;
-      if (pole) plantPole(arm, hiker, drive, Math.max(0, -armNorm) * stride * .14 + air * .65);
+      const baseSz = (.15 + (hiker.imbalance || 0) * .86 + air * .46 + dip + shiverWave * .04 + ex * .05) * s;
+      const baseSx = (pole ? .22 : .08) + drive * (cautious ? .26 : .41) - upper.rotation.x - air * .26 + ex * .06;
+      const baseEx = (pole ? -.91 : -.24) + drive * .15 - stride * (.07 + run * .37) - air * .2 - ex * .1;
+      if (itemArm && itemPose.mix > 0.01) {
+        const w = itemPose.mix;
+        arm.shoulder.rotation.z = baseSz * (1 - w) + itemArm.shoulderZ * w;
+        arm.shoulder.rotation.x = baseSx * (1 - w) + (itemArm.shoulderX - upper.rotation.x * 0.45) * w;
+        arm.elbow.rotation.x = baseEx * (1 - w) + itemArm.elbowX * w;
+      } else {
+        arm.shoulder.rotation.z = baseSz;
+        arm.shoulder.rotation.x = baseSx;
+        arm.elbow.rotation.x = baseEx;
+        if (pole) plantPole(arm, hiker, drive, Math.max(0, -armNorm) * stride * .14 + air * .65);
+      }
     }
   }
 }
