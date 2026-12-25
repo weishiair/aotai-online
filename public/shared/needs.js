@@ -6,6 +6,10 @@ import { consume, drinkHalf } from './inventory.js';
 export const tempStageOf = (t) => (t >= 35.5 ? 0 : t >= 33.5 ? 1 : t >= 31 ? 2 : 3);
 export const STAGE_LABEL = ['正常', '轻度失温', '中度失温 · 快保暖', '重度失温 · 危险'];
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const smoothstep = (t) => {
+  const c = clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+};
 
 export function freshNeeds() {
   return {
@@ -309,13 +313,36 @@ export function stepNeeds(p, dt, ctx) {
     const slope = ctx.slope || 0;
     const storm = ctx.storm || 0;
     const effort = d.tier.moveCostMul * (1 + storm * 0.3) * (1 + altLevel * 0.1);
-    if (sprinting || slope > 0.12) {
-      const uphill = Math.max(0, slope - .08);
-      const drain = sprinting ? MOBILITY[mode.id].drain + (mode.id === 'roam' ? 0 : 9*uphill) : uphill * 3;
-      staminaRate = -drain * effort * (d.poles ? 0.92 : 1);
+    const polesMul = d.poles ? 0.92 : 1;
+    const recover = (0.34 - storm * 0.12) / effort;
+    if (sprinting) {
+      const rule = MOBILITY[mode.id];
+      // 加速上坡：roam 幅度更温和；trek/extreme 在 28% 坡保持既有 +1.8/s 额外消耗。
+      const uphillCoef = mode.id === 'roam' ? 2.5 : 45 / 7;
+      let drain;
+      if (slope > 0) drain = rule.drain + uphillCoef * slope;
+      else {
+        const down = -slope;
+        // 缓下坡略省力；超过 10% 后离心制动增加消耗，但仍轻于同等陡度上坡。
+        drain = down <= 0.1
+          ? rule.drain * (1 - down)
+          : rule.drain * (0.9 + 0.8 * (down - 0.1));
+      }
+      staminaRate = -drain * effort * polesMul;
+    } else if (slope > 0) {
+      // 上坡：0~8% 回体平滑降至 0，超过 8% 后按原斜率转为消耗；登山杖只减轻消耗。
+      staminaRate = slope <= 0.08
+        ? recover * (1 - smoothstep(slope / 0.08))
+        : -3 * (slope - 0.08) * effort * polesMul;
     } else {
-      // 负重、风雪和高反同时拖慢缓坡回体。登山杖只减轻消耗。
-      staminaRate = (0.34 - storm * 0.12) / effort;
+      // 平路基准回体；15% 以内缓下坡回体略快；15%~19% 离心制动渐增，超过 19% 转为消耗，
+      // 且始终轻于同等陡度上坡。登山杖只减轻消耗、不妨碍回体。
+      const down = -slope;
+      if (down <= 0.15) staminaRate = recover * (1 + 0.06 * smoothstep(down / 0.12));
+      else if (down <= 0.19) {
+        const t = (down - 0.15) / 0.04;
+        staminaRate = recover * 1.06 * (1 - smoothstep(t));
+      } else staminaRate = -3 * (down - 0.19) * effort * polesMul;
     }
     if (carrying) staminaRate -= 0.9;
   }

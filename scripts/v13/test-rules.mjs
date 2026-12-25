@@ -428,6 +428,67 @@ h.check('A03-06', '空燃气罐仍计 300g，水按半份（500g/份）计重', 
   eq(C.itemMass({ id: 'water', servings: 0 }), 0, '空瓶 0g');
 });
 
+h.check('A03-07', '上坡/平路/缓下坡/陡下坡 × 加速/不加速体力矩阵（roam/trek/extreme）与 pos 同步', () => {
+  const rateFor = (modeId, slope, sprinting, { mass = 10000, poles = false, storm = 0, level = 0 } = {}) => {
+    const derived = C.derive([], modeId);
+    derived.tier = C.massTier(mass);
+    derived.poles = poles;
+    const p = {
+      v13: true, derived, mode: modeId, steady: false, sprinting: false, fatigue: 0, stamina: 50,
+      tempStage: 0, needs: N.freshNeeds(), injuries: [],
+      altitude: { cumAscent: 0, level, highSec: 0, lowSec: 0, lastAlt: 2500 },
+      warningHold: {}, restrictions: { paceMul: 1 }, assisted: false,
+    };
+    p.needs.stamina = 50;
+    N.stepNeeds(p, 0.25, { mode: C.MODES[modeId], simSec: 0, storm, alt: 2500, moving: true, sprinting, slope });
+    return (p.needs.stamina - 50) / 0.25;
+  };
+  const slopes = { up: 0.28, steepUp: 0.50, flat: 0, gentleDown: -0.10, steepDown: -0.50 };
+  for (const modeId of ['roam', 'trek', 'extreme']) {
+    const walk = Object.fromEntries(Object.entries(slopes).map(([k, s]) => [k, rateFor(modeId, s, false)]));
+    const sprint = Object.fromEntries(Object.entries(slopes).map(([k, s]) => [k, rateFor(modeId, s, true)]));
+    for (const k of Object.keys(slopes)) {
+      okAssert(sprint[k] < walk[k] - 0.1, `${modeId} ${k} 加速应明显低于不加速：加速 ${sprint[k].toFixed(3)} / 不加速 ${walk[k].toFixed(3)}`);
+    }
+    near(walk.flat, 0.34, 1e-9, `${modeId} 平路步行回体 0.34`);
+    okAssert(walk.gentleDown >= walk.flat, `${modeId} 缓下坡步行应至少不差于平路：${walk.gentleDown.toFixed(3)} vs ${walk.flat.toFixed(3)}`);
+    near(walk.up, -0.6, 1e-9, `${modeId} 28% 上坡步行消耗 0.6`);
+    okAssert(walk.steepDown < 0 && walk.steepDown > walk.steepUp, `${modeId} 陡下坡步行应消耗但轻于同等上坡：${walk.steepDown.toFixed(3)} vs ${walk.steepUp.toFixed(3)}`);
+    okAssert(sprint.up < sprint.flat, `${modeId} 加速上坡消耗应大于平路：${sprint.up.toFixed(3)} vs ${sprint.flat.toFixed(3)}`);
+    okAssert(sprint.gentleDown > sprint.flat, `${modeId} 加速缓下坡应比平路略省力：${sprint.gentleDown.toFixed(3)} vs ${sprint.flat.toFixed(3)}`);
+    okAssert(sprint.steepDown < sprint.flat && sprint.steepDown > sprint.steepUp, `${modeId} 加速陡下坡应重于平路但轻于同等上坡：${sprint.steepDown.toFixed(3)} vs 平路 ${sprint.flat.toFixed(3)} / 上坡 ${sprint.steepUp.toFixed(3)}`);
+    if (modeId === 'roam') {
+      okAssert(sprint.flat - sprint.up > 0.3 && sprint.gentleDown - sprint.flat > 0.1 && sprint.flat - sprint.steepDown > 0.3,
+        `roam 加速应有明确坡度差异：上坡 ${sprint.up.toFixed(2)} 平路 ${sprint.flat.toFixed(2)} 缓下 ${sprint.gentleDown.toFixed(2)} 陡下 ${sprint.steepDown.toFixed(2)}`);
+    }
+  }
+  // 上坡在 8% 附近平滑过渡，不再从 12% 正值突跳到负值。
+  const upRates = [0, 0.04, 0.079, 0.081, 0.12, 0.28].map((s) => rateFor('trek', s, false));
+  for (let i = 1; i < upRates.length; i++) okAssert(upRates[i] < upRates[i - 1], `上坡体力率应随坡度单调下降：${upRates.map((v) => v.toFixed(3)).join(' > ')}`);
+  okAssert(upRates[2] > 0 && upRates[4] < 0 && Math.abs(rateFor('trek', 0.079, false) - rateFor('trek', 0.081, false)) < 0.02, '8% 附近连续过渡且 8% 后转为消耗');
+  // 登山杖：不妨碍平路/缓下坡回体，减轻上坡与陡下坡消耗。
+  const flat = rateFor('trek', 0, false);
+  near(rateFor('trek', 0, false, { poles: true }), flat, 1e-9, '登山杖不妨碍平路回体');
+  near(rateFor('trek', -0.10, false, { poles: true }), rateFor('trek', -0.10, false), 1e-9, '登山杖不妨碍缓下坡回体');
+  okAssert(rateFor('trek', 0.28, false, { poles: true }) > rateFor('trek', 0.28, false), '登山杖减轻上坡消耗');
+  okAssert(rateFor('trek', -0.50, false, { poles: true }) > rateFor('trek', -0.50, false), '登山杖减轻陡下坡消耗');
+  // 联机/离线共用的 pos() → envContext 同步链路：slope、sprint、steady 正确进入体力上下文。
+  const { room } = makeRoom(Room, 'trek', { clearHazards: true });
+  const p = addPlayer(room, 'sync', '同步', 'balanced');
+  place(p, -2451, -261, heightAt);
+  p.lastMoveSim = room.simSec;
+  posMove(room, p, p.x + 0.5, p.z, { sprint: true, steady: false, slope: 0.28 }, 50);
+  let ctx = room.envContext(p, 0.1);
+  okAssert(ctx.moving && ctx.sprinting === true, `加速同步：moving=${ctx.moving} sprinting=${ctx.sprinting}`);
+  near(ctx.slope, 0.28, 1e-9, '上坡坡度同步 0.28');
+  p.moveBudget = undefined; p.lastPosProcessedWall = undefined;
+  posMove(room, p, p.x + 0.5, p.z, { sprint: true, steady: true, slope: -0.5 }, 120);
+  ctx = room.envContext(p, 0.1);
+  okAssert(ctx.moving && ctx.sprinting === false && ctx.steady === true, `稳步时服务端拒绝加速：sprinting=${ctx.sprinting} steady=${ctx.steady}`);
+  near(ctx.slope, -0.5, 1e-9, '下坡坡度同步 -0.5');
+  return '三模式 4 坡度 × 2 状态矩阵与 pos 同步链路通过';
+});
+
 h.check('A04-01', '准备期不推进模拟时钟、不耗资源；双击出发只扣一次、只发一套装备', () => {
   const { room } = makeRoom(Room, 'trek');
   const p = room.join({ id: 'dbl', name: '双击者' }, 0);
