@@ -20,7 +20,7 @@ import { MotionBuffer } from './motion-buffer.js';
 import { Net } from './net.js';
 import * as ui from './hud-v13.js';
 import { travellers } from './travellers.js';
-import { aiVisibility, disposeAI } from './ai-visibility.js';
+import { aiVisibility, disposeAI, placeHikerBubble } from './ai-visibility.js';
 import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
@@ -2523,6 +2523,7 @@ function updateCamera(dt) {
   const framing = camera.aspect < .9 ? .095 : .145;
   const rise = framing * THREE.MathUtils.smoothstep(boomLength, 1.6, 4.8) * (1 - campView);
   camera.rotation.set(-Math.atan2(vertical + cameraLift, horizontal) + rise, state.yaw + Math.PI, 0, 'YXZ');
+  camera.updateMatrixWorld();
   if (self.tag) self.tag.visible = boomLength > 26;
 }
 
@@ -3051,7 +3052,17 @@ function tick(frameTime) {
   // 近景气泡尺寸限制
   for (const h of [self, ...[...remotes.values()].map((r) => r.hiker)]) {
     if (!h) continue;
-    if (h.bubble) { h.bubble.age += dt; h.bubble.sprite.material.opacity = Math.max(0, 1 - Math.max(0, h.bubble.age - 3.6) / 0.9); if (h.bubble.age > 4.5) { h.root.remove(h.bubble.sprite); disposeSprite(h.bubble.sprite); h.bubble = null; } }
+    if (h.bubble) {
+      h.bubble.age += dt;
+      h.bubble.sprite.material.opacity = Math.max(0, 1 - Math.max(0, h.bubble.age - 3.6) / 0.9);
+      if (h.bubble.age > 4.5) {
+        h.root.remove(h.bubble.sprite);
+        disposeSprite(h.bubble.sprite);
+        h.bubble = null;
+      } else if (h.root.visible) {
+        placeHikerBubble(h, camera, null, { noFlip: h === self });
+      }
+    }
   }
   // Only skip expensive 3D work. Movement, room ticks, audio and input
   // above continue on every browser callback, including while reading the map.

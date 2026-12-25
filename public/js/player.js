@@ -31,6 +31,40 @@ PLAYER_ARCH_GEO.scale(1.06, 0.90, 1.0);
 
 const BUBBLE_Y = 1.62;
 const BUBBLE_Y_DOWNED = 1.98;
+const BUBBLE_FONT = '500 40px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const BUBBLE_HEIGHT = 88;
+const BUBBLE_MIN_WIDTH = 160;
+const BUBBLE_MAX_WIDTH = 680;
+const BUBBLE_PAD_X = 64;
+let bubbleMeasureCtx = null;
+
+function fitBubbleText(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return { label: '', width: BUBBLE_MIN_WIDTH };
+  if (!bubbleMeasureCtx && typeof document !== 'undefined') {
+    bubbleMeasureCtx = document.createElement('canvas').getContext('2d');
+  }
+  if (!bubbleMeasureCtx) {
+    return { label: raw, width: clamp(raw.length * 40 + BUBBLE_PAD_X, BUBBLE_MIN_WIDTH, BUBBLE_MAX_WIDTH) };
+  }
+  bubbleMeasureCtx.font = BUBBLE_FONT;
+  const maxTextWidth = BUBBLE_MAX_WIDTH - BUBBLE_PAD_X;
+  let label = raw;
+  let textWidth = bubbleMeasureCtx.measureText(label).width;
+  if (textWidth > maxTextWidth) {
+    const chars = Array.from(raw);
+    let lo = 1, hi = chars.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (bubbleMeasureCtx.measureText(chars.slice(0, mid).join('') + '…').width <= maxTextWidth) lo = mid;
+      else hi = mid - 1;
+    }
+    label = chars.slice(0, lo).join('') + '…';
+    textWidth = bubbleMeasureCtx.measureText(label).width;
+  }
+  const width = Math.ceil(clamp(textWidth + BUBBLE_PAD_X, BUBBLE_MIN_WIDTH, BUBBLE_MAX_WIDTH));
+  return { label, width };
+}
 
 export function setTent(hiker, on) {
   if (on && !hiker.tent) {
@@ -403,11 +437,12 @@ export function showBubble(hiker, text) {
     hiker.root.remove(hiker.bubble.sprite);
     disposeSprite(hiker.bubble.sprite);
   }
+  const { label, width } = fitBubbleText(text);
   const sprite = makeTextSprite({
-    text, color: '#ffffff', bg: 'rgba(20,30,44,0.85)', border: hiker.color,
-    width: 640, height: 88, font: '500 40px "PingFang SC", "Hiragino Sans GB", sans-serif', worldScale: 0.56,
+    text: label, color: '#ffffff', bg: 'rgba(20,30,44,0.85)', border: hiker.color,
+    width, height: BUBBLE_HEIGHT, font: BUBBLE_FONT, worldScale: 0.14,
   });
-  sprite.position.y = hiker.downed ? BUBBLE_Y_DOWNED : BUBBLE_Y;
+  sprite.position.y = hiker.downed ? BUBBLE_Y_DOWNED : HIKER_HEIGHT + .24;
   hiker.root.add(sprite);
-  hiker.bubble = { sprite, age: 0 };
+  hiker.bubble = { sprite, age: 0, width, height: BUBBLE_HEIGHT };
 }

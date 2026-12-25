@@ -3,22 +3,48 @@ import { AI_RANGE } from '/shared/encounters.js';
 import { HIKER_HEIGHT } from './player.js';
 
 const screen = new Vector3();
-export function placeHikerBubble(h, camera, pixels) {
+export function placeHikerBubble(h, camera, pixels, options = {}) {
   const sprite = h.bubble.sprite;
   const position = h.root.position;
   const depth = -screen.copy(position).applyMatrix4(camera.matrixWorldInverse).z;
   if (depth <= 0) return;
+  const bw = h.bubble.width || 640;
+  const bh = h.bubble.height || 88;
+  const aspect = bw / bh;
   const unit = 2 * depth / (innerHeight * camera.projectionMatrix.elements[5]);
-  const width = Math.min(5.6, unit * pixels), height = width * 88 / 640;
+  const narrow = innerWidth < 640;
+  const targetHeightPx = options.heightPx ?? (pixels ? pixels * 88 / 640 : (narrow ? 24 : 30));
+  const maxWidthPx = options.maxWidthPx ?? Math.min(narrow ? 210 : 280, innerWidth * (narrow ? 0.56 : 0.42));
+  const widthPx = Math.min(maxWidthPx, targetHeightPx * aspect);
+  let width = Math.min(options.maxWorldWidth ?? 5.6, unit * widthPx);
+  let height = width / aspect;
+  const maxWorldHeight = options.maxWorldHeight ?? 0.77;
+  if (height > maxWorldHeight) {
+    height = maxWorldHeight;
+    width = height * aspect;
+  }
   sprite.scale.set(width, height, 1);
-  sprite.position.y = HIKER_HEIGHT + .24;
-  screen.copy(position).add(sprite.position).project(camera);
-  const x = (1 + screen.x) * innerWidth / 2, y = (1 - screen.y) * innerHeight / 2;
-  const hud = document.getElementById('centerHud').getBoundingClientRect();
-  // On steep climbs put the caption below the boots, clear of the compass.
-  // Leave a small dead band so it does not keep switching at the boundary.
-  const below = y > 0 && hud.height > 0 && x + pixels / 2 > hud.left && x - pixels / 2 < hud.right &&
-    y - height / unit < hud.bottom + (sprite.center.y ? 16 : 4);
+  let baseY = options.baseY;
+  if (baseY == null) {
+    baseY = HIKER_HEIGHT + .24;
+    if (h.downed && h.downedMarker?.visible) {
+      baseY = Math.max(baseY, h.downedMarker.position.y + h.downedMarker.scale.y + unit * 6);
+    } else if (h.tag?.visible) {
+      baseY = Math.max(baseY, h.tag.position.y + h.tag.scale.y + unit * 6);
+    }
+  }
+  sprite.position.y = baseY;
+  const hud = !options.noFlip && document.getElementById('centerHud')?.getBoundingClientRect();
+  let below = false;
+  if (hud && hud.height > 0) {
+    screen.copy(position).add(sprite.position).project(camera);
+    const x = (1 + screen.x) * innerWidth / 2, y = (1 - screen.y) * innerHeight / 2;
+    const renderedWidthPx = width / unit;
+    // On steep climbs put the caption below the boots, clear of the compass.
+    // Leave a small dead band so it does not keep switching at the boundary.
+    below = y > 0 && x + renderedWidthPx / 2 > hud.left && x - renderedWidthPx / 2 < hud.right &&
+      y - height / unit < hud.bottom + (sprite.center.y ? 16 : 4);
+  }
   sprite.material.depthTest = !below;
   sprite.center.y = 0;
   if (below) {
