@@ -531,21 +531,148 @@ function placeSite(wp, offset, ahead = 6, lookBack = 0, scale = 1) {
   return siteFrame(ox, oz, Math.atan2(look.x - ox, look.z - oz), scale);
 }
 
+function normalizeUnitGeo(geo) {
+  geo.computeBoundingBox();
+  const b = geo.boundingBox, size = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3());
+  geo.translate(-mid.x, -mid.y, -mid.z);
+  geo.scale(1 / (size.x || 1), 1 / (size.y || 1), 1 / (size.z || 1));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 平整顶面厚岩台几何体（用于白起庙花岗岩大石台）：顶面宽平整、四周陡峭节理断面。
+function makeFlatTableRockGeo(seed) {
+  const geo = new THREE.CylinderGeometry(0.5, 0.54, 1, 14, 4);
+  const pos = geo.attributes.position, rand = seededRand(seed);
+  const cuts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    cuts.push([Math.cos(a), Math.sin(a), 0.34 + rand() * 0.14]);
+  }
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    const isTop = y > 0.44;
+    if (r > 0.02) {
+      const ang = Math.atan2(z, x);
+      const rough = 0.88 + 0.14 * Math.sin(ang * 2 + seed) + 0.09 * Math.cos(ang * 3 - seed * 0.7)
+        + 0.08 * fbm(x * 3.1 + seed * 0.2, z * 3.1 + y * 1.4, 2);
+      x *= rough; z *= rough;
+      for (const [cx, cz, lim] of cuts) {
+        const d = x * cx + z * cz;
+        if (d > lim) {
+          const push = (d - lim) * 0.74;
+          x -= cx * push; z -= cz * push;
+        }
+      }
+    }
+    if (isTop) {
+      const edge = Math.max(0, r - 0.34) * 0.24;
+      y = 0.5 - edge + fbm(x * 2.4 + seed, z * 2.4, 2) * 0.018;
+    } else if (y > -0.45) {
+      const n = fbm(x * 3.4 + seed * 0.3, z * 3.4 + y * 2.2, 2);
+      x *= 1 + n * 0.08; z *= 1 + n * 0.08;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  return normalizeUnitGeo(geo);
+}
+
+// 秦岭花岗岩天然叠岩块（用于药王庙巨型风化岩体）：圆钝棱角+厚重水平层理节理。
+function makeTorBlockGeo(seed) {
+  const geo = new THREE.BoxGeometry(1, 1, 1, 5, 4, 5);
+  const pos = geo.attributes.position, rand = seededRand(seed);
+  const cuts = [];
+  for (let i = 0; i < 4; i++) {
+    const th = rand() * Math.PI * 2, ph = 0.4 + rand() * 1.3;
+    cuts.push([Math.sin(ph) * Math.cos(th), Math.cos(ph) * 0.55, Math.sin(ph) * Math.sin(th), 0.38 + rand() * 0.12]);
+  }
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const sx = Math.sign(v.x), sy = Math.sign(v.y), sz = Math.sign(v.z);
+    const ax = Math.abs(v.x) * 2, ay = Math.abs(v.y) * 2, az = Math.abs(v.z) * 2;
+    const norm = Math.pow(ax ** 3.2 + ay ** 3.6 + az ** 3.2, 1 / 3.4) || 1;
+    const pull = norm > 1 ? 1 / Math.pow(norm, 0.58) : 1;
+    v.set(sx * ax * 0.5 * pull, sy * ay * 0.5 * pull, sz * az * 0.5 * pull);
+    for (const [nx, ny, nz, lim] of cuts) {
+      const d = v.x * nx + v.y * ny + v.z * nz;
+      if (d > lim) {
+        const push = (d - lim) * 0.65;
+        v.x -= nx * push; v.y -= ny * push; v.z -= nz * push;
+      }
+    }
+    const n = fbm(v.x * 2.6 + seed * 0.17, v.z * 2.6 + v.y * 2.1, 3);
+    v.multiplyScalar(0.95 + n * 0.1);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  return normalizeUnitGeo(geo);
+}
+
+// 尖棱/楔形直立压顶石（用于白起庙标志性立石及万仙阵石堆顶石）。
+function makeWedgeStoneGeo(seed) {
+  const geo = new THREE.CylinderGeometry(0.14, 0.48, 1, 7, 3);
+  const pos = geo.attributes.position, rand = seededRand(seed);
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const up = y + 0.5;
+    x *= 1.15 - 0.12 * up;
+    z *= 0.68;
+    x += up * 0.08 + (rand() - 0.5) * 0.09;
+    z += (rand() - 0.5) * 0.07;
+    y += (rand() - 0.5) * 0.06;
+    pos.setXYZ(i, x, y, z);
+  }
+  return normalizeUnitGeo(geo);
+}
+
+// 太阳能光伏电池板纹理：深蓝灰单晶方格与银细栅线
+function makeSolarPanelMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1e3347';
+  ctx.fillRect(0, 0, c.width, c.height);
+  const cols = 6, rows = 4, cw = c.width / cols, ch = c.height / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const shade = ((r * 7 + col * 13) % 5) * 3;
+      ctx.fillStyle = `rgb(${28 + shade},${52 + shade},${76 + shade})`;
+      ctx.fillRect(col * cw + 2, r * ch + 2, cw - 4, ch - 4);
+    }
+  }
+  ctx.strokeStyle = 'rgba(195,212,226,0.55)';
+  ctx.lineWidth = 2;
+  for (let col = 1; col < cols; col++) {
+    ctx.beginPath(); ctx.moveTo(col * cw, 0); ctx.lineTo(col * cw, c.height); ctx.stroke();
+  }
+  for (let r = 1; r < rows; r++) {
+    ctx.beginPath(); ctx.moveTo(0, r * ch); ctx.lineTo(c.width, r * ch); ctx.stroke();
+  }
+  ctx.strokeStyle = '#c4cdd4';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.28, metalness: 0.38 });
+}
+
 let _landmarkKit = null;
 function landmarkKit() {
   if (_landmarkKit) return _landmarkKit;
-  const unitRock = (seed, squash, detail) => {
-    const geo = makeSculptedRockGeo(seed, squash, detail);
-    geo.computeBoundingBox();
-    const b = geo.boundingBox, size = b.getSize(new THREE.Vector3()), mid = b.getCenter(new THREE.Vector3());
-    geo.translate(-mid.x, -mid.y, -mid.z);
-    geo.scale(1 / (size.x || 1), 1 / (size.y || 1), 1 / (size.z || 1));
-    geo.computeVertexNormals();
-    return geo;
-  };
+  const unitRock = (seed, squash, detail) => normalizeUnitGeo(makeSculptedRockGeo(seed, squash, detail));
   _landmarkKit = {
     boulder: unitRock(1101, 0.86, 1),
     slab: unitRock(1102, 0.36, 1),
+    slabWide: unitRock(1108, 0.32, 1),
+    slabThick: unitRock(1114, 0.56, 1),
+    chunk: unitRock(1119, 0.78, 1),
+    domeCap: unitRock(1123, 0.74, 2),
+    wedge: makeWedgeStoneGeo(1129),
+    tableRock: makeFlatTableRockGeo(1133),
+    torBlock: makeTorBlockGeo(1139),
+    torBlockAlt: makeTorBlockGeo(1147),
     pebble: unitRock(1103, 0.62, 0),
     box: new THREE.BoxGeometry(1, 1, 1),
     cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
@@ -554,11 +681,11 @@ function landmarkKit() {
     rockMat: new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95, flatShading: true }),
     clothMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, side: THREE.DoubleSide }),
     woodMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }),
-    steelMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.5 }),
+    steelMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.44, metalness: 0.48 }),
     slateMat: new THREE.MeshStandardMaterial({ map: stone, roughness: 0.93, flatShading: true }),
-    darkMat: new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 1 }),
-    solarMat: new THREE.MeshStandardMaterial({ color: 0x22384b, roughness: 0.32, metalness: 0.35 }),
-    steleMat: new THREE.MeshStandardMaterial({ map: stone, color: 0xd2d0ca, roughness: 0.96, flatShading: true }),
+    darkMat: new THREE.MeshStandardMaterial({ color: 0x101318, roughness: 1 }),
+    solarMat: makeSolarPanelMaterial(),
+    steleMat: new THREE.MeshStandardMaterial({ map: stone, color: 0xd8d6d0, roughness: 0.95, flatShading: true }),
   };
   return _landmarkKit;
 }
@@ -742,90 +869,157 @@ function makeAlpineDomeTent(colorHex, glowMatsOut, pyramid) {
 }
 
 // 2) 鳌山导航架（3401m）：新金属格构铁塔（环形顶台、爬梯、多层太阳能板阵与气象立杆，对照 01b/32）
-//    + 西侧保留风化原木捆绑老导航架与经幡布条（对照 01a/31；与北坡平安寺设施严格区分）
+//    + 细密六层桁架、直爬梯安全护笼、圆形通透格栅平台、光伏翼板与气象立杆（二轮精修融合版）
 function makeNavTower(frame) {
   const k = landmarkKit(), g = new THREE.Group();
-  const beams = [], concrete = [];
+  const beams = [], concrete = [], details = [];
   const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
-  const deckY = 7.2;
-  const levels = [0, deckY / 4, deckY / 2, deckY * .75, deckY];
-  const halfAt = y => 1.5 + (0.64 - 1.5) * (y / deckY);
+  const towerH = 10.2;
+  const wBase = 1.18, wTop = 0.46;
+  const levels = [0.22, 1.9, 3.55, 5.2, 6.85, 8.5, towerH];
+  const halfAt = y => wBase + (wTop - wBase) * Math.min(1, Math.max(0, y / towerH));
   const P = (x, y, z) => new THREE.Vector3(x, y, z);
+  const steelBright = 0xc6cfd6, steelMid = 0xb5bfc8, steelBrace = 0xaeb9c2;
+
+  // 四角混凝土基墩与主塔脚（按各地点实际地面高程落脚，斜坡不悬空）
   for (const [sx, sz] of corners) {
-    const x0 = sx * 1.5, z0 = sz * 1.5, x1 = sx * 0.64, z1 = sz * 0.64;
-    beams.push(beamItem(P(x0, frame.groundAt(x0, z0) - 0.12, z0), P(x1, deckY, z1), 0.1, 0xaab2b8));
-    concrete.push({ x: x0, y: frame.groundAt(x0, z0) + 0.1, z: z0, sx: 0.56, sy: 0.44, sz: 0.56, color: 0x909390 });
+    const x0 = sx * wBase, z0 = sz * wBase, x1 = sx * wTop, z1 = sz * wTop;
+    const gy = frame.groundAt(x0, z0);
+    const tFoot = gy / towerH;
+    const fx = x0 + (x1 - x0) * tFoot, fz = z0 + (z1 - z0) * tFoot;
+    beams.push(beamItem(P(fx, gy + 0.04, fz), P(x1, towerH, z1), 0.082, steelBright));
+    concrete.push({ x: fx, y: gy - 0.14, z: fz, sx: 0.44, sy: 0.62, sz: 0.44, color: 0xb0b3ae });
+    beams.push({ x: fx, y: gy + 0.18, z: fz, sx: 0.28, sy: 0.04, sz: 0.28, color: steelMid });
   }
+
+  // 6 层细密交叉格构横撑与斜撑
   for (let l = 0; l < levels.length - 1; l++) {
     const y0 = levels[l], y1 = levels[l + 1], w0 = halfAt(y0), w1 = halfAt(y1);
     for (let c = 0; c < 4; c++) {
       const [ax, az] = corners[c], [bx, bz] = corners[(c + 1) % 4];
-      beams.push(beamItem(P(ax * w0, y0, az * w0), P(bx * w0, y0, bz * w0), 0.05, 0x9ea7ae));
-      beams.push(beamItem(P(ax * w0, y0, az * w0), P(bx * w1, y1, bz * w1), 0.042, 0x98a1a8));
-      beams.push(beamItem(P(bx * w0, y0, bz * w0), P(ax * w1, y1, az * w1), 0.042, 0x98a1a8));
+      beams.push(beamItem(P(ax * w0, y0, az * w0), P(bx * w0, y0, bz * w0), 0.044, steelMid));
+      beams.push(beamItem(P(ax * w0, y0, az * w0), P(bx * w1, y1, bz * w1), 0.032, steelBrace));
+      beams.push(beamItem(P(bx * w0, y0, bz * w0), P(ax * w1, y1, az * w1), 0.032, steelBrace));
+    }
+    if (l === 1 || l === 3 || l === 5) {
+      beams.push(beamItem(P(-w1, y1, -w1), P(w1, y1, w1), 0.026, steelBrace));
+      beams.push(beamItem(P(-w1, y1, w1), P(w1, y1, -w1), 0.026, steelBrace));
     }
   }
-  // 侧边直爬梯与防坠护笼（对照 01b）
-  for (const side of [-0.18, 0.18]) {
-    beams.push(beamItem(P(-1.58, 0.2, side), P(-0.82, deckY, side), 0.036, 0x959ea6));
+  for (let c = 0; c < 4; c++) {
+    const [ax, az] = corners[c], [bx, bz] = corners[(c + 1) % 4];
+    beams.push(beamItem(P(ax * wTop, towerH, az * wTop), P(bx * wTop, towerH, bz * wTop), 0.052, steelBright));
   }
-  for (let y = 0.4; y < deckY; y += 0.33) {
-    const lx = -1.58 + (0.76 * (y / deckY));
-    beams.push(beamItem(P(lx, y, -0.18), P(lx, y, 0.18), 0.025, 0x959ea6));
+
+  // 塔身内侧直爬梯与圆形安全护笼
+  const ladX0 = halfAt(0.3) - 0.16, ladX1 = halfAt(towerH) - 0.12;
+  for (const lz of [-0.18, 0.18]) {
+    beams.push(beamItem(P(ladX0, frame.groundAt(ladX0, lz) + 0.1, lz), P(ladX1, towerH + 0.2, lz), 0.024, steelMid));
   }
-  // 顶部环形平台与圆形护栏（对照 01b/32）
-  const ringR = 1.24, segs = 12;
-  const deckDisk = new THREE.Mesh(new THREE.CylinderGeometry(ringR, ringR, 0.12, 14), k.steelMat);
-  deckDisk.position.set(0, deckY, 0);
-  g.add(deckDisk);
-  for (let i = 0; i < segs; i++) {
-    const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
-    const x0 = Math.cos(a0) * ringR, z0 = Math.sin(a0) * ringR;
-    const x1 = Math.cos(a1) * ringR, z1 = Math.sin(a1) * ringR;
-    beams.push(beamItem(P(x0, deckY + 0.04, z0), P(x0, deckY + 1.05, z0), 0.038, 0x9ea7ae));
-    beams.push(beamItem(P(x0, deckY + 1.05, z0), P(x1, deckY + 1.05, z1), 0.036, 0xa8b0b6));
-    beams.push(beamItem(P(x0, deckY + 0.55, z0), P(x1, deckY + 0.55, z1), 0.028, 0x98a1a8));
+  for (let y = 0.65; y < towerH - 0.1; y += 0.42) {
+    const lx = halfAt(y) - 0.14;
+    beams.push(beamItem(P(lx, y, -0.18), P(lx, y, 0.18), 0.018, steelBright));
   }
-  // 顶部监测箱、细避雷针与测风横臂
-  const topBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.54), k.steelMat);
-  topBox.position.set(0, deckY + 1.38, 0);
-  topBox.rotation.x = 0.25;
-  g.add(topBox);
-  beams.push(beamItem(P(0, deckY + 0.08, 0), P(0, deckY + 1.26, 0), 0.075, 0xb2bac0));
-  beams.push(beamItem(P(0.45, deckY + 0.08, -0.35), P(0.45, deckY + 2.05, -0.35), 0.032, 0xc0c6cc));
-  // 塔身中段双层倾斜太阳能板 + 地面成排太阳能板支架（对照 01b/32）
-  for (const py of [4.8, 2.85]) {
-    const pz = halfAt(py) + .56;
-    for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.16, .06, 1.58), k.solarMat);
-      panel.position.set(side * .60, py, pz);
-      panel.rotation.x = .93;
-      g.add(panel);
-      beams.push(beamItem(P(side * halfAt(py), py, halfAt(py)), P(side * .6, py, pz), .07, 0xb4bcc3));
+  for (let y = 2.4; y < towerH - 0.4; y += 1.35) {
+    const cx = halfAt(y) + 0.1, rHoop = 0.28, segs = 8;
+    for (let s = 0; s < segs; s++) {
+      const a0 = -Math.PI * 0.6 + (s / segs) * Math.PI * 1.2;
+      const a1 = -Math.PI * 0.6 + ((s + 1) / segs) * Math.PI * 1.2;
+      beams.push(beamItem(
+        P(cx + Math.cos(a0) * rHoop, y, Math.sin(a0) * rHoop),
+        P(cx + Math.cos(a1) * rHoop, y, Math.sin(a1) * rHoop),
+        0.018, steelBrace,
+      ));
     }
   }
-  if (frame.routeDist(2.4, 0.7) > 2.8) {
-    const sy = frame.groundAt(2.4, 0.7);
-    const rack = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.06, 1.08), k.solarMat);
-    rack.position.set(2.4, sy + 0.78, 0.7);
-    rack.rotation.set(-0.78, -0.22, 0);
-    g.add(rack);
-    for (const dx of [-0.95, 0, 0.95]) {
-      beams.push(beamItem(P(2.4 + dx, sy - 0.15, 0.45), P(2.4 + dx, sy + 0.74, 0.75), 0.04, 0x8e979e));
+
+  // 顶部圆形通透格栅平台与圆柱形护栏篮
+  const deckY = towerH, deckR = 1.04, ringSegs = 12;
+  const railH = 0.96;
+  const ringPts = (y, r) => Array.from({ length: ringSegs }, (_, i) => {
+    const a = (i / ringSegs) * Math.PI * 2;
+    return P(Math.cos(a) * r, y, Math.sin(a) * r);
+  });
+  const baseRing = ringPts(deckY, deckR);
+  const innerRing = ringPts(deckY, 0.48);
+  const midRing = ringPts(deckY + railH * 0.5, deckR);
+  const topRing = ringPts(deckY + railH, deckR);
+  for (let i = 0; i < ringSegs; i++) {
+    const ni = (i + 1) % ringSegs;
+    beams.push(beamItem(baseRing[i], baseRing[ni], 0.05, steelBright));
+    beams.push(beamItem(innerRing[i], innerRing[ni], 0.036, steelMid));
+    beams.push(beamItem(midRing[i], midRing[ni], 0.028, steelBrace));
+    beams.push(beamItem(topRing[i], topRing[ni], 0.036, steelBright));
+    beams.push(beamItem(baseRing[i], topRing[i], 0.03, steelMid));
+    if (i % 2 === 0) {
+      beams.push(beamItem(P(0, deckY, 0), baseRing[i], 0.038, steelMid));
+      const ang = (i / ringSegs) * Math.PI * 2;
+      const innerR = halfAt(deckY - 0.85);
+      beams.push(beamItem(
+        P(Math.cos(ang) * innerR * 0.95, deckY - 0.85, Math.sin(ang) * innerR * 0.95),
+        baseRing[i], 0.032, steelBrace,
+      ));
     }
   }
-  // 旁侧白色小型气象观测立杆（对照 01b）
-  if (frame.routeDist(-2.7, 0.8) > 2.6) {
-    const wy = frame.groundAt(-2.7, 0.8);
+
+  // 平台顶部紧凑信标/仪罩与细长单杆避雷针
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xd9dfe3, roughness: 0.52, metalness: 0.2 });
+  const beaconDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.42, 10), capMat);
+  beaconDrum.position.set(0, deckY + railH + 0.16, 0);
+  g.add(beaconDrum);
+  const beaconCap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.25, 0.12, 10), capMat);
+  beaconCap.position.set(0, deckY + railH + 0.42, 0);
+  g.add(beaconCap);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI * 0.5 + 0.4;
+    beams.push(beamItem(P(Math.cos(a) * 0.34, deckY + 0.04, Math.sin(a) * 0.34), P(Math.cos(a) * 0.18, deckY + railH + 0.02, Math.sin(a) * 0.18), 0.034, steelMid));
+  }
+  beams.push(beamItem(P(0, deckY + railH + 0.46, 0), P(0, deckY + railH + 2.35, 0), 0.028, 0xd4dce2));
+
+  // 塔侧两块倾斜太阳能板
+  const addSolarWing = (px, py, pz, w, h, pitch, yaw) => {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.055), k.solarMat);
+    panel.position.set(px, py, pz);
+    panel.rotation.set(pitch, yaw, 0, 'YXZ');
+    g.add(panel);
+    const tx = -halfAt(py);
+    beams.push(beamItem(P(tx, py + 0.22, pz - 0.28), P(px + 0.14, py + 0.16, pz - 0.22), 0.032, steelMid));
+    beams.push(beamItem(P(tx, py - 0.22, pz + 0.28), P(px + 0.14, py - 0.16, pz + 0.22), 0.032, steelMid));
+  };
+  addSolarWing(-1.18, 6.25, 0.26, 1.32, 0.88, -0.58, -0.45);
+  addSolarWing(-1.42, 3.05, 0.36, 1.36, 0.92, -0.58, -0.45);
+
+  // 塔基旁地面支架太阳能阵列
+  if (frame.routeDist(-2.85, 0.72) > 2.4) {
+    const gx = -2.85, gz = 0.72, sy = frame.groundAt(gx, gz);
+    const groundArray = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.15, 0.06), k.solarMat);
+    groundArray.position.set(gx, sy + 0.88, gz);
+    groundArray.rotation.set(-0.66, -0.32, 0, 'YXZ');
+    g.add(groundArray);
+    for (const ox of [-0.76, 0, 0.76]) {
+      const lx = gx + ox * 0.95, lz = gz + ox * 0.31;
+      const ly = frame.groundAt(lx, lz);
+      beams.push(beamItem(P(lx, ly - 0.08, lz - 0.26), P(lx, sy + 0.98, lz - 0.18), 0.038, steelMid));
+      beams.push(beamItem(P(lx, ly - 0.08, lz + 0.34), P(lx, sy + 0.56, lz + 0.26), 0.036, steelMid));
+      beams.push(beamItem(P(lx, ly + 0.22, lz - 0.24), P(lx, sy + 0.62, lz + 0.24), 0.026, steelBrace));
+    }
+    beams.push(beamItem(P(gx - 0.82, sy + 0.78, gz - 0.18), P(gx + 0.82, sy + 0.78, gz + 0.3), 0.036, steelBright));
+  }
+
+  // 旁侧白色小型气象观测立杆（保留 v1.4.1 细部，布设在另一侧避开光伏阵列）
+  if (frame.routeDist(2.65, 0.75) > 2.6) {
+    const wy = frame.groundAt(2.65, 0.75);
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.35, 6), new THREE.MeshStandardMaterial({ color: 0xdce2e6, roughness: 0.6 }));
-    mast.position.set(-2.7, wy + 1.15, 0.8);
+    mast.position.set(2.65, wy + 1.15, 0.75);
     g.add(mast);
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.18), new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.65 }));
-    box.position.set(-2.7, wy + 0.82, 0.92);
+    box.position.set(2.65, wy + 0.82, 0.87);
     g.add(box);
   }
+
   g.add(instancedFromItems(k.box, k.steelMat, beams));
   g.add(instancedFromItems(k.box, k.rockMat, concrete));
+  if (details.length) g.add(instancedFromItems(k.box, k.steelMat, details));
   return g;
 }
 
@@ -951,143 +1145,278 @@ function makeRidgeOverlookSlab(frame) {
   return g;
 }
 
-// 3) 白起庙：高山草甸上的干砌花岗岩乱石残墙与坍塌石堆遗址（对照 30_白起庙_乱石堆遗址）
+// 3) 白起庙：巨型平整花岗岩台（厚重岩块+天然裂隙）+ 台上后中低矮叠石（立石压顶）+ 环绕花岗岩块
 function makeBaiqiShrine(frame) {
   const k = landmarkKit(), rand = seededRand(20261201), g = new THREE.Group();
-  const slabs = [], rocks = [], cloths = [], posts = [];
-  const tint = (lit = 0.64) => [0.095, 0.025 + rand() * 0.025, lit + (rand() - 0.5) * 0.14];
-  // 不规则弧形干砌花岗岩残墙与坍塌石坡（高 0.9–1.55m，非平整铺砖平台）
-  const wallPts = [[-2.4, 0.4, 1.05], [-1.6, -0.35, 1.35], [-0.6, -0.75, 1.52], [0.55, -0.68, 1.44], [1.6, -0.25, 1.18], [2.25, 0.55, 0.82]];
-  for (let s = 0; s < wallPts.length - 1; s++) {
-    const [x0, z0, h0] = wallPts[s], [x1, z1, h1] = wallPts[s + 1];
-    const steps = 4;
-    for (let i = 0; i < steps; i++) {
-      const f = (i + 0.5) / steps, lx = x0 + (x1 - x0) * f, lz = z0 + (z1 - z0) * f;
-      const h = h0 + (h1 - h0) * f, courses = Math.max(2, Math.round(h / 0.24));
-      for (let c = 0; c < courses; c++) {
-        const jx = lx + (rand() - 0.5) * 0.22, jz = lz + (rand() - 0.5) * 0.24;
-        if (frame.routeDist(jx, jz) < 2.2) continue;
-        slabs.push({
-          x: jx, y: frame.groundAt(jx, jz) + 0.08 + c * 0.22, z: jz,
-          sx: 0.48 + rand() * 0.34, sy: 0.18 + rand() * 0.1, sz: 0.38 + rand() * 0.24,
-          rx: (rand() - 0.5) * 0.14, ry: Math.atan2(z1 - z0, x1 - x0) + (rand() - 0.5) * 0.35, rz: (rand() - 0.5) * 0.14,
-          hsl: tint(0.62 + (c % 2) * 0.06),
-        });
-      }
-    }
-  }
-  // 墙前崩塌堆积的棱角乱石堆与外围散石
-  for (let i = 0; i < 36; i++) {
-    const a = rand() * Math.PI * 2, r = 0.5 + Math.sqrt(rand()) * 3.8;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r + 0.35;
-    const w = 0.34 + rand() ** 1.4 * 0.88, h = w * (0.45 + rand() * 0.34), d = w * (0.65 + rand() * 0.45);
-    if (frame.routeDist(lx, lz) < 2.2 + Math.max(w, d) * 0.5) continue;
-    rocks.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.34 + (r < 1.6 ? 0.18 : 0), z: lz, sx: w, sy: h, sz: d,
-      rx: (rand() - 0.5) * 0.55, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.55,
-      hsl: tint(0.64),
+  const tables = [], slabs = [], wedges = [], boulders = [], cloths = [];
+  const tint = (lit = 0.82) => [0.095 + (rand() - 0.5) * 0.02, 0.018 + rand() * 0.018, lit + (rand() - 0.5) * 0.08];
+
+  const sampleH = Math.max(
+    frame.groundAt(0.3, 0.0),
+    frame.groundAt(-1.4, 0.2),
+    frame.groundAt(1.8, -0.5),
+    frame.groundAt(0.2, -1.2),
+  );
+  const tableTop = sampleH + 0.46;
+
+  const mainH = 1.48;
+  tables.push({
+    x: 0.45, y: tableTop - mainH * 0.5, z: -0.05,
+    sx: 4.35, sy: mainH, sz: 3.45,
+    rx: 0.025, ry: 0.22, rz: -0.02,
+    hsl: tint(0.84),
+  });
+  const sideH = 1.4;
+  tables.push({
+    x: -1.95, y: tableTop - 0.07 - sideH * 0.5, z: 0.22,
+    sx: 2.35, sy: sideH, sz: 2.65,
+    rx: 0.03, ry: -0.34, rz: 0.035,
+    hsl: tint(0.80),
+  });
+  tables.push({
+    x: -0.45, y: tableTop - 0.24 - 1.15 * 0.5, z: -1.85,
+    sx: 3.1, sy: 1.15, sz: 1.75,
+    rx: -0.04, ry: 0.12, rz: 0.02,
+    hsl: tint(0.77),
+  });
+  if (frame.routeDist(0.5, 2.05) > 2.2) {
+    tables.push({
+      x: 0.45, y: tableTop - 0.32 - 1.0 * 0.5, z: 1.52,
+      sx: 2.35, sy: 1.0, sz: 1.25,
+      rx: 0.08, ry: -0.18, rz: -0.03,
+      hsl: tint(0.79),
     });
   }
-  // 残墙中斜插的风化旧木桩与少量褪色布条（对照 30_*）
-  const py = frame.groundAt(0.18, -0.58);
-  posts.push({ x: 0.18, y: py + 1.35, z: -0.58, sx: 0.075, sy: 1.25, sz: 0.075, rx: 0.08, rz: -0.06, color: 0x5c4c3d });
-  cloths.push(
-    { x: 0.32, y: py + 1.62, z: -0.56, sx: 0.34, sy: 0.18, sz: 1, ry: 0.4, rz: 0.16, color: EARTH_CLOTH[0] },
-    { x: -0.45, y: frame.groundAt(-0.45, -0.68) + 1.15, z: -0.68, sx: 0.28, sy: 0.16, sz: 1, ry: -0.5, rz: -0.14, color: EARTH_CLOTH[1] },
+
+  const cairnX = 0.05, cairnZ = -0.58;
+  const baseLayers = [
+    [0.78, 0.17, 0.62, 0.0, 0.0, 0.15],
+    [0.62, 0.14, 0.48, -0.03, 0.02, 1.1],
+    [0.46, 0.12, 0.38, 0.02, -0.02, -0.4],
+    [0.34, 0.11, 0.30, -0.02, 0.01, 0.6],
+  ];
+  let cy = tableTop - 0.02;
+  for (const [w, h, d, ox, oz, ry] of baseLayers) {
+    slabs.push({
+      x: cairnX + ox, y: cy + h * 0.5, z: cairnZ + oz,
+      sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.07, ry, rz: (rand() - 0.5) * 0.07,
+      hsl: tint(0.70 + (rand() - 0.5) * 0.1),
+    });
+    cy += h * 0.86;
+  }
+  wedges.push({
+    x: cairnX - 0.02, y: cy + 0.18, z: cairnZ + 0.01,
+    sx: 0.24, sy: 0.40, sz: 0.19,
+    rx: -0.05, ry: 0.32, rz: 0.11,
+    hsl: tint(0.75),
+  });
+  wedges.push(
+    { x: cairnX + 0.58, y: tableTop + 0.15, z: cairnZ - 0.28, sx: 0.38, sy: 0.36, sz: 0.28, rx: 0.08, ry: -0.4, rz: -0.14, hsl: tint(0.76) },
+    { x: cairnX - 0.56, y: tableTop + 0.11, z: cairnZ - 0.18, sx: 0.34, sy: 0.26, sz: 0.26, rx: -0.06, ry: 0.7, rz: 0.12, hsl: tint(0.73) },
   );
-  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
-  if (rocks.length) g.add(instancedFromItems(k.boulder, k.rockMat, rocks));
-  g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
-  g.add(instancedFromItems(k.box, k.woodMat, posts));
+
+  const perimeter = [
+    [-3.15, 0.95, 1.35, 0.62, 1.05], [-3.4, -0.55, 1.45, 0.72, 1.1],
+    [-2.55, 1.85, 1.25, 0.55, 0.95], [-1.35, 2.25, 1.15, 0.48, 0.9],
+    [0.55, 1.92, 1.85, 0.56, 1.15],
+    [2.65, -0.85, 1.4, 0.68, 1.05], [2.45, -2.05, 1.25, 0.58, 0.95],
+    [-2.4, -2.15, 1.3, 0.6, 1.0], [0.95, -2.45, 1.35, 0.56, 0.95],
+  ];
+  for (const [lx, lz, w, h, d] of perimeter) {
+    if (frame.routeDist(lx, lz) < 2.1 + Math.max(w, d) * 0.45) continue;
+    boulders.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.28, z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.22, ry: rand() * Math.PI * 2, rz: (rand() - 0.5) * 0.22,
+      hsl: tint(0.78),
+    });
+  }
+  for (let i = 0; i < 20; i++) {
+    const a = rand() * Math.PI * 2, r = 3.2 + Math.sqrt(rand()) * 2.8;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (Math.hypot(lx - 2.9, lz - 1.4) < 1.05) continue;
+    const w = 0.42 + rand() ** 1.4 * 0.92, h = w * (0.42 + rand() * 0.32), d = w * (0.68 + rand() * 0.42);
+    if (frame.routeDist(lx, lz) < 2.1 + Math.max(w, d) * 0.45) continue;
+    boulders.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.28, z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4,
+      hsl: tint(0.76),
+    });
+  }
+
+  g.add(instancedFromItems(k.tableRock, k.rockMat, tables));
+  g.add(instancedFromItems(k.slabThick, k.rockMat, slabs));
+  g.add(instancedFromItems(k.wedge, k.rockMat, wedges));
+  if (boulders.length) g.add(instancedFromItems(k.chunk, k.rockMat, boulders));
+  if (cloths.length) g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
   return g;
 }
 
-// 4) 药王庙：巨大的天然叠石堆，底部嵌石砌小龛（石柱+过梁+深色洞口），龛顶褪色布条，
-// 一侧矮石砌挡墙与纪念小石牌（仅用泛化单字，不复刻真实姓名）。
+// 4) 药王庙：巨型天然风化花岗岩山体（宽厚不对称风化叠岩约 5.5m 高）+ 底部嵌入岩体的石砌小龛 + 右侧实砌矮挡墙
 function makeYaowangShrine(frame) {
   const k = landmarkKit(), rand = seededRand(20261202), g = new THREE.Group();
-  const boulders = [], slabs = [], masonry = [], cloths = [];
-  const tint = (lit = 0.74) => [0.09 + (rand() - 0.5) * 0.03, 0.025, lit + (rand() - 0.5) * 0.12];
-  const boulder = (lx, lz, yBase, w, h, d, ry = 0, tilt = 0.06, lit = 0.74) => boulders.push({
-    x: lx, z: lz, y: yBase + h / 2, sx: w, sy: h, sz: d,
-    rx: (rand() - 0.5) * tilt, ry, rz: (rand() - 0.5) * tilt, hsl: tint(lit),
+  const torsA = [], torsB = [], domes = [], chunks = [], masonry = [], cloths = [];
+  const tint = (lit = 0.80) => [0.09 + (rand() - 0.5) * 0.02, 0.015, lit + (rand() - 0.5) * 0.08];
+  const addRock = (list, lx, lz, yBase, w, h, d, rx, ry, rz, lit = 0.80) => list.push({
+    x: lx, y: yBase + h * 0.5, z: lz, sx: w, sy: h, sz: d, rx, ry, rz, hsl: tint(lit),
   });
-  const slab = (lx, lz, yBase, w, h, d, ry = 0, tilt = 0.06, lit = 0.74) => slabs.push({
-    x: lx, z: lz, y: yBase + h / 2, sx: w, sy: h, sz: d,
-    rx: (rand() - 0.5) * tilt, ry, rz: (rand() - 0.5) * tilt, hsl: tint(lit),
+
+  // 1. 下层巨型天然花岗岩基岩
+  addRock(domes, -3.05, -0.68, -1.2, 4.1, 3.65, 3.25, 0.05, 0.20, 0.14, 0.81);
+  addRock(chunks, -4.35, -0.52, -1.25, 2.6, 2.75, 2.65, 0.08, 0.42, 0.22, 0.77);
+  addRock(domes, 2.78, -0.36, -1.2, 4.2, 4.15, 3.35, -0.04, -0.20, -0.07, 0.82);
+  addRock(chunks, 4.55, -0.62, -1.35, 2.45, 2.85, 2.55, 0.06, -0.38, -0.15, 0.76);
+  addRock(domes, -0.1, -1.95, -1.25, 6.8, 5.15, 3.0, -0.04, 0.06, 0.02, 0.76);
+  addRock(chunks, -0.15, -1.05, -0.95, 2.65, 3.15, 1.75, 0.0, 0.12, 0.0, 0.71);
+
+  // 2. 前景左下圆浑卧石
+  const nicheX = -0.12, nicheZ = 0.96;
+  const frontY = frame.groundAt(-1.55, 1.75);
+  const nicheGroundMax = Math.max(
+    frame.groundAt(nicheX - 0.55, nicheZ - 0.4),
+    frame.groundAt(nicheX + 0.55, nicheZ - 0.4),
+    frame.groundAt(nicheX, nicheZ + 0.35),
+    frontY,
+  );
+  const nicheY = nicheGroundMax + 0.42;
+  addRock(domes, -1.78, 1.78, nicheY - 1.60, 3.85, 1.50, 2.35, 0.16, 0.22, -0.10, 0.84);
+
+  // 3. 上层不对称风化花岗岩叠岩
+  addRock(torsA, -1.55, -0.05, 2.15, 2.65, 0.86, 2.25, 0.08, 0.18, 0.19, 0.80);
+  addRock(torsB, -2.55, -0.22, 2.62, 2.45, 0.82, 2.15, 0.06, 0.32, 0.22, 0.78);
+  addRock(chunks, -0.85, -0.08, 2.48, 1.85, 0.74, 1.85, 0.04, 0.26, 0.15, 0.77);
+  addRock(torsB, 1.52, -0.10, 2.52, 4.35, 1.15, 2.95, -0.05, -0.16, -0.09, 0.82);
+  addRock(domes, 0.05, -0.72, 2.78, 2.95, 1.25, 2.45, 0.04, 0.12, 0.04, 0.75);
+  addRock(domes, -1.85, -0.52, 3.25, 3.95, 1.55, 3.05, -0.04, 0.14, 0.08, 0.82);
+  addRock(torsA, -2.25, -0.72, 4.38, 2.75, 0.78, 2.25, 0.03, -0.12, 0.06, 0.81);
+  addRock(domes, 1.65, -0.45, 3.45, 4.45, 1.48, 3.10, 0.03, -0.14, -0.05, 0.83);
+  addRock(torsB, 1.22, -0.68, 4.58, 3.55, 0.84, 2.45, -0.03, 0.08, -0.04, 0.82);
+  addRock(torsA, -3.95, -0.22, 1.38, 2.15, 0.68, 1.95, 0.08, 0.34, 0.20, 0.78);
+  addRock(torsB, -3.52, -0.42, 1.96, 1.95, 0.64, 1.85, 0.05, 0.22, 0.14, 0.79);
+
+  // 4. 底部嵌入岩体的石砌小龛（真实 3D 暗腔 + 7 层干砌石墩 + 过梁与褪色布条）
+  const innerW = 0.86, innerH = 0.94, innerD = 0.68;
+  const cavityBack = new THREE.Mesh(new THREE.BoxGeometry(innerW + 0.04, innerH + 0.04, 0.14), k.darkMat);
+  cavityBack.position.set(nicheX, nicheY + innerH * 0.5, nicheZ - innerD * 0.5 + 0.06);
+  g.add(cavityBack);
+  const cavityFloor = new THREE.Mesh(new THREE.BoxGeometry(innerW + 0.06, 0.08, innerD), k.darkMat);
+  cavityFloor.position.set(nicheX, nicheY + 0.02, nicheZ);
+  g.add(cavityFloor);
+  const cavityTop = new THREE.Mesh(new THREE.BoxGeometry(innerW + 0.06, 0.08, innerD), k.darkMat);
+  cavityTop.position.set(nicheX, nicheY + innerH - 0.01, nicheZ);
+  g.add(cavityTop);
+  for (const s of [-1, 1]) {
+    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.06, innerH, innerD), k.darkMat);
+    sideWall.position.set(nicheX + s * (innerW * 0.5 - 0.01), nicheY + innerH * 0.5, nicheZ);
+    g.add(sideWall);
+  }
+  const accent = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 6), new THREE.MeshStandardMaterial({ color: 0x9b2a1e, roughness: 0.9 }));
+  accent.scale.set(1.1, 0.85, 0.9);
+  accent.position.set(nicheX - 0.05, nicheY + 0.12, nicheZ - 0.10);
+  g.add(accent);
+
+  masonry.push({
+    x: nicheX, y: nicheY - 0.05, z: nicheZ + 0.04,
+    sx: 1.52, sy: 0.14, sz: 0.78, ry: 0.01, hsl: tint(0.77),
   });
-  // 03: two split stacks bearing on a continuous foundation. Flatten the
-  // top and bottom contact faces while keeping the chipped granite edges.
-  const bedrock = k.boulder.clone();
-  const vertices = bedrock.attributes.position;
-  for (let i = 0; i < vertices.count; i++) {
-    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
-    vertices.setXYZ(i, Math.tanh(3.3*x)*.54, Math.tanh(4*y)*.51 + .07*x, Math.tanh(3*z)*.55);
-  }
-  bedrock.computeVertexNormals();
-  bedrock.computeBoundingSphere();
-  bedrock.computeBoundingBox();
-  boulder(0, .08, -.52, 5.95, 1.89, 2.95, .08, .08, .58);
-  for (const side of [-1, 1]) {
-    boulder(side * 1.92, -.48, .83, 3.11, 1.83, 3.17, side * -.13, .19, .68);
-    boulder(side * 3.07, -.83, -.62, 2.17, 2.26, 2.51, side * .26, .21, .59);
-    slab(side * 1.56, -.42, 2.37, 3.06, .87, 3.2, side * .16, .30, .71);
-  }
-  boulder(0, -1.06, .75, 3.91, 2.29, 3.17, .18, .06, .51);
-  slab(-1.34, -.69, 2.93, 2.87, .84, 3.12, -.18, .21, .68);
-  slab(-1.79, -.9, 3.52, 2.38, .53, 2.32, .12, .21, .60);
-  slab(1.46, -.7, 2.92, 3.11, .55, 2.97, -.12, .22, .58);
-  slab(1.11, -.75, 3.23, 3.18, .78, 2.75, .26, .32, .73);
-  const nicheY = 1.20;
-  const opening = new THREE.Mesh(new THREE.BoxGeometry(.68, .72, .32), k.darkMat);
-  opening.position.set(0, nicheY + .36, 1.38);
-  g.add(opening);
-  for (const side of [-1, 1]) {
-    for (let j = 0; j < 4; j++) {
-      masonry.push({x: side * (.46 + rand() * .04), y: nicheY + .09 + j * .18, z: 1.55,
-        sx: .32 + rand() * .04, sy: .19, sz: .49, ry: rand() * .16, hsl: tint(.69)});
-    }
-  }
-  slab(0, 1.4, nicheY + .67, 1.43, .19, .98, .03);
-  slab(.12, .72, nicheY + .83, 2.37, .51, 1.31, -.11);
-  boulder(-1.42, 1.86, -.44, 3.29, 1.67, 1.98, -.16, .14, .69);
-  cloths.push({x: .28, y: nicheY + .84, z: 1.88, sx: .65, sy: .16, sz: 1, rz: .05, color: 0x96a87f});
-  // 一侧矮石砌挡墙（干砌薄石板，4 层错缝）
-  for (let x = -.22; x <= 2.48; x += 0.37) {
-    const zBase = 1.71 + Math.sin(x * 2) * .13;
-    const courses = 6 - Math.floor(x*.78+rand());
-    for (let c = 0; c < courses; c++) {
-      const lx = x + (c % 2 ? 0.14 : -0.08) + (rand() - 0.5) * 0.05;
-      const lz = zBase + (rand() - 0.5) * 0.06;
-      if (frame.routeDist(lx, lz) < 2.0) continue;
-      slabs.push({
-        x: lx, y: frame.groundAt(lx, lz) + 0.08 + c * 0.19, z: lz,
-        sx: 0.36 + rand() * 0.15, sy: 0.14 + rand() * 0.06, sz: 0.3 + rand() * 0.12,
-        rx: (rand() - 0.5) * 0.08, ry: 0.1 + (rand() - 0.5) * 0.25, rz: (rand() - 0.5) * 0.08,
-        hsl: tint(0.64 + rand() * 0.14),
+  masonry.push({
+    x: nicheX, y: nicheY - 0.36, z: nicheZ - 0.02,
+    sx: 1.48, sy: 0.52, sz: 0.72, ry: 0.0, hsl: tint(0.72),
+  });
+  for (const s of [-1, 1]) {
+    const px = nicheX + s * 0.57;
+    for (let c = 0; c < 7; c++) {
+      const ch = 0.128 + (c % 2) * 0.015;
+      masonry.push({
+        x: px + (rand() - 0.5) * 0.025, y: nicheY + 0.07 + c * 0.134, z: nicheZ + 0.02 + (rand() - 0.5) * 0.03,
+        sx: 0.28 + rand() * 0.04, sy: ch, sz: 0.70 + rand() * 0.05,
+        rx: (rand() - 0.5) * 0.03, ry: (rand() - 0.5) * 0.06, rz: (rand() - 0.5) * 0.03,
+        hsl: tint(0.75 + (c % 2 ? 0.05 : -0.04)),
       });
     }
   }
-  // 前景压脚石与周围散落的大石块
-  if (frame.routeDist(-1.85, 2.05) > 2.2) boulder(-1.85, 2.05, frame.groundAt(-1.85, 2.05) - 0.12, 1.75, 1.0, 1.25, 0.35, 0.05, 0.75);
-  if (frame.routeDist(1.65, 2.35) > 2.2) boulder(1.65, 2.35, frame.groundAt(1.65, 2.35) - 0.12, 1.35, 0.8, 1.05, -0.3, 0.05, 0.73);
-  for (let i = 0; i < 12; i++) {
-    const a = rand() * Math.PI * 2, r = 3.6 + Math.sqrt(rand()) * 2.7;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    const w = 0.8 + rand() * 1.1, h = w * (0.48 + rand() * 0.28), d = w * (0.65 + rand() * 0.35);
-    if (frame.routeDist(lx, lz) < 2.3 + Math.max(w, d) * 0.5) continue;
-    if (Math.abs(lx) < 1.25 && lz > 1.2 && lz < 3.5) continue; // 留出石龛正面视线
-    boulders.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.3, z: lz, sx: w, sy: h, sz: d,
-      rx: (rand() - 0.5) * 0.35, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.35, hsl: tint(0.68 + rand() * 0.1),
+  const lintelY = nicheY + innerH + 0.08;
+  masonry.push({
+    x: nicheX, y: lintelY, z: nicheZ + 0.04,
+    sx: 1.56, sy: 0.15, sz: 0.80, ry: 0.015, rz: -0.01, hsl: tint(0.77),
+  });
+  masonry.push({
+    x: nicheX + 0.02, y: lintelY + 0.12, z: nicheZ + 0.02,
+    sx: 1.64, sy: 0.11, sz: 0.84, ry: -0.02, rz: 0.012, hsl: tint(0.80),
+  });
+  const clothTopY = lintelY + 0.19;
+  cloths.push(
+    { x: nicheX, y: clothTopY, z: nicheZ + 0.06, sx: 1.46, sy: 0.78, sz: 1, rx: -Math.PI / 2 + 0.06, rz: 0.03, color: 0xb7cc8f },
+    { x: nicheX - 0.34, y: lintelY + 0.08, z: nicheZ + 0.44, sx: 0.54, sy: 0.18, sz: 1, rx: 0.14, ry: -0.04, rz: 0.08, color: 0xc2d59c },
+    { x: nicheX + 0.05, y: lintelY + 0.03, z: nicheZ + 0.45, sx: 0.46, sy: 0.24, sz: 1, rx: 0.18, ry: 0.06, rz: -0.12, color: 0xb3c788 },
+    { x: nicheX + 0.42, y: lintelY + 0.09, z: nicheZ + 0.44, sx: 0.44, sy: 0.16, sz: 1, rx: 0.12, ry: -0.05, rz: 0.06, color: 0xc8d8a5 },
+    { x: nicheX - 0.69, y: lintelY + 0.02, z: nicheZ + 0.37, sx: 0.16, sy: 0.28, sz: 1, rx: 0.12, ry: -0.45, rz: 0.16, color: 0xb0c486 },
+  );
+
+  // 5. 右侧干砌矮石挡墙
+  const wallX0 = nicheX + 0.70, wallX1 = nicheX + 2.38, wallZ = nicheZ + 0.34;
+  const wallBase = Math.min(frame.groundAt(wallX0, wallZ), frame.groundAt(wallX1, wallZ)) - 0.22;
+  const wallTop = nicheY - 0.02;
+  const wallH = Math.max(0.88, wallTop - wallBase);
+  const wallCore = new THREE.Mesh(
+    new THREE.BoxGeometry(wallX1 - wallX0 - 0.04, wallH, 0.56),
+    new THREE.MeshStandardMaterial({ map: stone, color: 0x767874, roughness: 0.98 }),
+  );
+  wallCore.position.set((wallX0 + wallX1) * 0.5, wallTop - wallH * 0.5, wallZ - 0.14);
+  wallCore.rotation.y = 0.08;
+  g.add(wallCore);
+  const courses = Math.max(5, Math.round(wallH / 0.145));
+  for (let c = 0; c < courses; c++) {
+    const cy = wallTop - 0.09 - c * (wallH / courses);
+    const cols = 6 + (c % 2);
+    for (let i = 0; i < cols; i++) {
+      const f = (i + 0.5) / cols;
+      const lx = wallX0 + (wallX1 - wallX0) * f + (rand() - 0.5) * 0.035;
+      const lz = wallZ + 0.16 - (lx - (wallX0 + wallX1) * 0.5) * 0.08 + (rand() - 0.5) * 0.03;
+      chunks.push({
+        x: lx, y: cy, z: lz,
+        sx: (wallX1 - wallX0) / cols * (1.12 + rand() * 0.2),
+        sy: (wallH / courses) * (1.0 + rand() * 0.22),
+        sz: 0.26 + rand() * 0.1,
+        rx: (rand() - 0.5) * 0.08, ry: 0.08 + (rand() - 0.5) * 0.16, rz: (rand() - 0.5) * 0.08,
+        hsl: tint(0.71 + rand() * 0.15),
+      });
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const f = (i + 0.5) / 4;
+    const lx = wallX0 + (wallX1 - wallX0) * f;
+    const lz = wallZ - 0.02 - (lx - (wallX0 + wallX1) * 0.5) * 0.08;
+    masonry.push({
+      x: lx, y: wallTop + 0.04, z: lz,
+      sx: (wallX1 - wallX0) / 4 + 0.06, sy: 0.12, sz: 0.58,
+      ry: 0.08 + (rand() - 0.5) * 0.05, hsl: tint(0.77),
     });
   }
-  g.add(instancedFromItems(bedrock, k.rockMat, boulders));
-  g.add(instancedFromItems(bedrock, k.rockMat, slabs));
+  cloths.push({ x: wallX0 + 0.42, y: wallTop - wallH * 0.52, z: wallZ + 0.30, sx: 0.13, sy: 0.36, sz: 1, rx: 0.08, ry: 0.2, rz: -0.14, color: 0xe8e6e0 });
+
+  // 6. 前景与四周低矮天然散落岩块
+  const scatter = [
+    [-3.65, 2.35, 1.85, 0.88, 1.35], [-0.45, 3.15, 1.48, 0.58, 1.12],
+    [4.25, 1.85, 1.75, 0.85, 1.3], [-4.85, 0.85, 1.65, 0.88, 1.25],
+    [4.95, 0.35, 1.6, 0.95, 1.35],
+  ];
+  for (const [lx, lz, w, h, d] of scatter) {
+    if (frame.routeDist(lx, lz) < 2.2 + Math.max(w, d) * 0.45) continue;
+    if (Math.hypot(lx - 2.6, lz - 2.6) < 1.35) continue;
+    chunks.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.26, z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.25, ry: rand() * Math.PI * 2, rz: (rand() - 0.5) * 0.25, hsl: tint(0.79),
+    });
+  }
+
+  g.add(instancedFromItems(k.torBlock, k.rockMat, torsA));
+  g.add(instancedFromItems(k.torBlockAlt, k.rockMat, torsB));
+  g.add(instancedFromItems(k.domeCap, k.rockMat, domes));
+  if (chunks.length) g.add(instancedFromItems(k.chunk, k.rockMat, chunks));
   g.add(instancedFromItems(k.box, k.rockMat, masonry));
   g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
-  // 低调纪念小石牌：只刻一个泛化的“山”字，不出现真实姓名或事件文字
-  if (frame.routeDist(-2.55, 2.15) > 2.2) addSmallStele(g, frame, k, -2.55, 2.15, '山', 0.42, 0.86, 0.13, 0.22, 0.42);
+  if (frame.routeDist(-3.45, 2.72) > 2.2) addSmallStele(g, frame, k, -3.45, 2.72, '山', 0.36, 0.74, 0.12, 0.24, 0.36);
   return g;
 }
 
@@ -1656,79 +1985,218 @@ function makePinganCourtyard(frame) {
   return g;
 }
 
-// 7) 万仙阵：草甸山脊上的尼玛堆群（约 1.8m 主堆 + 多座 0.4–1.2m 小堆，部分挂经幡布条）
+// 7) 万仙阵：草甸山脊上的尼玛堆群（14 层手工主堆 + 5 种差异化形态配堆 + 石缝系布）
 function makeCairnField(frame) {
   const k = landmarkKit(), rand = seededRand(20261206), g = new THREE.Group();
-  const slabs = [], pebbles = [], bands = [], strips = [];
-  const tint = (lit = 0.52) => [0.085 + (rand() - 0.5) * 0.03, 0.03 + rand() * 0.04, lit + (rand() - 0.5) * 0.14];
-  const clothCols = [0xbd3a2b, 0xd3ac42, 0x356f9c, 0x3f7f4a];
-  function clayCairn(lx, lz, height, width, withCloth) {
-    const gy = frame.groundAt(lx, lz);
-    const layers = Math.max(3, Math.round(height / 0.145));
-    let y = gy + 0.02;
-    for (let i = 0; i < layers; i++) {
-      const t = i / Math.max(1, layers - 1);
-      const w = width * (1 - 0.42 * t) * (0.88 + rand() * 0.2);
-      const h = height / layers * (0.8 + rand() * 0.35);
-      const d = w * (0.72 + rand() * 0.28);
-      slabs.push({
-        x: lx + (rand() - 0.5) * width * 0.09, y: y + h / 2, z: lz + (rand() - 0.5) * width * 0.09,
-        sx: w, sy: h, sz: d, rx: (rand() - 0.5) * 0.08, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.08,
-        hsl: tint(0.4 + rand() * 0.16),
-      });
-      y += h * 0.9;
-    }
-    if (!withCloth) return;
-    const bandsN = 1 + Math.floor(rand() * 2);
-    for (let b = 0; b < bandsN; b++) {
-      const t = 0.25 + rand() * 0.55;
-      const r = width * (1 - 0.42 * t) * 0.58;
-      bands.push({
-        x: lx, y: gy + height * t, z: lz, sx: r * 2.1, sy: 0.075 + rand() * 0.04, sz: r * 1.98,
-        rx: (rand() - 0.5) * 0.12, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.12,
-        color: clothCols[Math.floor(rand() * clothCols.length)],
-      });
-    }
-    const stripsN = 2 + Math.floor(rand() * 2);
-    for (let s = 0; s < stripsN; s++) {
-      const a = rand() * Math.PI * 2, rr = width * (0.3 + rand() * 0.2), sy = 0.26 + rand() * 0.22;
+  const slabsA = [], slabsB = [], chunks = [], domes = [], wedges = [], strips = [];
+  const tint = (lit = 0.62) => [0.088 + (rand() - 0.5) * 0.025, 0.024 + rand() * 0.03, lit + (rand() - 0.5) * 0.13];
+  const clothCols = [0xaa3428, 0xc09a3c, 0x3a648a, 0x3d7548];
+
+  function tieClothAt(cx, cy, cz, radX, radZ, col, hanging = false) {
+    for (let s = 0; s < 6; s++) {
+      const a = (s / 6) * Math.PI * 2 + rand() * 0.3;
+      const rx = radX * 0.88, rz = radZ * 0.88;
       strips.push({
-        x: lx + Math.cos(a) * rr, y: gy + height * (0.45 + rand() * 0.35) - sy * 0.35, z: lz + Math.sin(a) * rr,
-        sx: 0.11 + rand() * 0.05, sy, sz: 1,
-        rx: (rand() - 0.5) * 0.3, ry: a + Math.PI / 2 + (rand() - 0.5) * 0.5, rz: (rand() - 0.5) * 0.35,
-        color: clothCols[Math.floor(rand() * clothCols.length)],
+        x: cx + Math.sin(a) * rx, y: cy + (rand() - 0.5) * 0.025, z: cz + Math.cos(a) * rz,
+        sx: Math.max(0.16, (rx + rz) * 0.48), sy: 0.055 + rand() * 0.025, sz: 1,
+        rx: (rand() - 0.5) * 0.16, ry: a + (rand() - 0.5) * 0.12, rz: (rand() - 0.5) * 0.14,
+        color: col,
+      });
+    }
+    if (hanging) {
+      const a = -0.85 + (rand() - 0.5) * 1.1;
+      const tailLen = 0.20 + rand() * 0.16;
+      strips.push({
+        x: cx + Math.sin(a) * (radX * 0.92), y: cy - tailLen * 0.42, z: cz + Math.cos(a) * (radZ * 0.92),
+        sx: 0.095 + rand() * 0.04, sy: tailLen, sz: 1,
+        rx: 0.14 + rand() * 0.12, ry: a + 0.35, rz: (rand() - 0.5) * 0.26,
+        color: col,
       });
     }
   }
-  clayCairn(0, 0, 2.7, 1.15, false);
-  // 旁侧披深色褪色布幔的平石叠塔（对照 08_万仙阵_玛尼堆石阵）
-  clayCairn(-1.82, .28, 1.88, 1.05, false);
+
+  // 主尼玛堆
+  {
+    const gy = frame.groundAt(0, 0);
+    const heroLayers = [
+      [1.14, 0.22, 0.96, 0.00, 0.00, 2],
+      [1.06, 0.18, 0.88, -0.04, 0.02, 0],
+      [1.10, 0.15, 0.86, 0.05, -0.02, 1],
+      [0.92, 0.18, 0.78, -0.03, 0.03, 2],
+      [0.98, 0.13, 0.76, 0.06, 0.01, 0],
+      [0.84, 0.16, 0.72, -0.05, -0.02, 1],
+      [0.74, 0.12, 0.64, 0.04, 0.03, 0],
+      [0.82, 0.15, 0.66, -0.02, -0.01, 1],
+      [0.68, 0.14, 0.58, 0.05, 0.02, 2],
+      [0.62, 0.11, 0.54, -0.04, -0.02, 0],
+      [0.58, 0.13, 0.50, 0.02, 0.01, 1],
+      [0.48, 0.12, 0.42, -0.02, 0.02, 0],
+      [0.54, 0.09, 0.44, 0.03, -0.01, 1],
+      [0.26, 0.14, 0.22, 0.00, 0.00, 3],
+    ];
+    let y = gy - 0.04;
+    heroLayers.forEach(([w, h, d, ox, oz, kind], idx) => {
+      const target = kind === 0 ? slabsA : kind === 1 ? slabsB : kind === 2 ? chunks : wedges;
+      target.push({
+        x: ox, y: y + h * 0.5, z: oz, sx: w, sy: h, sz: d,
+        rx: (rand() - 0.5) * 0.08, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.08,
+        hsl: tint(0.54 + (idx % 3 === 0 ? 0.07 : 0)),
+      });
+      if (idx === 3) tieClothAt(ox, y + h * 0.7, oz, w * 0.48, d * 0.48, clothCols[0], true);
+      if (idx === 7) tieClothAt(ox, y + h * 0.6, oz, w * 0.48, d * 0.48, clothCols[2], false);
+      if (idx === 10) tieClothAt(ox, y + h * 0.5, oz, w * 0.48, d * 0.48, clothCols[0], true);
+      y += h * 0.87;
+    });
+    strips.push(
+      { x: -0.49, y: gy + 0.24, z: 0.24, sx: 0.11, sy: 0.30, sz: 1, rx: 0.18, ry: -0.55, rz: 0.22, color: clothCols[0] },
+      { x: -0.44, y: gy + 0.20, z: 0.29, sx: 0.085, sy: 0.24, sz: 1, rx: 0.14, ry: -0.35, rz: 0.16, color: clothCols[1] },
+    );
+  }
+
+  // 5 种形态迥异的周边尼玛堆生成器
+  function buildVariedCairn(lx, lz, style, withCloth) {
+    const gy = frame.groundAt(lx, lz);
+    if (style === 'mound') {
+      const baseR = 0.42 + rand() * 0.18;
+      const baseN = 4 + Math.floor(rand() * 3);
+      for (let i = 0; i < baseN; i++) {
+        const a = (i / baseN) * Math.PI * 2 + rand() * 0.5;
+        const w = 0.42 + rand() * 0.24, h = 0.24 + rand() * 0.16;
+        chunks.push({
+          x: lx + Math.cos(a) * baseR * 0.65, y: gy + h * 0.38, z: lz + Math.sin(a) * baseR * 0.65,
+          sx: w, sy: h, sz: w * (0.75 + rand() * 0.35),
+          rx: (rand() - 0.5) * 0.35, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.35, hsl: tint(0.60),
+        });
+      }
+      let y = gy + 0.22;
+      const upper = 3 + Math.floor(rand() * 3);
+      for (let i = 0; i < upper; i++) {
+        const t = i / upper;
+        const w = (0.72 - t * 0.36) * (0.85 + rand() * 0.3);
+        const h = 0.14 + rand() * 0.11;
+        (i % 2 === 0 ? chunks : slabsB).push({
+          x: lx + (rand() - 0.5) * 0.12, y: y + h * 0.45, z: lz + (rand() - 0.5) * 0.12,
+          sx: w, sy: h, sz: w * (0.72 + rand() * 0.35),
+          rx: (rand() - 0.5) * 0.22, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.22, hsl: tint(0.62),
+        });
+        y += h * 0.78;
+      }
+    } else if (style === 'domeTop') {
+      let y = gy - 0.02;
+      const baseW = 0.85 + rand() * 0.28;
+      const layers = 3 + Math.floor(rand() * 2);
+      for (let i = 0; i < layers; i++) {
+        const w = baseW * (1 - i * 0.14) * (0.88 + rand() * 0.24);
+        const h = 0.12 + rand() * 0.08;
+        (i % 2 === 0 ? slabsA : slabsB).push({
+          x: lx + (rand() - 0.5) * 0.09, y: y + h * 0.5, z: lz + (rand() - 0.5) * 0.09,
+          sx: w, sy: h, sz: w * (0.72 + rand() * 0.28),
+          rx: (rand() - 0.5) * 0.12, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.12, hsl: tint(0.60),
+        });
+        y += h * 0.86;
+      }
+      const capW = baseW * (0.58 + rand() * 0.16), capH = 0.28 + rand() * 0.14;
+      domes.push({
+        x: lx + (rand() - 0.5) * 0.05, y: y + capH * 0.42, z: lz + (rand() - 0.5) * 0.05,
+        sx: capW, sy: capH, sz: capW * 0.82,
+        rx: (rand() - 0.5) * 0.15, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.15, hsl: tint(0.66),
+      });
+      if (withCloth) tieClothAt(lx, y - 0.04, lz, capW * 0.46, capW * 0.4, clothCols[Math.floor(rand() * clothCols.length)], true);
+    } else if (style === 'slender') {
+      let y = gy - 0.02;
+      const layers = 6 + Math.floor(rand() * 3);
+      const baseW = 0.58 + rand() * 0.18;
+      const leanX = (rand() - 0.5) * 0.035, leanZ = (rand() - 0.5) * 0.035;
+      for (let i = 0; i < layers; i++) {
+        const t = i / layers;
+        const w = baseW * (1 - 0.58 * t) * (0.85 + rand() * 0.26);
+        const h = 0.11 + rand() * 0.06;
+        (i % 2 === 0 ? slabsA : slabsB).push({
+          x: lx + leanX * i + (rand() - 0.5) * 0.04, y: y + h * 0.5, z: lz + leanZ * i + (rand() - 0.5) * 0.04,
+          sx: w, sy: h, sz: w * (0.76 + rand() * 0.25),
+          rx: (rand() - 0.5) * 0.1, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.1, hsl: tint(0.58),
+        });
+        if (withCloth && i === Math.floor(layers * 0.55)) {
+          tieClothAt(lx + leanX * i, y + h * 0.6, lz + leanZ * i, w * 0.48, w * 0.44, clothCols[Math.floor(rand() * 2)], false);
+        }
+        y += h * 0.85;
+      }
+      wedges.push({
+        x: lx + leanX * layers, y: y + 0.1, z: lz + leanZ * layers,
+        sx: 0.18, sy: 0.24, sz: 0.16, rx: 0.06, ry: rand() * 6.28, rz: -0.08, hsl: tint(0.64),
+      });
+    } else if (style === 'perched') {
+      const rockW = 1.2 + rand() * 0.55, rockH = 0.42 + rand() * 0.2, rockD = rockW * (0.72 + rand() * 0.28);
+      chunks.push({
+        x: lx, y: gy + rockH * 0.34, z: lz, sx: rockW, sy: rockH, sz: rockD,
+        rx: (rand() - 0.5) * 0.12, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.12, hsl: tint(0.68),
+      });
+      const px = lx + (rand() - 0.5) * rockW * 0.24, pz = lz + (rand() - 0.5) * rockD * 0.24;
+      let y = gy + rockH * 0.72;
+      const n = 3 + Math.floor(rand() * 2);
+      for (let i = 0; i < n; i++) {
+        const w = (0.48 - i * 0.08) * (0.85 + rand() * 0.25), h = 0.12 + rand() * 0.06;
+        (i === n - 1 ? domes : slabsB).push({
+          x: px + (rand() - 0.5) * 0.05, y: y + h * 0.5, z: pz + (rand() - 0.5) * 0.05,
+          sx: w, sy: h, sz: w * 0.82, rx: (rand() - 0.5) * 0.12, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.12, hsl: tint(0.60),
+        });
+        y += h * 0.84;
+      }
+    } else {
+      let y = gy - 0.02;
+      const n = 3 + Math.floor(rand() * 2);
+      const baseW = 0.54 + rand() * 0.24;
+      for (let i = 0; i < n; i++) {
+        const w = baseW * (1 - i * 0.2) * (0.85 + rand() * 0.25);
+        const h = 0.13 + rand() * 0.08;
+        (i === 0 ? chunks : slabsA).push({
+          x: lx + (rand() - 0.5) * 0.07, y: y + h * 0.5, z: lz + (rand() - 0.5) * 0.07,
+          sx: w, sy: h, sz: w * (0.74 + rand() * 0.3),
+          rx: (rand() - 0.5) * 0.14, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.14, hsl: tint(0.58),
+        });
+        y += h * 0.82;
+      }
+    }
+  }
+
   const spots = [];
+  const tryAddSpot = (lx, lz) => {
+    if (frame.routeDist(lx, lz) < 2.5) return false;
+    if (Math.hypot(lx - 2.4, lz - 1.0) < 1.15) return false;
+    if (spots.some(([px, pz]) => Math.hypot(px - lx, pz - lz) < 1.65)) return false;
+    spots.push([lx, lz]);
+    return true;
+  };
+  for (const [lx, lz] of [[3.5, -1.6], [4.9, -2.5], [-2.9, -2.1], [-4.2, -0.6], [1.6, -4.4], [-1.5, -5.2], [5.8, 0.8]]) {
+    tryAddSpot(lx, lz);
+  }
   let guard = 0;
   while (spots.length < 22 && guard++ < 220) {
-    const a = rand() * Math.PI * 2, r = 2.4 + Math.sqrt(rand()) * 10.5;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    if (frame.routeDist(lx, lz) < 2.6) continue;
-    if (spots.some(([px, pz]) => Math.hypot(px - lx, pz - lz) < 1.65)) continue;
-    spots.push([lx, lz]);
+    const a = rand() * Math.PI * 2, r = 2.7 + Math.sqrt(rand()) * 9.5;
+    tryAddSpot(Math.cos(a) * r, Math.sin(a) * r);
   }
+  const styles = ['domeTop', 'slender', 'mound', 'perched', 'squat'];
   spots.forEach(([lx, lz], i) => {
-    const h = 0.42 + rand() * 0.92;
-    clayCairn(lx, lz, h, h * (0.44 + rand() * 0.14), i % 3 === 0 || rand() < 0.25);
+    const style = styles[(i + Math.floor(rand() * 2)) % styles.length];
+    buildVariedCairn(lx, lz, style, i < 6 && i % 2 === 0);
   });
+
   for (let i = 0; i < 24; i++) {
-    const a = rand() * Math.PI * 2, r = 2 + Math.sqrt(rand()) * 9;
+    const a = rand() * Math.PI * 2, r = 2.2 + Math.sqrt(rand()) * 9.6;
     const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    if (frame.routeDist(lx, lz) < 2.0) continue;
-    const w = 0.2 + rand() * 0.55, h = w * (0.4 + rand() * 0.35);
-    pebbles.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * (0.7 + rand() * 0.5),
-      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4, hsl: tint(0.5),
+    if (frame.routeDist(lx, lz) < 2.1 || Math.hypot(lx - 2.4, lz - 1.0) < 1.0) continue;
+    const w = 0.35 + rand() ** 1.5 * 1.15, h = w * (0.34 + rand() * 0.28);
+    chunks.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.24, z: lz, sx: w, sy: h, sz: w * (0.72 + rand() * 0.4),
+      rx: (rand() - 0.5) * 0.3, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.3, hsl: tint(0.68),
     });
   }
-  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
-  if (pebbles.length) g.add(instancedFromItems(k.pebble, k.rockMat, pebbles));
-  if (bands.length) g.add(instancedFromItems(k.band, k.clothMat, bands, false));
+
+  g.add(instancedFromItems(k.slabWide, k.rockMat, slabsA));
+  if (slabsB.length) g.add(instancedFromItems(k.slabThick, k.rockMat, slabsB));
+  if (chunks.length) g.add(instancedFromItems(k.chunk, k.rockMat, chunks));
+  if (domes.length) g.add(instancedFromItems(k.domeCap, k.rockMat, domes));
+  if (wedges.length) g.add(instancedFromItems(k.wedge, k.rockMat, wedges));
   if (strips.length) g.add(instancedFromItems(k.plane, k.clothMat, strips, false));
   return g;
 }
