@@ -8,7 +8,7 @@
 
 - Windows x64 独立包请完整解压到普通文件夹，双击 `Start-Windows.bat`。自带 Node 运行时，无须安装依赖。浏览器没有自动打开时，访问窗口显示的本机地址。游戏期间保持窗口开启，结束时按 Ctrl+C。
 - 源码版使用 Node.js 24，在项目根目录执行 `node server/server.js`。macOS 也可运行 `start.command`。请通过本地服务进入游戏。
-- 本地客户端包可以只分发 `public/` 和源码运行时，联机状态仍放在公网服务端。执行 `node scripts/local-client.mjs --server ws://服务器地址:8787`，再打开终端打印的本地网址。客户端在本机加载地形、材质和脚本，只通过 WebSocket 连接服务端。服务端的 Origin 规则需要允许本地客户端地址。
+- 本地客户端包只需首次分发（包含 `public/` 和 `scripts/local-client.mjs`，Windows 免安装版另含内置 Node 运行时），联机状态仍放在公网服务端。执行 `node scripts/local-client.mjs --server ws://服务器地址:8787 --open`，启动时会自动向服务端 `/api/client-manifest` 校验文件清单，只增量下载发生变动的文件（经 SHA-256 校验后替换），服务端不可达时自动回退到本地现有版本。准备页检测到服务端发布新版时也可直接点击「立即更新并刷新」。在源码仓库（含 `.git`）中运行默认跳过自动更新，如需强制同步可加 `--update`；独立客户端可用 `--no-update` 或 `AOTAI_NO_UPDATE=1` 跳过检查。服务端的反向代理需放行 `/api/client-manifest`、`/api/client-file`、`/api/rooms` 和 WebSocket 升级。
 - 局域网只需一台电脑开服，同行者打开服务窗口列出的局域网地址，选择同一模式，点击「联机出发」。默认从 8787 端口起尝试，端口占用会顺延。环境变量 `PORT` 可指定起始端口，`BOTS=0` 可关闭背景行者。
 - 单人请点「离线独行」。联机用协议 4（离线兼容协议 3 存档），房主和玩家均需使用同一协议版本。连接中断后会尝试恢复，房间为掉线者保留 180 秒。主动离开或房主关服会结束恢复机会。
 

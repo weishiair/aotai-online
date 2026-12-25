@@ -1,7 +1,7 @@
 // 鳌太线 v1.4 · 主入口：采购 → 出发 → 行走预测 → 房间权威裁定 → 营地/救援/叙事 → 终局与纪念卡。
 import * as THREE from 'three';
 import {
-  WAYPOINTS, ROUTE_LENGTH, ROUTE_KM, routePointByDist, worldYToAlt, WORLD_W, WORLD_D, ALT_SCALE, RIDGE_START, START_YAW, byId,
+  MAP_VERSION, WAYPOINTS, ROUTE_LENGTH, ROUTE_KM, routePointByDist, worldYToAlt, WORLD_W, WORLD_D, ALT_SCALE, RIDGE_START, START_YAW, byId,
   branches, branchPaceFactor,
 } from '/shared/mountain.js';
 import { initHeightField, heightAt, surfaceHeightAt } from '/shared/height.js';
@@ -22,7 +22,7 @@ import { aiVisibility, disposeAI } from './ai-visibility.js';
 import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
-import { RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, validateCart } from '/shared/catalog.js';
+import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, validateCart } from '/shared/catalog.js';
 import { nearestWaypoint, distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
 import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
@@ -170,9 +170,92 @@ function refreshContinueButton() {
 }
 $('mode').addEventListener('change', () => { refreshContinueButton(); renderLobbyNow(); });
 
-// ---------------- 准备页：实时查询联机房间人数 ----------------
+// ---------------- 准备页：实时查询联机房间人数与本地客户端更新 ----------------
 let lobbySnapshot = null;
 let lobbyFetching = false;
+let localClientInfo = null;
+let localClientUpdating = false;
+let forcedUpdateReason = null;
+
+async function probeLocalClient() {
+  const configured = window.AOTAI_SERVER || new URLSearchParams(location.search).get('server') || '';
+  if (!configured) return;
+  try {
+    const res = await fetch('/__client/status', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok && data.localClient) {
+      localClientInfo = data;
+      refreshClientUpdateBar();
+    }
+  } catch {
+    // 非本地客户端或状态接口不可用，保持静默。
+  }
+}
+
+function refreshClientUpdateBar(reason = null) {
+  if (reason) forcedUpdateReason = reason;
+  const bar = $('clientUpdateBar');
+  const textEl = $('clientUpdateText');
+  const btn = $('clientUpdateBtn');
+  if (!bar || !textEl || !btn) return;
+  if (!localClientInfo?.localClient || !localClientInfo.canUpdate) {
+    bar.hidden = true;
+    return;
+  }
+  const serverHash = lobbySnapshot?.ok ? lobbySnapshot.clientHash : null;
+  const knownHashes = new Set([localClientInfo.manifestHash, ...(localClientInfo.localHashes || [])].filter(Boolean));
+  const hashChanged = !!serverHash && knownHashes.size > 0 && !knownHashes.has(serverHash);
+  const compatMismatch = !!lobbySnapshot?.ok && (
+    (lobbySnapshot.protocol != null && lobbySnapshot.protocol !== PROTOCOL)
+    || (lobbySnapshot.map && lobbySnapshot.map !== MAP_VERSION)
+    || (lobbySnapshot.rulesVersion && lobbySnapshot.rulesVersion !== RULES_VERSION)
+  );
+  if (!hashChanged && !compatMismatch && !forcedUpdateReason && !localClientUpdating) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  if (!localClientUpdating) {
+    const verText = lobbySnapshot?.version ? ` v${lobbySnapshot.version}` : '';
+    textEl.textContent = (compatMismatch || forcedUpdateReason)
+      ? `服务端已升级${verText}，请先更新本地客户端再联机`
+      : `服务端已有更新${verText}，点击增量同步最新文件`;
+    btn.disabled = false;
+    btn.textContent = '立即更新并刷新';
+  }
+}
+
+$('clientUpdateBtn')?.addEventListener('click', async () => {
+  if (localClientUpdating || !localClientInfo?.canUpdate) return;
+  const textEl = $('clientUpdateText');
+  const btn = $('clientUpdateBtn');
+  localClientUpdating = true;
+  if (btn) { btn.disabled = true; btn.textContent = '正在同步…'; }
+  if (textEl) textEl.textContent = '正在从服务端增量同步客户端文件…';
+  try {
+    const res = await fetch('/__client/update', {
+      method: 'POST',
+      headers: { 'X-Aotai-Client': '1' },
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    const count = data.updatedFiles ?? 0;
+    if (textEl) {
+      textEl.textContent = count > 0
+        ? `已增量同步 ${count} 个文件，正在刷新页面…`
+        : '本地文件已是最新，正在刷新页面…';
+    }
+    setTimeout(() => location.reload(), 350);
+  } catch (err) {
+    localClientUpdating = false;
+    if (textEl) textEl.textContent = `更新失败：${err?.message || '请稍后重试或重启客户端'}`;
+    if (btn) { btn.disabled = false; btn.textContent = '重试更新'; }
+  }
+});
 function lobbyEndpoint() {
   try {
     const configured = window.AOTAI_SERVER || new URLSearchParams(location.search).get('server') || '';
@@ -197,6 +280,7 @@ function switchLobbyMode(mode) {
 }
 function renderLobbyNow() {
   ui.renderLobbyRooms(lobbySnapshot, $('mode')?.value || state.mode || 'trek', { onSelectMode: switchLobbyMode });
+  refreshClientUpdateBar();
 }
 async function pollLobbyRooms() {
   if (lobbyFetching || document.hidden || !$('joinOverlay') || $('joinOverlay').hidden) return;
@@ -706,7 +790,8 @@ function freshResetUi() {
   if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'title';
   ui.setSessionMode('idle');
   refreshContinueButton();
-  pollLobbyRooms();
+  probeLocalClient();
+pollLobbyRooms();
 }
 
 net.on('presence', (m) => {
@@ -811,6 +896,9 @@ net.on('fatal', (m) => {
     try { sessionStorage.removeItem('aotai-v14-resume'); } catch {}
     resumeInfo.token = null;
     $('resumeOnlineBtn')?.remove();
+  }
+  if (m.code === 'upgrade_required' || m.code === 'map_mismatch') {
+    refreshClientUpdateBar(m.code);
   }
   exitToHome(m.msg || '连接已终止，请重新选择房间。');
 });
@@ -2734,9 +2822,11 @@ addEventListener('resize', () => { if (!$('fitting').open) world.resize(); mapVi
 $('joinStatus').textContent = '山脉已就绪 · 请选择模式与采购清单';
 refreshContinueButton();
 renderLobbyNow();
+probeLocalClient();
 pollLobbyRooms();
 setInterval(pollLobbyRooms, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLobbyRooms(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) probeLocalClient();
+pollLobbyRooms(); });
 $('openGearBtn')?.addEventListener('click', () => {
   if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
 });

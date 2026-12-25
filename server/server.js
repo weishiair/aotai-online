@@ -51,8 +51,28 @@ function dayState() {
 import { v13Front, manualV13, v13Day } from '../public/shared/weather.js';
 import { Room, brief, snapshot } from '../public/shared/room.js';
 import { stepHiker } from './hikers.js';
+import { createClientUpdater } from './client-update.js';
 import { initHeightField } from '../public/shared/height.js';
 import { MODES, PROTOCOL, RULES_VERSION } from '../public/shared/catalog.js';
+
+const ROOT_DIR = path.join(__dirname, '..');
+let APP_VERSION = RULES_VERSION;
+try {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+  if (pkg?.version) APP_VERSION = String(pkg.version);
+} catch {
+  // Fallback to RULES_VERSION when package.json is absent.
+}
+const clientUpdater = createClientUpdater({
+  rootDir: ROOT_DIR,
+  publicDir: PUBLIC_DIR,
+  version: APP_VERSION,
+  protocol: PROTOCOL,
+  map: MAP_VERSION,
+  rulesVersion: RULES_VERSION,
+});
+// Warm manifest cache at startup so first update check responds immediately.
+clientUpdater.getManifest(true);
 
 {
   const bytes = fs.readFileSync(path.join(PUBLIC_DIR, 'shared/pass-v14.bin'));
@@ -71,7 +91,9 @@ const MIME = {
 };
 const server = http.createServer((req, res) => {
   try {
-    let urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (clientUpdater.handleRequest(req, res, parsedUrl)) return;
+    let urlPath = decodeURIComponent(parsedUrl.pathname);
     if (urlPath === '/api/rooms') {
       const cors = {
         'Access-Control-Allow-Origin': '*',
@@ -495,11 +517,14 @@ function lobbySummary() {
     byMode[mode] = info;
     totalPlayers += info.count;
   }
+  const manifest = clientUpdater.getManifest();
   return {
     ok: true,
+    version: manifest.version,
     protocol: PROTOCOL,
     map: MAP_VERSION,
     rulesVersion: RULES_VERSION,
+    clientHash: manifest.manifestHash,
     totalPlayers,
     rooms: byMode,
     serverTime: Date.now(),

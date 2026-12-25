@@ -407,7 +407,8 @@ a:focus-visible {
   }
 
   #joinOverlay[data-prep-stage="gear"] #joinStatus,
-  #joinOverlay[data-prep-stage="gear"] #resumeNote {
+  #joinOverlay[data-prep-stage="gear"] #resumeNote,
+  #joinOverlay[data-prep-stage="gear"] .client-update-bar {
     display: none;
   }
 
@@ -789,6 +790,48 @@ a:focus-visible {
 
 .lobby-note {
   color: var(--cream-rim);
+}
+
+.client-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  border: 2px solid #4d350b;
+  background: var(--sign-yellow);
+  box-shadow: 0 3px 0 var(--sign-yellow-deep);
+  color: #1f170a;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.client-update-bar[hidden] {
+  display: none;
+}
+
+.client-update-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 2px;
+  border: 1.5px solid var(--pine-deep);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.client-update-btn:hover:not(:disabled) {
+  background: var(--pine-hi);
+}
+
+.client-update-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 /* ---------- 出发大按钮：厚实实体木牌/路旗按钮 ---------- */
