@@ -24,7 +24,7 @@ import { aiVisibility, disposeAI, placeHikerBubble } from './ai-visibility.js';
 import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
-import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, validateCart } from '/shared/catalog.js';
+import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, matchPresetId, validateCart } from '/shared/catalog.js';
 import { nearestWaypoint, distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
 import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
@@ -1311,18 +1311,26 @@ async function submitDeparture(offlineOverride = false) {
   if (!v.ok) { $('joinStatus').textContent = v.reason; ui.toast(v.reason); return; }
   if (!shop.canSubmit?.()) { ui.toast('采购单未通过校验'); return; }
   if (shop.needsRiskConfirm?.() && !shop.isAdventureConfirmed?.()) {
-    const dangers = (shop.getTotals?.().risks || []).filter((r) => r.level === 'danger').map((r) => r.title);
-    const tip = dangers.length
-      ? `当前行囊存在高危缺口：${dangers.join('、')}。\n确认带着缺口冒险出发吗？（点「取消」可打开整备行囊补齐）`
-      : '当前行囊存在高危缺口，确认仍要冒险出发吗？';
-    if (!confirm(tip)) {
-      if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
-      shop.setTab?.('bag');
-      $('joinStatus').textContent = '已打开背包，请先核对高危装备缺口。';
-      return;
+    const dangerRisks = (shop.getTotals?.().risks || []).filter((r) => r.level === 'danger');
+    const onlineTeamPartner = !offlineOverride && matchPresetId(mode, cart) === 'teamB'
+      && dangerRisks.length === 1 && dangerRisks[0].id === 'missing-tent';
+    if (onlineTeamPartner) {
+      shop.confirmAdventure?.();
+      ui.toast('已按双人分工预设出发（请与持帐同伴结伴避风）');
+    } else {
+      const dangers = dangerRisks.map((r) => r.title);
+      const tip = dangers.length
+        ? `当前行囊存在高危缺口：${dangers.join('、')}。\n确认带着缺口冒险出发吗？（点「取消」可打开整备行囊补齐）`
+        : '当前行囊存在高危缺口，确认仍要冒险出发吗？';
+      if (!confirm(tip)) {
+        if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
+        shop.setTab?.('bag');
+        $('joinStatus').textContent = '已打开背包，请先核对高危装备缺口。';
+        return;
+      }
+      shop.confirmAdventure?.();
+      ui.toast('已确认冒险出发（存在装备缺口风险提示）');
     }
-    shop.confirmAdventure?.();
-    ui.toast('已确认冒险出发（存在装备缺口风险提示）');
   }
   diagnostics.begin();
   if (!prepared && !state.joined) await prepareDeparture();
@@ -2659,6 +2667,7 @@ document.addEventListener('mousemove', (e) => {
   const dx = clamp(Number(e.movementX) || 0, -240, 240);
   const dy = clamp(Number(e.movementY) || 0, -240, 240);
   if (!dx && !dy) return;
+  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) trekGuide.markCameraTurned();
   state.yaw -= dx * 0.0032;
   state.pitch = clamp(state.pitch + dy * 0.0026, -0.25, 1.15);
 });
