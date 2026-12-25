@@ -6,6 +6,7 @@
 
 ## 启动
 
+- 网页版可直接打开游戏服务网址，无须安装客户端。先下载地形、山景与图片等 6 项资源（约 9.5 MB，另需加载游戏程序），全部就绪后自动显示准备页，再选「联机出发」或「离线独行」。下载失败时点「重试下载」，只重试失败项。再次访问时，浏览器可复用已缓存且经服务端确认未变的文件。
 - Windows x64 独立包请完整解压到普通文件夹，双击 `Start-Windows.bat`。自带 Node 运行时，无须安装依赖。浏览器没有自动打开时，访问窗口显示的本机地址。游戏期间保持窗口开启，结束时按 Ctrl+C。
 - 源码版使用 Node.js 24，在项目根目录执行 `node server/server.js`。macOS 也可运行 `start.command`。请通过本地服务进入游戏。
 - 本地客户端包只需首次分发（包含 `public/` 和 `scripts/local-client.mjs`，Windows 免安装版另含内置 Node 运行时），联机状态仍放在公网服务端。执行 `node scripts/local-client.mjs --server ws://服务器地址:8787 --open`，启动时会自动向服务端 `/api/client-manifest` 校验文件清单，只增量下载发生变动的文件（经 SHA-256 校验后替换），服务端不可达时自动回退到本地现有版本。准备页检测到服务端发布新版时也可直接点击「立即更新并刷新」。在源码仓库（含 `.git`）中运行默认跳过自动更新，如需强制同步可加 `--update`；独立客户端可用 `--no-update` 或 `AOTAI_NO_UPDATE=1` 跳过检查。服务端的反向代理需放行 `/api/client-manifest`、`/api/client-file`、`/api/rooms` 和 WebSocket 升级。

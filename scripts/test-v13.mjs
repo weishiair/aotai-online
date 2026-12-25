@@ -69,7 +69,7 @@ if (targets.has('room')) {
 }
 
 if (targets.has('browser')) {
-  const scenarios = ['compat','coop','connection','map-team','watch','rescue','device','hazard-ui','input','collision','report','layout','limit-ui','lake','encounter','mountain-scenes','mobility'];
+  const scenarios = ['compat','coop','connection','map-team','watch','rescue','device','hazard-ui','input','collision','report','layout','limit-ui','lake','encounter','mountain-scenes','mobility','preload'];
   if (!PW_PATH) {
     console.log('\n⚠ [browser] 未找到 Playwright，以下浏览器验收标为未测 (UNTESTED)');
     for (const name of scenarios) results.push({name:'browser:'+name,status:'UNTESTED',sec:'0.0'});

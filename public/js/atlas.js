@@ -2,11 +2,10 @@ import { ROUTE_SAMPLES, ROUTE_LENGTH, ALT_SCALE, byId, worldYToAlt } from '../sh
 
 // Both maps use one locally baked image. Never resample the terrain for a HUD frame.
 let tile;
-export function reliefTile(win) {
-  if (!tile && win?.Image) {
+export function reliefTile(win, retry = false) {
+  if ((!tile || retry) && win?.Image) {
     tile = new win.Image();
     tile.decoding = 'async';
-    tile.fetchPriority = 'low';
     tile.src = '/art/traverse-relief.png';
   }
   return tile;

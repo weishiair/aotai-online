@@ -90,7 +90,11 @@ function trailMask() {
   return mask;
 }
 
-const stone = new THREE.TextureLoader().load('/art/granite.jpg');
+const stone = new THREE.Texture();
+export function setStoneImage(image) {
+  stone.image = image;
+  stone.needsUpdate = true;
+}
 stone.colorSpace = THREE.SRGBColorSpace;
 stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
 stone.anisotropy = 4;

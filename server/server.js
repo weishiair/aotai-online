@@ -122,10 +122,19 @@ const server = http.createServer((req, res) => {
         res.end('404 Not Found');
         return;
       }
-      res.writeHead(200, {
+      // Revalidate the browser's copy on every visit, including after a release.
+      const etag = '"' + crypto.createHash('sha256').update(data).digest('hex') + '"';
+      const headers = {
         'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
         'Cache-Control': 'no-cache',
-      });
+        'ETag': etag,
+      };
+      if ((req.method === 'GET' || req.method === 'HEAD') && req.headers['if-none-match'] === etag) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { ...headers, 'Content-Length': data.length });
       res.end(data);
     });
   } catch {

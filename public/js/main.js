@@ -7,6 +7,8 @@ import {
 import { initHeightField, heightAt, surfaceHeightAt } from '/shared/height.js';
 import { groundY } from './relief.js';
 import { loadAlpine, bindQuality } from './alpine.js';
+import { prepareResources } from './preload.js';
+import { setStoneImage } from './terrain.js';
 import { initWorld } from './world.js';
 import { ACTIVITY_LABEL } from './labels.js';
 import { bindFrameLimit } from './frame-limit.js';
@@ -43,7 +45,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerpAngle = (a, b, t) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 const fmtTime = ui.fmtTime;
 
-await Promise.all([initHeightField(), loadAlpine()]);
+{
+  const resources = await prepareResources();
+  await initHeightField(resources.height);
+  loadAlpine(resources);
+  setStoneImage(resources.stone);
+}
 
 const world = initWorld($('app'));
 const { scene, camera, renderer } = world;

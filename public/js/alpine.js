@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { WORLD_W, WORLD_D } from '/shared/mountain.js';
 
-async function table(name, w, h, repeat) {
-  const res = await fetch('/art/' + name + '.bin');
-  if (!res.ok) throw Error('无法加载山景数据 ' + name);
-  const data = new Uint8Array(await res.arrayBuffer());
-  if (data.length !== w * h * 4) throw Error('山景数据不完整 ' + name);
+export const alpineTables = [
+  { name: 'ridgelight', label: '山脊光照', w: 1025, h: 513, repeat: false },
+  { name: 'strata', label: '岩层纹理', w: 512, h: 512, repeat: true },
+];
+
+function table({ w, h, repeat }, buffer) {
+  const data = new Uint8Array(buffer);
   const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
   if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -105,11 +107,8 @@ const env = {
   uSteps: { value: 6 },
   uDetail: { value: 2 },
 };
-export async function loadAlpine() {
-  [env.uHorizon.value, env.uField.value] = await Promise.all([
-    table('ridgelight', 1025, 513, false),
-    table('strata', 512, 512, true),
-  ]);
+export function loadAlpine(resources) {
+  [env.uHorizon.value, env.uField.value] = alpineTables.map(spec => table(spec, resources[spec.name]));
 }
 export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air) {
   env.uSunPath.value.copy(sun);

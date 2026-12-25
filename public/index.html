@@ -7,19 +7,36 @@
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
 <title>鳌太线 v1.4.1 · 归途</title>
+<style>
+  /* Keep the retry control reachable even if a stylesheet fails. */
+  #boot { position: fixed; inset: 0; z-index: 210; background: #132520; color: #f7f1e3; }
+</style>
 <link rel="stylesheet" href="/v13.css">
 <link rel="stylesheet" href="/return.css">
 <link rel="stylesheet" href="/alpine-ui.css">
 <script type="importmap">
   { "imports": { "three": "/vendor/three.module.js" } }
 </script>
+<link rel="modulepreload" href="/js/main.js">
+<link rel="modulepreload" href="/vendor/three.module.js">
 </head>
 <body>
+<section id="boot" aria-label="游戏加载">
+  <div>
+    <h1>鳌太线 <small>归途</small></h1>
+    <div class="boot-line">
+      <span id="bootStatus" role="status">正在加载游戏程序</span>
+      <span id="bootCount"></span>
+    </div>
+    <progress id="bootProgress" aria-label="场景资源下载进度"></progress>
+    <button id="bootRetry" type="button" hidden>重试下载</button>
+  </div>
+</section>
 <div id="app"></div>
 <div id="errBanner" role="alert" hidden></div>
 
 <!-- ══════════════════════════ 行前准备 / 采购 ══════════════════════════ -->
-<section id="joinOverlay" data-prep-stage="title" aria-labelledby="gameTitle">
+<section id="joinOverlay" inert data-prep-stage="title" aria-labelledby="gameTitle">
   <header class="join-topbar">
     <div class="join-topbar-brand" aria-hidden="true">
       <svg class="ridge" viewBox="0 0 52 22"><path d="M1 20 14 7l4 4L27 1l9 11 4-4 11 12M10 20 27 1l-4 12 5-3 7 10M42 20l-6-8"/></svg>
@@ -949,6 +966,23 @@
     b.hidden = false; b.textContent = '脚本错误：' + (e.message || e.type);
   });
 </script>
-<script type="module" src="/js/main.js"></script>
+<script type="module">
+  try {
+    for (const link of document.querySelectorAll('link[rel="stylesheet"][href^="/"]')) {
+      if (!link.sheet?.cssRules.length) throw Error('样式加载失败 ' + link.href);
+    }
+    await import('/js/main.js');
+    document.getElementById('joinOverlay').inert = false;
+    document.getElementById('boot').remove();
+  } catch (error) {
+    console.error(error);
+    document.getElementById('bootStatus').textContent = '游戏启动失败，请刷新重试';
+    document.getElementById('bootProgress').hidden = true;
+    const retry = document.getElementById('bootRetry');
+    retry.textContent = '刷新重试';
+    retry.hidden = false;
+    retry.onclick = () => location.reload();
+  }
+</script>
 </body>
 </html>
