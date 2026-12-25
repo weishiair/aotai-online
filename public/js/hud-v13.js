@@ -75,8 +75,233 @@ export function setNetStatus(text, cls = '') {
   setText($('netText'), text);
   if ($('dot')) $('dot').className = cls;
 }
-export function setOnline(n) { setText($('onlineText'), `同行 ${n}`); }
+const SESSION_LABELS = {
+  online: '联机',
+  offline: '单人离线',
+  connecting: '连接中',
+  reconnecting: '重连中',
+  disconnected: '已断线',
+  idle: '准备',
+};
+export function setSessionMode(kind = 'idle') {
+  const mode = Object.hasOwn(SESSION_LABELS, kind) ? kind : 'idle';
+  setAttr($('hud'), 'data-session', mode);
+  setAttr($('brand'), 'data-session', mode);
+  setAttr($('sessionPill'), 'data-session', mode);
+  setText($('sessionModeTag'), SESSION_LABELS[mode]);
+  const showRoster = mode === 'online' || mode === 'reconnecting';
+  $('roomRosterBtn')?.toggleAttribute('hidden', !showRoster);
+  if (!showRoster) setRosterOpen(false);
+  $('chat')?.classList.toggle('is-offline', mode === 'offline');
+}
+export function setOnline(n) {
+  const count = Math.max(1, Number(n) || 1);
+  setText($('onlineText'), `同行 ${count}`);
+  const others = Math.max(0, count - 1);
+  setText($('roomPresenceTag'), others > 0 ? `另有 ${others} 人` : '仅你一人');
+  setAttr($('roomRosterBtn'), 'data-has-others', others > 0 ? 'true' : 'false');
+}
 export function setPing(ms) { setText($('pingText'), ms == null ? '' : `${Math.round(ms)}ms`); }
+
+export function setRosterOpen(open) {
+  const pop = $('roomRosterPopover');
+  const btn = $('roomRosterBtn');
+  if (!pop || !btn) return;
+  const next = !!open && !btn.hidden;
+  pop.hidden = !next;
+  setAttr(btn, 'aria-expanded', String(next));
+}
+
+let rosterHandlers = { onLocate: null, onCoop: null };
+export function bindRosterActions({ onLocate = null, onCoop = null } = {}) {
+  rosterHandlers = { onLocate, onCoop };
+}
+
+$('roomRosterBtn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pop = $('roomRosterPopover');
+  if (pop) setRosterOpen(pop.hidden);
+});
+$('roomRosterPopover')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-roster-act]');
+  if (!btn) return;
+  const id = Number(btn.dataset.playerId);
+  const act = btn.dataset.rosterAct;
+  setRosterOpen(false);
+  if (act === 'locate') rosterHandlers.onLocate?.(id);
+  else if (act === 'coop') rosterHandlers.onCoop?.(id);
+});
+document.addEventListener('click', (e) => {
+  const pop = $('roomRosterPopover');
+  if (!pop || pop.hidden) return;
+  if (!e.target.closest('#roomRosterPopover') && !e.target.closest('#roomRosterBtn')) setRosterOpen(false);
+});
+
+let lastRosterSig = '';
+export function updateRoomRoster({ self, mode, remotes = new Map(), offline = false } = {}) {
+  const pop = $('roomRosterPopover');
+  if (!pop || offline) return;
+  const modeName = MODES[mode]?.name || mode || '';
+  setText($('rosterModeBadge'), modeName);
+
+  const others = [];
+  for (const r of remotes.values()) {
+    const t = r?.t;
+    if (!t || r.isBot || t.bot || t.npc || t.stage === 'expired') continue;
+    const isMate = !!(self?.team && t.team && t.team === self.team);
+    const connected = t.connected !== false;
+    // 掉线保留的非队友不计入房间名单，避免“在线 N 人”却列出更多陌生行。
+    if (!connected && !isMate) continue;
+    const active = t.stage !== 'shopping' && !t.outcome;
+    const distM = (self && Number.isFinite(t.x) && Number.isFinite(t.z) && active)
+      ? Math.round(Math.hypot(t.x - self.x, t.z - self.z) * ALT_SCALE)
+      : null;
+    let status = '行进中';
+    let statusKind = 'active';
+    if (!connected) { status = '掉线保留'; statusKind = 'offline'; }
+    else if (t.down || t.stage === 'down') { status = '倒地求救'; statusKind = 'down'; }
+    else if (t.outcome) { status = outcomeLabel(t.outcome); statusKind = 'ended'; }
+    else if (t.stage === 'shopping') { status = '采购准备'; statusKind = 'shopping'; }
+    else if (t.tentId) { status = '扎营中'; statusKind = 'camp'; }
+    others.push({
+      id: t.id,
+      name: t.name || `#${t.id}`,
+      color: t.color || '#7fdcff',
+      isMate,
+      connected,
+      active,
+      distM,
+      status,
+      statusKind,
+    });
+  }
+  others.sort((a, b) => (b.isMate - a.isMate) || (b.connected - a.connected) || ((a.distM ?? 1e9) - (b.distM ?? 1e9)));
+
+  const onlineOthers = others.filter((o) => o.connected).length;
+  const totalOnline = 1 + onlineOthers;
+  setText($('rosterHeading'), `同房行者（${totalOnline} 人在线）`);
+
+  const sig = `${modeName}|${self?.name || ''}|${self?.color || ''}|${self?.team || ''}|`
+    + others.map((o) => `${o.id}:${o.name}:${o.isMate}:${o.statusKind}:${o.distM != null ? Math.round(o.distM / 10) : '-'}`).join(';');
+  if (sig === lastRosterSig) return;
+  lastRosterSig = sig;
+
+  const rows = [];
+  if (self) {
+    rows.push(
+      `<div class="roster-row is-self">`
+      + `<i class="roster-dot" style="background:${esc(self.color || '#ffc98f')}"></i>`
+      + `<div class="roster-info"><div class="roster-name-line"><b>${esc(self.name || '我')}</b><span class="roster-role self">本人</span>${self.team ? '<span class="roster-role mate">已组队</span>' : ''}</div>`
+      + `<div class="roster-sub">当前在「${esc(modeName)}」公开房间</div></div></div>`,
+    );
+  }
+  for (const o of others) {
+    const distText = o.distM == null ? '' : (o.distM < 10 ? '就在身边' : o.distM >= 1000 ? `${(o.distM / 1000).toFixed(1)} km` : `${o.distM} m`);
+    const actions = (o.active && o.connected)
+      ? `<div class="roster-acts"><button type="button" data-roster-act="locate" data-player-id="${o.id}">定位</button><button type="button" data-roster-act="coop" data-player-id="${o.id}">合作</button></div>`
+      : '';
+    rows.push(
+      `<div class="roster-row${o.isMate ? ' is-mate' : ''}${o.statusKind === 'down' ? ' is-down' : ''}">`
+      + `<i class="roster-dot" style="background:${esc(o.color)}"></i>`
+      + `<div class="roster-info"><div class="roster-name-line"><b>${esc(o.name)}</b>`
+      + `<span class="roster-role ${o.isMate ? 'mate' : 'room'}">${o.isMate ? '队友' : '同房'}</span>`
+      + `<span class="roster-state" data-state="${esc(o.statusKind)}">${esc(o.status)}</span></div>`
+      + (distText ? `<div class="roster-sub">直线距离 ${esc(distText)}</div>` : '')
+      + `</div>${actions}</div>`,
+    );
+  }
+  if (!others.length) {
+    rows.push('<div class="roster-empty">房间里目前只有你一位真人。同服务器选择相同模式的玩家加入后会立刻显示在这里。</div>');
+  }
+  const listEl = $('rosterList');
+  if (listEl) listEl.innerHTML = rows.join('');
+  setText(
+    $('rosterFoot'),
+    others.length
+      ? '按 M 打开大地图可看全部方位 · 组队后共享标点与轨迹'
+      : '提示：背景徒步者不是真人玩家，不计入房内人数',
+  );
+}
+
+let lastLobbySig = '';
+export function renderLobbyRooms(data, currentMode, { onSelectMode = null } = {}) {
+  const bar = $('roomLobbyBar');
+  const titleEl = $('roomLobbyTitle');
+  const metaEl = $('roomLobbyMeta');
+  const badgeEl = $('joinBtnBadge');
+  if (!bar || !titleEl || !metaEl) return;
+
+  const modeName = MODES[currentMode]?.name || currentMode;
+  if (!data) {
+    setAttr(bar, 'data-state', 'checking');
+    setText(titleEl, '正在查询联机房间人数…');
+    metaEl.replaceChildren();
+    if (badgeEl) badgeEl.hidden = true;
+    lastLobbySig = 'checking';
+    return;
+  }
+  if (data.offline || !data.ok) {
+    setAttr(bar, 'data-state', 'offline');
+    setText(titleEl, '未连上联机服务 · 可直接离线独行');
+    setMarkup(metaEl, '<span class="lobby-note">联机需连接服务端；单人游玩不受影响</span>');
+    if (badgeEl) badgeEl.hidden = true;
+    lastLobbySig = 'offline';
+    return;
+  }
+
+  const rooms = data.rooms || {};
+  const cur = rooms[currentMode] || { count: 0, players: [] };
+  const others = Object.entries(rooms)
+    .filter(([m, info]) => m !== currentMode && (info?.count || 0) > 0)
+    .map(([m, info]) => ({ mode: m, name: MODES[m]?.name || m, count: info.count }));
+
+  const sig = `${currentMode}|${cur.count}|${(cur.players || []).map((p) => p.name).join(',')}|${others.map((o) => `${o.mode}:${o.count}`).join(',')}`;
+  if (sig === lastLobbySig) return;
+  lastLobbySig = sig;
+
+  if (cur.count > 0) {
+    setAttr(bar, 'data-state', 'occupied');
+    setText(titleEl, `「${modeName}」房内当前 ${cur.count} 人在线`);
+    const chips = (cur.players || []).slice(0, 4).map((p) =>
+      `<span class="lobby-player-chip"><i style="background:${esc(p.color || '#7fdcff')}"></i>${esc(p.name)}</span>`,
+    );
+    if ((cur.players || []).length > 4) chips.push(`<span class="lobby-more">+${cur.players.length - 4}</span>`);
+    for (const o of others) {
+      chips.push(`<button type="button" class="lobby-switch-btn" data-switch-mode="${esc(o.mode)}">另：${esc(o.name)} ${o.count}人</button>`);
+    }
+    metaEl.innerHTML = chips.join('');
+    if (badgeEl) {
+      badgeEl.hidden = false;
+      badgeEl.dataset.occupied = 'true';
+      setText(badgeEl, `${cur.count}人在线`);
+    }
+  } else if (others.length > 0) {
+    setAttr(bar, 'data-state', 'elsewhere');
+    setText(titleEl, `「${modeName}」当前空房 · 其他模式有人`);
+    metaEl.innerHTML = others.map((o) =>
+      `<button type="button" class="lobby-switch-btn is-highlight" data-switch-mode="${esc(o.mode)}">切到 ${esc(o.name)}（${o.count}人在线）</button>`,
+    ).join('');
+    if (badgeEl) {
+      badgeEl.hidden = false;
+      badgeEl.dataset.occupied = 'false';
+      setText(badgeEl, '当前空房');
+    }
+  } else {
+    setAttr(bar, 'data-state', 'empty');
+    setText(titleEl, `联机在线 · 「${modeName}」当前无人`);
+    metaEl.innerHTML = '<span class="lobby-note">出发将进入公开房，同服同模式好友会自动汇合</span>';
+    if (badgeEl) {
+      badgeEl.hidden = false;
+      badgeEl.dataset.occupied = 'false';
+      setText(badgeEl, '当前空房');
+    }
+  }
+  if (onSelectMode) {
+    for (const btn of metaEl.querySelectorAll('[data-switch-mode]')) {
+      btn.addEventListener('click', () => onSelectMode(btn.dataset.switchMode));
+    }
+  }
+}
 export function setLamp(on) { setAttr($('lampBtn'), 'aria-pressed', String(!!on)); }
 export function setMute(m) { setAttr($('muteBtn'), 'aria-pressed', String(!!m)); }
 export function setCamp(on) { $('campBadge')?.toggleAttribute('hidden', !on); setAttr($('campBtn'), 'aria-pressed', String(!!on)); }
@@ -92,6 +317,7 @@ export function setGuideOpen(open) {
 }
 export function closeModals() {
   setRegistryOpen(false); setGuideOpen(false);
+  setRosterOpen(false);
   closeChat();
 }
 export function openChat() {
@@ -285,6 +511,17 @@ export function updateNeedsHUD(s, { mode, offline, simSec }) {
   if ($('warnList')) {
     const w = s.warnings || [];
     setMarkup($('warnList'), w.length ? w.map((x) => `<span class="tag warn">! ${esc(x.label)}</span>`).join(' ') : '<span class="empty-inline">状态平稳</span>');
+  }
+  if ($('needsAlertInline')) {
+    const inj = s.injuries || [];
+    const w = s.warnings || [];
+    const parts = [];
+    if (inj.length) parts.push(`伤 ${inj.length}`);
+    if (w.length) parts.push(w[0].label);
+    const hasAlert = parts.length > 0;
+    $('needsPanel')?.classList.toggle('alert', hasAlert);
+    $('needsAlertInline').hidden = !hasAlert;
+    if (hasAlert) setText($('needsAlertInline'), parts.join(' · '));
   }
   if ($('equipmentMini')) {
     const d = s.derived || {};

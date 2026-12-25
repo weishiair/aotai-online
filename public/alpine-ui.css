@@ -1,0 +1,2665 @@
+/* ═══════════════════════════════════════════════════════════════════
+   鳌太线 · 归途 · 复古林区木牌 & 搪瓷标识 UI
+   灵感直接取自游戏内塘口村上山口松绿木牌、红布路旗与防雨登记簿：
+   - 架构：真正的「游戏标题主菜单（80% 露山景）+ 暖米纸整备单」两段式
+   - 材质：厚实松绿搪瓷牌、深木标牌、暖米纸印刷表、粗实边框与实体按压阴影
+   - 彻底告别：暗色半透明毛玻璃、1px 网页细线卡片、英文 Kicker、彩虹进度条
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* 林区松绿搪瓷 */
+  --pine-bg: #1d3630;
+  --pine-deep: #132520;
+  --pine-hi: #274840;
+  --pine-ink: #192924;
+  /* 塘口深木标牌（离线单人态） */
+  --wood-bg: #31231b;
+  --wood-deep: #1b120d;
+  --wood-rim: #a38969;
+  /* 搪瓷米白 / 暖米防雨纸 */
+  --cream: #efe6d2;
+  --cream-hi: #f7f1e3;
+  --cream-mid: #e4d8be;
+  --cream-rim: #d7c7a2;
+  --cream-rule: #c5b696;
+  --ink-on-paper: #1b2a25;
+  --ink-mid: #465750;
+  --ink-dim: #6f7c75;
+  /* 路旗朱红 & 林区警示黄 */
+  --flag-red: #c94127;
+  --flag-red-hi: #db4e33;
+  --flag-red-deep: #6e1f11;
+  --sign-yellow: #dfa135;
+  --sign-yellow-deep: #7a5210;
+  --live-green: #4db378;
+  --frost-blue: #9ec4d4;
+}
+
+body {
+  background: #14221e;
+  color: var(--cream-hi);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--sign-yellow);
+  outline-offset: 2px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   一、行前准备页（#joinOverlay）
+   ═══════════════════════════════════════════════════════════════════ */
+
+#joinOverlay {
+  background: #14211d;
+  color: var(--cream-hi);
+  padding: max(14px, var(--safe-top)) clamp(18px, 2.5vw, 38px) max(12px, var(--safe-bottom));
+}
+
+/* 默认标题页：大面积敞开露出秦岭群山、日出云海、行者与红旗玛尼堆 */
+#joinOverlay::before {
+  background:
+    linear-gradient(180deg, rgba(16, 26, 23, 0.56) 0%, rgba(16, 26, 23, 0) 20%, rgba(16, 26, 23, 0) 76%, rgba(14, 22, 20, 0.72) 100%),
+    linear-gradient(90deg, rgba(15, 25, 22, 0.88) 0%, rgba(15, 25, 22, 0.68) 25%, rgba(15, 25, 22, 0.14) 44%, rgba(15, 25, 22, 0) 60%),
+    url(/art/dawn.jpg) 68% 48% / cover no-repeat;
+}
+
+#joinOverlay::after {
+  background: none;
+}
+
+/* ---------- 顶部林区搪瓷功能标牌 ---------- */
+.join-topbar {
+  height: 38px;
+  gap: 10px;
+}
+
+.join-topbar-brand {
+  gap: 8px;
+  color: var(--cream);
+  font: 700 12.5px/1 var(--song);
+  letter-spacing: 0.16em;
+  text-shadow: 0 2px 6px rgba(10, 18, 16, 0.8);
+}
+
+.join-topbar-brand .ridge {
+  width: 30px;
+  height: 14px;
+  stroke: var(--flag-red);
+  stroke-width: 2.2;
+}
+
+.join-topbar-brand i {
+  width: 2px;
+  height: 11px;
+  background: rgba(239, 230, 210, 0.45);
+}
+
+.join-topbar-brand small {
+  color: var(--cream-rim);
+  font-family: var(--sans);
+  letter-spacing: 0.1em;
+}
+
+.join-topbar-actions {
+  gap: 7px;
+}
+
+.topbar-btn,
+.quality-label {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  box-shadow: 0 3px 0 var(--pine-deep);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.topbar-btn:hover {
+  background: var(--pine-hi);
+  border-color: var(--cream-hi);
+  color: #fff;
+}
+
+.topbar-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--pine-deep);
+}
+
+.topbar-btn .icon,
+.quality-label .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--cream-rim);
+}
+
+#classicLink {
+  color: var(--cream-hi);
+}
+
+.quality-label {
+  padding: 0 6px 0 9px;
+}
+
+#joinOverlay #quality,
+#joinOverlay #shopFrameLimit {
+  width: auto;
+  height: 26px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: var(--cream-hi);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#quality option,
+#joinOverlay select option {
+  color: var(--cream-hi);
+  background: var(--pine-bg);
+}
+
+/* ---------- 桌面 STAGE 1：真正的游戏标题主菜单（左侧精简，右侧 75%+ 全屏看山） ---------- */
+.gear-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--cream);
+  color: var(--ink-on-paper);
+  box-shadow: 0 3px 0 var(--pine-deep);
+}
+
+.gear-entry-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.gear-entry-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ink-mid);
+}
+
+#titlePackSummary {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-on-paper);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#titlePackSummary[data-verdict="warn"] {
+  color: #8f560c;
+}
+
+#titlePackSummary[data-verdict="blocked"] {
+  color: #a82814;
+}
+
+.gear-open-btn {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 2px solid var(--pine-deep);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--pine-deep);
+  white-space: nowrap;
+}
+
+.gear-open-btn:hover {
+  background: var(--pine-hi);
+}
+
+.gear-open-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 var(--pine-deep);
+}
+
+.gear-open-btn::after {
+  content: " ›";
+  font-size: 14px;
+}
+
+@media (min-width: 901px) {
+  /* === Stage 1: Title Menu === */
+  #joinOverlay[data-prep-stage="title"] #shopPanels {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0 6px;
+  }
+
+  #joinOverlay[data-prep-stage="title"] .ledger-head,
+  #joinOverlay[data-prep-stage="title"] #shopSummary,
+  #joinOverlay[data-prep-stage="title"] .shop-catalog,
+  #joinOverlay[data-prep-stage="title"] .shop-bag {
+    display: none;
+  }
+
+  #joinOverlay[data-prep-stage="title"] .shop-setup,
+  #joinOverlay[data-prep-stage="title"] .shop-fitting,
+  #joinOverlay[data-prep-stage="title"] .join-actions {
+    width: min(368px, 38vw);
+    min-width: 324px;
+    flex: none;
+    border-radius: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding: 0;
+  }
+
+  #joinOverlay[data-prep-stage="title"] .shop-setup {
+    overflow: visible;
+  }
+
+  /* 标题页只保留核心：标题、路线木牌、昵称、模式、预设、整备入口、外观试穿、房间牌、出发按钮 */
+  #joinOverlay[data-prep-stage="title"] .masthead-copy,
+  #joinOverlay[data-prep-stage="title"] .itinerary-chart,
+  #joinOverlay[data-prep-stage="title"] .content-warning,
+  #joinOverlay[data-prep-stage="title"] .check-row {
+    display: none;
+  }
+
+  /* 外观行在标题页压缩成紧凑单条 */
+  #joinOverlay[data-prep-stage="title"] .shop-fitting {
+    gap: 6px;
+  }
+
+  #joinOverlay[data-prep-stage="title"] .fitting-foot,
+  #joinOverlay[data-prep-stage="title"] .fitting-note {
+    display: none;
+  }
+
+  /* === Stage 2: 暖米纸「秦岭入山整备单」装备台 === */
+  #joinOverlay[data-prep-stage="gear"]::before {
+    background:
+      linear-gradient(rgba(14, 24, 21, 0.78), rgba(14, 24, 21, 0.84)),
+      url(/art/dawn.jpg) 68% 48% / cover no-repeat;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] #shopPanels {
+    width: min(1060px, 100%);
+    margin: 4px auto 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.9fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "head head"
+      "summary summary"
+      "catalog bag"
+      "footer footer";
+    gap: 0;
+    padding: 0;
+    border: 3px solid var(--pine-deep);
+    border-radius: 4px;
+    background: var(--cream);
+    box-shadow: 0 18px 0 rgba(10, 18, 16, 0.45), 0 28px 60px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .shop-setup,
+  #joinOverlay[data-prep-stage="gear"] .shop-fitting {
+    display: none;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .ledger-head {
+    grid-area: head;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    background: var(--pine-bg);
+    border-bottom: 3px solid var(--pine-deep);
+    color: var(--cream-hi);
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .ledger-tabs {
+    display: none;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] #shopSummary {
+    grid-area: summary;
+    display: grid;
+    margin: 0;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .shop-catalog,
+  #joinOverlay[data-prep-stage="gear"] .shop-bag {
+    display: flex !important;
+    border: 0;
+    border-radius: 0;
+    background: var(--cream);
+    color: var(--ink-on-paper);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding: 12px 18px 10px;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .shop-catalog .panel-badge {
+    display: none;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .shop-catalog {
+    grid-area: catalog;
+    border-right: 2px solid var(--cream-rule);
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .shop-bag {
+    grid-area: bag;
+    background: #e9dfc9;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .join-actions {
+    grid-area: footer;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 10px 18px;
+    border: 0;
+    border-top: 2px solid var(--cream-rule);
+    border-radius: 0;
+    background: var(--pine-bg);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .room-lobby-bar {
+    flex: 1 1 260px;
+    margin: 0;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] #joinStatus,
+  #joinOverlay[data-prep-stage="gear"] #resumeNote {
+    display: none;
+  }
+
+  #joinOverlay[data-prep-stage="gear"] .join-action-buttons {
+    flex: none;
+    min-width: 300px;
+  }
+}
+
+/* 矮屏桌面（1280×720 / 1024×768）标题页保持舒展无裁剪 */
+@media (min-width: 901px) and (max-height: 790px) {
+  #joinOverlay {
+    padding-top: max(10px, var(--safe-top));
+    padding-bottom: max(8px, var(--safe-bottom));
+  }
+  .join-topbar { height: 34px; }
+  #joinOverlay[data-prep-stage="title"] #shopPanels { gap: 7px; }
+  #gameTitle { font-size: 44px; margin: 0 0 5px; }
+  .masthead { margin-bottom: 8px; }
+  .setup-form { gap: 6px; }
+  .join-action-buttons button { height: 38px; }
+}
+
+/* ---------- 标题刊头：厚实雕刻字 + 松绿搪瓷里程牌 ---------- */
+.masthead {
+  margin: 0 0 12px;
+}
+
+#gameTitle {
+  margin: 0 0 8px;
+  font: 900 clamp(48px, 4.2vw, 66px)/1.02 var(--song);
+  letter-spacing: 0.08em;
+  color: var(--cream-hi);
+  text-shadow: 0 4px 0 rgba(14, 24, 21, 0.85), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+#gameTitle > span {
+  border: 2px solid var(--cream);
+  background: var(--flag-red);
+  color: var(--cream-hi);
+  border-radius: 3px;
+  transform: none;
+  box-shadow: 0 3px 0 var(--flag-red-deep);
+  padding: 0.2em 0.14em;
+}
+
+.itinerary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  box-shadow: 0 3px 0 var(--pine-deep);
+  font: 700 12px/1.2 var(--song);
+  letter-spacing: 0.12em;
+  color: var(--cream-hi);
+  white-space: nowrap;
+}
+
+.itinerary > span,
+.itinerary b {
+  flex: none;
+  white-space: nowrap;
+}
+
+.itinerary i {
+  width: 20px;
+  height: 2px;
+  background: var(--cream-rim);
+}
+
+.itinerary i::before {
+  width: 5px;
+  height: 5px;
+  top: -1.5px;
+  background: var(--flag-red);
+}
+
+.itinerary b {
+  color: var(--sign-yellow);
+  font: 700 11px var(--sans);
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 标题页紧凑表单控件（搪瓷实色块，非网页输入框） ---------- */
+.setup-form {
+  gap: 8px;
+}
+
+.field {
+  gap: 3px;
+}
+
+.field > span,
+.field-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--cream);
+  text-shadow: 0 1px 4px rgba(10, 18, 16, 0.85);
+}
+
+.name-field {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 3px;
+  background: var(--pine-bg);
+  border: 2px solid var(--cream-rim);
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+.name-field:focus-within {
+  border-color: var(--sign-yellow);
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+.name-field > .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--cream-rim);
+}
+
+#joinName {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cream-hi);
+}
+
+#joinName::placeholder {
+  color: rgba(239, 230, 210, 0.52);
+  font-weight: 400;
+}
+
+#joinOverlay select:not(#quality):not(#shopFrameLimit) {
+  height: 36px;
+  padding: 0 28px 0 10px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background-color: var(--pine-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23efe6d2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  color: var(--cream-hi);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+#joinOverlay select:not(#quality):not(#shopFrameLimit):hover {
+  background-color: var(--pine-hi);
+  border-color: var(--cream-hi);
+}
+
+.preset-row .btn-ghost {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-weight: 700;
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+.preset-row .btn-ghost:hover {
+  background: var(--pine-hi);
+  color: #fff;
+}
+
+/* ---------- 标题页紧凑外观试穿条 ---------- */
+.fitting-head {
+  align-items: center;
+}
+
+.fitting-head h2 {
+  font: 700 11.5px/1 var(--sans);
+  letter-spacing: 0.1em;
+  color: var(--cream);
+  text-shadow: 0 1px 4px rgba(10, 18, 16, 0.85);
+}
+
+#previewBtn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+#previewBtn:hover {
+  background: var(--pine-hi);
+  color: #fff;
+}
+
+#previewBtn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+#loadoutCards {
+  gap: 6px;
+}
+
+.loadout-card {
+  height: 33px;
+  border-radius: 3px;
+  border: 2px solid rgba(215, 199, 162, 0.55);
+  background: var(--pine-bg);
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+.loadout-card svg {
+  width: 16px;
+  height: 16px;
+}
+
+.loadout-card:hover {
+  background: var(--pine-hi);
+  border-color: var(--cream-hi);
+}
+
+.loadout-card.selected {
+  background: var(--cream);
+  color: var(--ink-on-paper);
+  border-color: var(--cream-hi);
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+.loadout-card.selected::after {
+  display: none;
+}
+
+/* ---------- 准备页：林区入山登记联机公告牌（#roomLobbyBar） ---------- */
+.room-lobby-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  box-shadow: 0 3px 0 var(--pine-deep);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.room-lobby-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--cream-hi);
+}
+
+.lobby-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--cream-rim);
+}
+
+/* 房间有人：直接亮成暖米白搪瓷牌，醒目到一眼锁定 */
+.room-lobby-bar[data-state="occupied"] {
+  background: var(--cream);
+  border-color: var(--pine-bg);
+  box-shadow: 0 3px 0 var(--pine-deep);
+}
+
+.room-lobby-bar[data-state="occupied"] .room-lobby-main {
+  color: var(--ink-on-paper);
+}
+
+.room-lobby-bar[data-state="occupied"] .lobby-dot {
+  background: var(--live-green);
+  border: 1.5px solid var(--pine-deep);
+}
+
+.room-lobby-bar[data-state="occupied"] .lobby-player-chip {
+  background: var(--pine-bg);
+  border-color: var(--pine-deep);
+  color: var(--cream-hi);
+}
+
+/* 其他模式有人：林区警示黄木牌 */
+.room-lobby-bar[data-state="elsewhere"] {
+  background: var(--sign-yellow);
+  border-color: #4d350b;
+  box-shadow: 0 3px 0 var(--sign-yellow-deep);
+}
+
+.room-lobby-bar[data-state="elsewhere"] .room-lobby-main {
+  color: #1f170a;
+}
+
+.room-lobby-bar[data-state="elsewhere"] .lobby-dot {
+  background: var(--flag-red);
+}
+
+.room-lobby-bar[data-state="empty"] {
+  background: var(--pine-bg);
+}
+
+.room-lobby-bar[data-state="empty"] .lobby-dot {
+  background: transparent;
+  border: 2px solid var(--cream-rim);
+}
+
+.room-lobby-bar[data-state="offline"] {
+  background: var(--wood-bg);
+  border-color: var(--wood-rim);
+  box-shadow: 0 3px 0 var(--wood-deep);
+}
+
+.room-lobby-bar[data-state="offline"] .lobby-dot {
+  background: var(--wood-rim);
+}
+
+.room-lobby-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--cream-rim);
+}
+
+.room-lobby-meta:empty {
+  display: none;
+}
+
+.lobby-player-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1.5px solid var(--cream-rim);
+  background: rgba(19, 37, 32, 0.85);
+  color: var(--cream-hi);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.lobby-player-chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.lobby-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 2px;
+  border: 1.5px solid var(--pine-deep);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lobby-switch-btn:hover {
+  background: var(--pine-hi);
+}
+
+.lobby-note {
+  color: var(--cream-rim);
+}
+
+/* ---------- 出发大按钮：厚实实体木牌/路旗按钮 ---------- */
+#joinStatus {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cream);
+  text-shadow: 0 1px 4px rgba(10, 18, 16, 0.88);
+}
+
+.join-action-buttons {
+  gap: 8px;
+}
+
+.join-action-buttons button {
+  height: 44px;
+  border-radius: 3px;
+  font-weight: 700;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.join-action-buttons button:active:enabled {
+  transform: translateY(2px);
+}
+
+#joinBtn {
+  flex: 1.45 1 0;
+  background: var(--flag-red);
+  border: 2px solid var(--cream);
+  color: var(--cream-hi);
+  box-shadow: 0 4px 0 var(--flag-red-deep);
+  font-size: 14.5px;
+  letter-spacing: 0.1em;
+}
+
+#joinBtn:hover:enabled {
+  background: var(--flag-red-hi);
+}
+
+#joinBtn:active:enabled {
+  box-shadow: 0 2px 0 var(--flag-red-deep);
+}
+
+#joinBtn svg {
+  width: 18px;
+  height: 11px;
+}
+
+.join-btn-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.45;
+  background: var(--pine-deep);
+  color: var(--cream-hi);
+  border: 1.5px solid var(--cream-rim);
+}
+
+.join-btn-badge[data-occupied="true"] {
+  background: var(--cream-hi);
+  color: var(--ink-on-paper);
+  border-color: var(--pine-deep);
+}
+
+#offlineBtn,
+#continueBtn {
+  background: var(--pine-bg);
+  border: 2px solid var(--cream-rim);
+  color: var(--cream-hi);
+  box-shadow: 0 4px 0 var(--pine-deep);
+  font-size: 13px;
+}
+
+#offlineBtn:hover,
+#continueBtn:hover {
+  background: var(--pine-hi);
+  border-color: var(--cream-hi);
+  color: #fff;
+}
+
+#offlineBtn:active,
+#continueBtn:active {
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+#continueBtn {
+  background: var(--sign-yellow);
+  border-color: #4d350b;
+  color: #1f170a;
+  box-shadow: 0 4px 0 var(--sign-yellow-deep);
+}
+
+#continueBtn:hover {
+  background: #e9ad42;
+  color: #151007;
+}
+
+#resumeNote {
+  font-size: 10.5px;
+  color: var(--cream-rim);
+  text-shadow: 0 1px 4px rgba(10, 18, 16, 0.85);
+}
+
+#resumeNote .icon {
+  color: var(--cream-rim);
+}
+
+.join-footer {
+  color: var(--cream);
+  font-size: 11px;
+  font-weight: 600;
+  text-shadow: 0 2px 6px rgba(10, 18, 16, 0.85);
+}
+
+/* ---------- 暖米纸整备单内部样式（桌面 Stage 2 & 手机整备页共用） ---------- */
+.ledger-title-group {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ledger-board-title {
+  font: 700 18px/1.2 var(--song);
+  letter-spacing: 0.1em;
+  color: var(--cream-hi);
+}
+
+.ledger-head-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ledger-unit {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--cream-rim);
+}
+
+.gear-close-btn {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-hi);
+  background: var(--cream);
+  color: var(--ink-on-paper);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+.gear-close-btn:hover {
+  background: #fff;
+}
+
+.gear-close-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 var(--pine-deep);
+}
+
+/* 暖米纸摘要栏 */
+#shopSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  background: var(--cream-mid);
+  border-bottom: 2px solid var(--cream-rule);
+  color: var(--ink-on-paper);
+}
+
+#shopSummary .summary-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#shopSummary .summary-cell:first-child {
+  border-right: 2px solid var(--cream-rule);
+}
+
+#shopSummary .summary-cell span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-mid);
+}
+
+#shopSummary .summary-cell b {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink-on-paper);
+}
+
+#shopSummary .summary-key {
+  background: transparent;
+  border-color: var(--cream-rule);
+}
+
+#shopSummary .summary-key.is-negative b {
+  color: #b52b16;
+}
+
+#shopSummary .summary-sub {
+  flex: 1 1 100%;
+  font-size: 10.5px;
+  color: var(--ink-mid);
+}
+
+#shopSummary .summary-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--cream-rule);
+  background: rgba(255, 251, 240, 0.45);
+  font-size: 11px;
+  color: var(--ink-mid);
+}
+
+#shopSummary .summary-strip b {
+  color: var(--ink-on-paper);
+  font-weight: 700;
+}
+
+#shopSummary .summary-verdict {
+  grid-column: 1 / -1;
+  padding: 6px 16px;
+  border: 0;
+  border-top: 1px solid var(--cream-rule);
+  border-left: 4px solid var(--pine-bg);
+  border-radius: 0;
+  background: rgba(29, 54, 48, 0.1);
+  color: var(--pine-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+#shopSummary .summary-verdict[data-verdict="warn"],
+#shopSummary .summary-verdict[data-confirmed="true"] {
+  border-left-color: var(--sign-yellow-deep);
+  background: rgba(223, 161, 53, 0.24);
+  color: #523505;
+}
+
+#shopSummary .summary-verdict[data-verdict="blocked"] {
+  border-left-color: var(--flag-red);
+  background: rgba(201, 65, 39, 0.16);
+  color: #7d1e0e;
+}
+
+/* 暖米纸上的分类签、货架行与背包行 */
+.shop-catalog .panel-head h2,
+.shop-bag .panel-head h2 {
+  font: 700 17px/1.2 var(--song);
+  color: var(--ink-on-paper);
+  letter-spacing: 0.08em;
+}
+
+.shop-catalog .panel-badge {
+  border-radius: 2px;
+  border: 1.5px solid var(--ink-mid);
+  background: transparent;
+  color: var(--ink-mid);
+  font-weight: 700;
+}
+
+.catalog-toolbar {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.catalog-tip {
+  display: none;
+}
+
+#shopCategories {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+#shopCategories::-webkit-scrollbar {
+  display: none;
+}
+
+#shopCategories .shop-cat {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 2px;
+  border: 1.5px solid var(--cream-rule);
+  background: var(--cream-hi);
+  color: var(--ink-mid);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+#shopCategories .shop-cat:hover {
+  border-color: var(--pine-bg);
+  color: var(--ink-on-paper);
+}
+
+#shopCategories .shop-cat.active,
+#shopCategories .shop-cat[aria-selected="true"] {
+  background: var(--pine-bg);
+  border-color: var(--pine-deep);
+  color: var(--cream-hi);
+}
+
+#shopList {
+  gap: 0;
+}
+
+#shopList .shop-item {
+  padding: 9px 8px 9px 10px;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1.5px solid var(--cream-rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-on-paper);
+}
+
+#shopList .shop-item:hover {
+  background: rgba(29, 54, 48, 0.06);
+}
+
+#shopList .shop-item[data-in-cart="true"],
+#shopList .shop-item.in-cart {
+  border-color: var(--cream-rule);
+  background: rgba(201, 65, 39, 0.08);
+  box-shadow: inset 4px 0 0 var(--flag-red);
+}
+
+#shopList .shop-item-head {
+  gap: 6px;
+  width: 100%;
+  align-items: baseline;
+}
+
+#shopList .shop-item-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-on-paper);
+}
+
+#shopList .shop-item-tag,
+#cartList .cart-tag {
+  padding: 0 5px;
+  border: 1px solid var(--cream-rule);
+  border-radius: 2px;
+  background: var(--cream-mid);
+  color: var(--ink-mid);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+#shopList .shop-item-price-inline {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  flex: none;
+}
+
+#shopList .shop-item-price-inline .price {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--flag-red);
+}
+
+#shopList .shop-item-price-inline .shop-item-mass {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-mid);
+}
+
+#shopList .shop-item p.shop-item-desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--ink-mid);
+}
+
+#shopList .shop-item p.shop-item-warn {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9e4b10;
+}
+
+#shopList .shop-item-more {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--ink-dim);
+}
+
+#shopList .shop-item-more summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-mid);
+  font-weight: 600;
+  user-select: none;
+}
+
+#shopList .shop-item-more summary::-webkit-details-marker {
+  display: none;
+}
+
+#shopList .shop-item-more summary::before {
+  content: "+";
+  font-weight: 800;
+}
+
+#shopList .shop-item-more[open] summary::before {
+  content: "−";
+}
+
+#shopList .shop-item .shop-item-more p.shop-item-diff {
+  margin: 4px 0 0;
+  padding: 5px 8px;
+  border-left: 2.5px solid var(--pine-bg);
+  background: rgba(29, 54, 48, 0.06);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-on-paper);
+}
+
+#shopList .qty-btn,
+#cartList .qty-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: 2px;
+  border: 1.5px solid var(--pine-bg);
+  background: var(--cream-hi);
+  color: var(--ink-on-paper);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+#shopList .qty-btn:hover,
+#cartList .qty-btn:hover {
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+}
+
+#shopList .qty-value,
+#cartList .qty-value {
+  color: var(--ink-on-paper);
+  font-weight: 800;
+}
+
+#shopList .shop-item[data-in-cart="true"] .qty-value {
+  color: var(--flag-red);
+}
+
+#shopList .qty-plus.qty-replace {
+  background: var(--sign-yellow);
+  border-color: #6b490c;
+  color: #1f170a;
+}
+
+.catalog-foot {
+  border-top: 1.5px solid var(--cream-rule);
+  color: var(--ink-mid);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.bag-subhead {
+  color: var(--ink-on-paper);
+  font-weight: 700;
+}
+
+.bag-subhead small {
+  color: var(--ink-mid);
+}
+
+#cartList {
+  gap: 0;
+}
+
+#cartList .cart-row {
+  padding: 7px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--cream-rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-on-paper);
+}
+
+#cartList .cart-name {
+  color: var(--ink-on-paper);
+  font-weight: 700;
+}
+
+#cartList .cart-meta,
+#cartList .cart-times {
+  color: var(--ink-mid);
+}
+
+#cartList .cart-meta .price,
+#cartList .cart-subtotal {
+  color: var(--flag-red);
+  font-weight: 700;
+}
+
+#cartList .cart-remove {
+  height: 26px;
+  border-radius: 2px;
+  color: #9e2d1a;
+  font-weight: 700;
+}
+
+#cartList .cart-remove:hover {
+  background: rgba(201, 65, 39, 0.12);
+  border-color: var(--flag-red);
+  color: #7c1f10;
+}
+
+.bag-tools .btn-small {
+  min-height: 28px;
+  border-radius: 2px;
+  border: 1.5px solid var(--pine-bg);
+  background: var(--cream-hi);
+  color: var(--ink-on-paper);
+  font-weight: 700;
+}
+
+.bag-tools .btn-small:hover {
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+}
+
+.bag-tools .btn-quiet-danger {
+  border-color: var(--flag-red);
+  color: var(--flag-red);
+}
+
+.bag-tools .btn-quiet-danger:hover {
+  background: var(--flag-red);
+  color: var(--cream-hi);
+}
+
+#shopRisks .risk-item,
+#shopRisks .risk-empty {
+  border: 1.5px solid var(--cream-rule);
+  border-left: 4px solid var(--pine-bg);
+  border-radius: 2px;
+  background: var(--cream-hi);
+  padding: 7px 9px;
+  color: var(--ink-on-paper);
+  font-weight: 500;
+}
+
+#shopRisks .risk-item.ok {
+  border-left-color: var(--pine-bg);
+  background: #e3ece4;
+  color: var(--pine-ink);
+}
+
+#shopRisks .risk-item.warn {
+  border-left-color: var(--sign-yellow-deep);
+  background: #f5e6c4;
+  color: #543705;
+}
+
+#shopRisks .risk-item.danger,
+#shopRisks .risk-item.error {
+  border-left-color: var(--flag-red);
+  background: #f6dcd4;
+  color: #7a1d0d;
+}
+
+/* ---------- 手机 / 窄屏准备页：同样延续林区木牌 + 暖米纸整备单 ---------- */
+@media (max-width: 900px) {
+  .ledger-head,
+  .gear-entry-card {
+    display: none;
+  }
+
+  #joinOverlay::before {
+    background:
+      linear-gradient(0deg, rgba(16, 26, 23, 0.94) 0%, rgba(16, 26, 23, 0.65) 42%, rgba(16, 26, 23, 0.25) 76%, rgba(16, 26, 23, 0.6) 100%),
+      url(/art/dawn.jpg) 74% 18% / cover no-repeat;
+  }
+
+  .shop-setup,
+  .shop-fitting {
+    border-radius: 3px;
+    border: 2px solid var(--cream-rim);
+    background: rgba(24, 43, 38, 0.92);
+    box-shadow: 0 4px 0 var(--pine-deep);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .shop-setup .content-warning {
+    border-radius: 2px;
+    border: 1.5px solid rgba(223, 161, 53, 0.6);
+    background: rgba(20, 32, 28, 0.72);
+  }
+
+  .shop-catalog,
+  .shop-bag {
+    border-radius: 3px;
+    border: 2px solid var(--pine-deep);
+    background: var(--cream);
+    color: var(--ink-on-paper);
+    box-shadow: 0 4px 0 var(--pine-deep);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  #shopSummary {
+    display: none;
+    flex: none;
+    border: 2px solid var(--pine-deep);
+    border-radius: 3px;
+  }
+
+  #shopPanels[data-active-tab="shop"] > #shopSummary,
+  #shopPanels[data-active-tab="bag"] > #shopSummary {
+    display: grid;
+  }
+
+  .join-dock {
+    background: var(--pine-deep);
+    border-top: 2px solid var(--cream-rim);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  #shopTabBtns {
+    background: #101e1a;
+    border-top: 1px solid rgba(215, 199, 162, 0.22);
+  }
+
+  .shop-tab {
+    color: var(--cream-rim);
+    font-weight: 600;
+  }
+
+  .shop-tab.active {
+    color: var(--cream-hi);
+  }
+
+  .shop-tab.active::before {
+    height: 3px;
+    background: var(--flag-red);
+    border-radius: 0;
+  }
+
+  .room-lobby-bar {
+    padding: 5px 8px;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+
+  .room-lobby-meta {
+    font-size: 9.5px;
+  }
+
+  .join-btn-badge {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .ledger-head,
+  .gear-entry-card {
+    display: none;
+  }
+
+  #shopSummary {
+    display: none !important;
+  }
+
+  #shopPanels[data-active-tab="bag"] > #shopSummary {
+    display: grid !important;
+    grid-column: 1 / -1;
+  }
+
+  .room-lobby-bar {
+    display: none;
+  }
+
+  .join-btn-badge {
+    display: inline-flex;
+    font-size: 9px;
+    padding: 0 4px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   二、山行 HUD（#hud）
+   林区搪瓷标牌 & 实木标识 · 去网页卡片 · 联机/离线与房内人一目了然
+   ═══════════════════════════════════════════════════════════════════ */
+
+#topScrim {
+  height: 136px;
+  background: linear-gradient(rgba(14, 22, 20, 0.66), rgba(14, 22, 20, 0.22) 56%, transparent);
+}
+
+#filmVignette {
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(12, 18, 16, 0.22)),
+    linear-gradient(0deg, rgba(12, 18, 16, 0.5), transparent 22%);
+}
+
+/* ---------- 左上：林区标牌（联机=松绿搪瓷 + 米白人数牌；离线=深木牌） ---------- */
+#brand {
+  text-shadow: 0 2px 6px rgba(10, 18, 16, 0.85);
+}
+
+@media (min-width: 901px) and (min-height: 501px) {
+  #brand {
+    top: 18px;
+    left: 20px;
+    max-width: min(460px, 40vw);
+  }
+  #centerHud {
+    top: 14px;
+  }
+  #rightTop {
+    top: 18px;
+    right: 20px;
+  }
+}
+
+#brand .t {
+  font: 800 20px/1.2 var(--song);
+  letter-spacing: 0.14em;
+  gap: 8px;
+  color: var(--cream-hi);
+}
+
+#brand .ridge {
+  width: 30px;
+  height: 14px;
+  stroke: var(--flag-red);
+  stroke-width: 2.2;
+  filter: none;
+}
+
+#brand .t small {
+  font: 600 11px var(--sans);
+  letter-spacing: 0.12em;
+  color: var(--cream-rim);
+}
+
+#brand .s {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  max-width: none;
+  margin-top: 7px;
+  text-shadow: none;
+}
+
+/* 联机/离线实体标牌 */
+.session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: 0 3px 0 var(--pine-deep);
+}
+
+.session-pill #dot {
+  width: 7px;
+  height: 7px;
+  margin-right: 0;
+  box-shadow: none;
+}
+
+.session-pill #sessionModeTag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--cream-hi);
+}
+
+.session-pill #netText {
+  color: var(--cream);
+  font-weight: 500;
+}
+
+.session-pill #pingText {
+  font-size: 10px;
+  color: var(--cream-rim);
+  padding-left: 6px;
+  border-left: 1.5px solid rgba(215, 199, 162, 0.35);
+}
+
+/* 联机态：松绿搪瓷牌 + 实心绿点 */
+.session-pill[data-session="online"] {
+  background: var(--pine-bg);
+  border-color: var(--cream-rim);
+}
+
+.session-pill[data-session="online"] #dot {
+  background: var(--live-green);
+}
+
+.session-pill[data-session="online"] #sessionModeTag {
+  color: #a6ebc1;
+}
+
+/* 离线态：塘口深木标牌 + 空心圆环，材质和颜色与联机截然不同 */
+.session-pill[data-session="offline"] {
+  background: var(--wood-bg);
+  border-color: var(--wood-rim);
+  box-shadow: 0 3px 0 var(--wood-deep);
+}
+
+.session-pill[data-session="offline"] #dot {
+  background: transparent;
+  border: 2px solid var(--cream-rim);
+}
+
+.session-pill[data-session="offline"] #sessionModeTag {
+  color: var(--cream-hi);
+}
+
+.session-pill[data-session="offline"] #netText {
+  color: #d6c5ad;
+}
+
+/* 重连 / 断线 */
+.session-pill[data-session="connecting"],
+.session-pill[data-session="reconnecting"] {
+  background: var(--sign-yellow);
+  border-color: #4d350b;
+  color: #1f170a;
+  box-shadow: 0 3px 0 var(--sign-yellow-deep);
+}
+
+.session-pill[data-session="connecting"] #sessionModeTag,
+.session-pill[data-session="reconnecting"] #sessionModeTag,
+.session-pill[data-session="connecting"] #netText,
+.session-pill[data-session="reconnecting"] #netText {
+  color: #1f170a;
+}
+
+.session-pill[data-session="disconnected"] {
+  background: var(--flag-red);
+  border-color: var(--cream);
+  box-shadow: 0 3px 0 var(--flag-red-deep);
+}
+
+/* 同房人数标牌：独自一人为沉静松绿牌；有其他真人时翻成高对比暖米白搪瓷牌！ */
+.room-roster-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 3px 0 var(--pine-deep);
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.room-roster-btn:hover {
+  background: var(--pine-hi);
+}
+
+.room-roster-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--pine-deep);
+}
+
+.room-presence-tag {
+  padding: 0 5px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  background: rgba(15, 29, 25, 0.65);
+  color: var(--cream);
+}
+
+.room-caret {
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+
+.room-roster-btn[aria-expanded="true"] .room-caret {
+  transform: rotate(180deg);
+}
+
+.room-roster-btn[data-has-others="true"] {
+  background: var(--cream);
+  border-color: var(--pine-deep);
+  color: var(--ink-on-paper);
+  box-shadow: 0 3px 0 var(--pine-deep);
+}
+
+.room-roster-btn[data-has-others="true"]:hover {
+  background: var(--cream-hi);
+}
+
+.room-roster-btn[data-has-others="true"] .room-presence-tag {
+  background: var(--flag-red);
+  color: var(--cream-hi);
+}
+
+.brand-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.brand-badges:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+#brand .pill-badge {
+  border-radius: 2px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1.5px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  box-shadow: 0 2px 0 var(--pine-deep);
+}
+
+#buddyBadge {
+  background: var(--cream);
+  border-color: var(--pine-deep);
+  color: var(--ink-on-paper);
+}
+
+#stormBadge {
+  background: #274454;
+  border-color: #cde3ee;
+  color: #eef7fc;
+}
+
+#campBadge {
+  background: var(--sign-yellow);
+  border-color: #4d350b;
+  color: #1f170a;
+}
+
+/* 同房在线名单浮层：暖米纸值守站登记板 */
+.room-roster-popover {
+  margin-top: 8px;
+  width: min(320px, calc(100vw - 24px));
+  border-radius: 3px;
+  border: 2px solid var(--pine-deep);
+  background: var(--cream);
+  color: var(--ink-on-paper);
+  box-shadow: 0 6px 0 rgba(12, 22, 19, 0.55), 0 16px 34px rgba(0, 0, 0, 0.48);
+  overflow: hidden;
+  text-shadow: none;
+  pointer-events: auto;
+}
+
+.roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 2px solid var(--pine-deep);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+}
+
+.roster-head strong {
+  font: 700 13px/1.3 var(--song);
+  color: var(--cream-hi);
+  letter-spacing: 0.08em;
+}
+
+#rosterModeBadge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1.5px solid var(--cream-rim);
+  background: transparent;
+  color: var(--cream);
+}
+
+.roster-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 4px 10px;
+}
+
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1.5px solid var(--cream-rule);
+}
+
+.roster-row:last-child {
+  border-bottom: 0;
+}
+
+.roster-row.is-mate {
+  box-shadow: inset 3px 0 0 var(--sign-yellow-deep);
+  padding-left: 8px;
+}
+
+.roster-row.is-down {
+  box-shadow: inset 3px 0 0 var(--flag-red);
+  padding-left: 8px;
+  background: rgba(201, 65, 39, 0.1);
+}
+
+.roster-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(25, 41, 36, 0.45);
+  flex: none;
+}
+
+.roster-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.roster-name-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.roster-name-line b {
+  color: var(--ink-on-paper);
+  font-weight: 800;
+}
+
+.roster-role,
+.roster-state {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 2px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.roster-role.self {
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+}
+
+.roster-role.mate {
+  background: var(--sign-yellow);
+  color: #1f170a;
+}
+
+.roster-role.room {
+  background: var(--cream-mid);
+  color: var(--ink-mid);
+  border: 1px solid var(--cream-rule);
+}
+
+.roster-state {
+  color: #21633f;
+}
+
+.roster-state[data-state="camp"] {
+  color: #8f560c;
+}
+
+.roster-state[data-state="down"] {
+  color: var(--flag-red);
+}
+
+.roster-state[data-state="offline"],
+.roster-state[data-state="shopping"] {
+  color: var(--ink-dim);
+}
+
+.roster-sub {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-mid);
+}
+
+.roster-acts {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.roster-acts button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 2px;
+  border: 1.5px solid var(--pine-bg);
+  background: var(--cream-hi);
+  color: var(--ink-on-paper);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.roster-acts button:hover {
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+}
+
+.roster-empty {
+  padding: 10px 4px;
+  color: var(--ink-mid);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.roster-foot {
+  padding: 7px 12px;
+  border-top: 1.5px solid var(--cream-rule);
+  background: var(--cream-mid);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-mid);
+}
+
+/* ---------- 顶部中央：户外罗盘与里程 ---------- */
+#topMeta {
+  color: var(--cream-hi);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#wpName {
+  font: 700 14px/1.3 var(--song);
+  letter-spacing: 0.08em;
+  color: var(--cream-hi);
+}
+
+#wpAlt {
+  color: var(--sign-yellow);
+  font-weight: 700;
+}
+
+#mountainTime,
+#progText {
+  color: var(--cream);
+}
+
+#progWrap {
+  height: 3px;
+  background: rgba(20, 34, 30, 0.72);
+  border: 1px solid rgba(239, 230, 210, 0.35);
+  border-radius: 1px;
+}
+
+#progFill {
+  background: var(--flag-red);
+  border-radius: 0;
+}
+
+#stageStrip {
+  background: transparent;
+  border-radius: 0;
+  padding: 3px 0 0;
+  margin-top: 3px;
+  color: rgba(239, 230, 210, 0.72);
+  font-weight: 600;
+  text-shadow: 0 2px 5px rgba(10, 18, 16, 0.9);
+}
+
+#stageStrip .done,
+#stageName {
+  color: var(--cream-hi);
+}
+
+#stageStrip .done::before {
+  background: var(--flag-red);
+  border-color: var(--cream-hi);
+}
+
+/* ---------- 中央提示：真实林区警示牌材质 ---------- */
+#weatherBanner,
+#hazardBanner,
+#advice,
+.toast {
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  font-weight: 700;
+  box-shadow: 0 3px 0 var(--pine-deep);
+  animation: none;
+}
+
+#weatherBanner.warning,
+#hazardBanner.warning,
+#hazardBanner.warn {
+  background: var(--sign-yellow);
+  border-color: #4a330a;
+  color: #1f170a;
+  box-shadow: 0 3px 0 var(--sign-yellow-deep);
+}
+
+#weatherBanner.storm,
+#hazardBanner.storm,
+#hazardBanner.ice {
+  background: #274454;
+  border-color: #cce3ee;
+  color: #eef7fc;
+  box-shadow: 0 3px 0 #142630;
+}
+
+#hazardBanner.danger,
+#hazardBanner.high,
+#hazardBanner.critical {
+  background: var(--flag-red);
+  border-color: var(--cream-hi);
+  color: var(--cream-hi);
+  box-shadow: 0 3px 0 var(--flag-red-deep);
+}
+
+#advice {
+  padding: 5px 13px;
+  font-size: 12px;
+  background: rgba(24, 42, 37, 0.9);
+  border-width: 1.5px;
+}
+
+#advice[data-risk] {
+  border-radius: 3px;
+  background-color: #2f2314;
+  border-color: var(--sign-yellow);
+}
+
+#advice[data-risk="high"] {
+  --signal: var(--flag-red);
+  background-color: #541d14;
+  border-color: var(--cream);
+}
+
+/* ---------- 右上角：松绿搪瓷角标 ---------- */
+#mapCard {
+  padding: 3px;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  box-shadow: 0 3px 0 var(--pine-deep);
+}
+
+#minimap {
+  border-radius: 1px;
+}
+
+#topRightBtns {
+  gap: 0;
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  box-shadow: 0 3px 0 var(--pine-deep);
+  overflow: hidden;
+}
+
+#topRightBtns .pill-btn {
+  height: 31px;
+  padding: 0 11px;
+  border: 0;
+  border-right: 1.5px solid rgba(215, 199, 162, 0.32);
+  border-radius: 0;
+  background: transparent;
+  color: var(--cream-hi);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#topRightBtns .pill-btn:last-child {
+  border-right: 0;
+}
+
+#topRightBtns .pill-btn:hover {
+  background: var(--pine-hi);
+  color: #fff;
+}
+
+/* ---------- 左下角：去“网页表格卡片”！极简林区仪表刻度组 ---------- */
+#chat.is-offline:not(.chat-active):not(.mobile-open) #chatHint {
+  display: none;
+}
+
+#chat.chat-active {
+  border-radius: 3px;
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  box-shadow: 0 4px 0 var(--pine-deep);
+}
+
+#chatInput {
+  border-radius: 2px;
+  border: 1.5px solid var(--cream-rim);
+  background: var(--pine-deep);
+  color: var(--cream-hi);
+}
+
+#needsPanel {
+  border-radius: 3px;
+  border: 2px solid rgba(215, 199, 162, 0.72);
+  background: rgba(24, 42, 37, 0.88);
+  box-shadow: 0 3px 0 rgba(12, 22, 19, 0.85);
+}
+
+#needsPanel.alert {
+  border-color: var(--flag-red);
+  box-shadow: 0 3px 0 var(--flag-red-deep);
+}
+
+.needs-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--cream-rim);
+}
+
+.needs-title .icon {
+  color: var(--cream-rim);
+}
+
+#needsExpandBtn {
+  border-radius: 2px;
+  border: 1.5px solid var(--cream-rim);
+  background: var(--pine-deep);
+  color: var(--cream-hi);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+#needsExpandBtn:hover {
+  background: var(--cream);
+  color: var(--ink-on-paper);
+}
+
+/* 粗实物理仪表条（正常统一宣白/冰灰，仅异常变警示黄/朱红） */
+#need-health,
+#need-stamina,
+#need-satiety,
+#need-hydration,
+#need-energy {
+  --need-color: var(--cream);
+}
+
+#need-temp {
+  --need-color: var(--frost-blue);
+}
+
+.need-row.warn,
+.need-row.low,
+.need-row[data-level="warn"],
+.need-row[data-level="low"] {
+  --need-color: var(--sign-yellow);
+}
+
+.need-row.danger,
+.need-row.critical,
+.need-row[data-level="danger"],
+.need-row[data-level="critical"] {
+  --need-color: var(--flag-red);
+}
+
+.need-row.warn .need-value,
+.need-row.low .need-value {
+  color: var(--sign-yellow);
+}
+
+.need-row.danger .need-value,
+.need-row.critical .need-value {
+  color: #ff9c8a;
+}
+
+.need-ico {
+  color: var(--need-color);
+}
+
+.need-label {
+  color: var(--cream);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.need-track {
+  height: 6px;
+  border-radius: 1px;
+  background: rgba(12, 22, 19, 0.72);
+  border: 1px solid rgba(215, 199, 162, 0.25);
+}
+
+.need-fill {
+  border-radius: 0;
+}
+
+.need-value {
+  color: var(--cream-hi);
+  font-weight: 700;
+}
+
+.needs-meta {
+  border-top: 1.5px solid rgba(215, 199, 162, 0.22);
+  color: var(--cream);
+  font-weight: 600;
+}
+
+.needs-meta .icon {
+  color: var(--cream-rim);
+}
+
+.needs-alert-inline {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--flag-red);
+  color: var(--cream-hi);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.needs-details {
+  border-top: 1.5px solid rgba(215, 199, 162, 0.22);
+}
+
+#equipmentMini > * {
+  border-radius: 2px;
+  border: 1px solid rgba(215, 199, 162, 0.35);
+  background: var(--pine-deep);
+  color: var(--cream);
+  font-weight: 600;
+}
+
+/* ---------- 桌面底部布局 ---------- */
+@media (min-width: 901px) and (min-height: 501px) {
+  #bottomLeft {
+    left: 20px;
+    bottom: 18px;
+    width: min(326px, calc(100vw - 48px));
+  }
+
+  #needsPanel {
+    padding: 8px 11px;
+  }
+
+  /* 桌面去冗余“身体状态”大标题文字，改为精简角标展开钮 */
+  #needsPanel .needs-head {
+    margin-bottom: 5px;
+  }
+
+  #needsExpandBtn {
+    display: inline-flex;
+    height: 21px;
+    padding: 0 7px;
+  }
+
+  #needsPanel .needs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 12px;
+  }
+
+  #needsPanel .need-row {
+    grid-template-columns: 12px 26px minmax(0, 1fr) auto;
+    gap: 5px;
+    min-height: 17px;
+  }
+
+  #needsPanel .need-value {
+    min-width: 34px;
+    font-size: 10.5px;
+  }
+
+  #needsPanel .needs-meta {
+    margin-top: 6px;
+    padding-top: 5px;
+    gap: 4px 10px;
+    font-size: 10.5px;
+  }
+
+  #needsPanel:not(.expanded) .needs-details {
+    display: none;
+  }
+
+  #needsPanel.expanded .needs-details {
+    display: grid;
+  }
+
+  /* 右下操作栏：实体松绿搪瓷按钮槽 */
+  #ctrls {
+    right: 20px;
+    bottom: 18px;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 3px;
+    border: 2px solid var(--cream-rim);
+    background: var(--pine-bg);
+    box-shadow: 0 3px 0 var(--pine-deep);
+  }
+
+  #ctrls button {
+    border-radius: 2px;
+    color: var(--cream-hi);
+    font-weight: 600;
+  }
+
+  #ctrls button .icon {
+    width: 15px;
+    height: 15px;
+    color: var(--cream);
+  }
+
+  #ctrls button:hover {
+    background: var(--pine-hi);
+    border-color: transparent;
+    color: #fff;
+  }
+
+  #ctrls button[aria-pressed="true"]:not(#labelBtn),
+  #ctrls button.active {
+    background: var(--flag-red);
+    border-color: var(--cream);
+    color: var(--cream-hi);
+  }
+
+  #ctrls button[aria-pressed="true"]:not(#labelBtn) .icon {
+    color: var(--cream-hi);
+  }
+
+  #ctrls #mapQuickBtn {
+    display: none;
+  }
+
+  #ctrls #labelBtn {
+    margin-left: 4px;
+    padding-left: 9px;
+    border-left: 1.5px solid rgba(215, 199, 162, 0.35);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  #ctrls .ctrl-secondary {
+    opacity: 0.78;
+  }
+
+  #ctrls .ctrl-secondary:hover,
+  #ctrls .ctrl-secondary[aria-pressed="true"] {
+    opacity: 1;
+  }
+
+  body:not(.touch-mode) #quick {
+    right: 20px;
+    bottom: 66px;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  body:not(.touch-mode) #quick button {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: 3px;
+    border: 2px solid var(--cream-rim);
+    background: var(--pine-bg);
+    color: var(--cream-hi);
+    font-size: 11.5px;
+    font-weight: 700;
+    box-shadow: 0 2px 0 var(--pine-deep);
+  }
+
+  body:not(.touch-mode) #quick button .icon {
+    width: 13px;
+    height: 13px;
+    color: var(--cream);
+  }
+
+  body:not(.touch-mode) #quick button:hover {
+    background: var(--pine-hi);
+    color: #fff;
+  }
+
+  body:not(.touch-mode) #quick button[aria-pressed="true"] {
+    background: var(--flag-red);
+    border-color: var(--cream-hi);
+    color: var(--cream-hi);
+  }
+
+  /* 手记按钮：暖米纸笔记本标牌，一眼区别于动作键 */
+  body:not(.touch-mode) #quick #journalBtn {
+    background: var(--cream);
+    border-color: var(--pine-deep);
+    color: var(--ink-on-paper);
+    box-shadow: 0 2px 0 var(--pine-deep);
+  }
+
+  body:not(.touch-mode) #quick #journalBtn .icon {
+    color: var(--ink-on-paper);
+  }
+
+  body:not(.touch-mode) #quick #journalBtn:hover {
+    background: var(--cream-hi);
+  }
+
+  /* 键位提示：克制单色小标，非亮黄框 */
+  body:not(.touch-mode) #hud button[aria-keyshortcuts]::after {
+    min-width: auto;
+    height: auto;
+    padding: 0 0 0 3px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: currentColor;
+    opacity: 0.56;
+    font-size: 9.5px;
+    font-weight: 700;
+  }
+}
+
+/* ---------- 手机 / 窄屏 HUD 同步林区木牌风格 ---------- */
+@media (max-width: 900px) {
+  #brand {
+    max-width: calc(100vw - 168px);
+  }
+
+  #brand .s {
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .session-pill {
+    min-height: 22px;
+    padding: 1px 6px;
+    gap: 4px;
+    border-width: 1.5px;
+    box-shadow: 0 2px 0 var(--pine-deep);
+    font-size: 9.5px;
+  }
+
+  .session-pill #sessionModeTag {
+    font-size: 9px;
+  }
+
+  .room-roster-btn {
+    min-height: 22px;
+    padding: 1px 6px;
+    gap: 4px;
+    border-width: 1.5px;
+    box-shadow: 0 2px 0 var(--pine-deep);
+    font-size: 9.5px;
+  }
+
+  .room-presence-tag {
+    font-size: 8.5px;
+    padding: 0 4px;
+  }
+
+  .brand-badges {
+    margin-top: 3px;
+    gap: 3px;
+  }
+
+  .room-roster-popover {
+    position: fixed;
+    left: 10px;
+    top: calc(max(10px, var(--safe-top)) + 52px);
+    z-index: 42;
+    width: min(310px, calc(100vw - 20px));
+  }
+
+  #mobileToggles button {
+    border-radius: 3px;
+    border: 1.5px solid var(--cream-rim);
+    background: var(--pine-bg);
+    color: var(--cream-hi);
+    box-shadow: 0 2px 0 var(--pine-deep);
+  }
+
+  #mobileToggles button.active,
+  #mobileToggles button[aria-pressed="true"] {
+    border-color: var(--cream-hi);
+    background: var(--flag-red);
+    color: #fff;
+  }
+
+  #ctrls {
+    border-radius: 3px;
+    border: 1.5px solid var(--cream-rim);
+    background: var(--pine-bg);
+    box-shadow: 0 2px 0 var(--pine-deep);
+  }
+
+  #ctrls button {
+    border-radius: 2px;
+  }
+
+  #quick button {
+    border-radius: 3px;
+    border: 1.5px solid var(--cream-rim);
+    background: var(--pine-bg);
+    color: var(--cream-hi);
+    font-weight: 700;
+    box-shadow: 0 2px 0 var(--pine-deep);
+  }
+
+  #quick #journalBtn {
+    background: var(--cream);
+    border-color: var(--pine-deep);
+    color: var(--ink-on-paper);
+  }
+
+  #quick #journalBtn .icon {
+    color: var(--ink-on-paper);
+  }
+
+  #needsPanel:not(.expanded) {
+    border-radius: 3px;
+    border-width: 1.5px;
+  }
+
+  #needsPanel:not(.expanded) .need-track {
+    height: 4px;
+  }
+}
+
+@media (max-width: 430px) {
+  .session-pill #netText {
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .session-pill[data-session="offline"] #netText {
+    max-width: 122px;
+  }
+
+  .room-presence-tag {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  #brand {
+    max-width: 34vw;
+  }
+
+  .session-pill {
+    min-height: 20px;
+    padding: 1px 6px;
+    font-size: 9px;
+    gap: 3px;
+  }
+
+  .session-pill #sessionModeTag {
+    font-size: 8.5px;
+  }
+
+  .room-roster-btn {
+    min-height: 20px;
+    padding: 1px 6px;
+    font-size: 9px;
+  }
+
+  #onlineText {
+    display: inline !important;
+  }
+
+  .room-presence-tag {
+    display: none;
+  }
+
+  .room-roster-popover {
+    position: fixed;
+    left: 10px;
+    top: 46px;
+    z-index: 42;
+    max-height: calc(100dvh - 58px);
+  }
+
+  .roster-list {
+    max-height: 140px;
+  }
+}
+
+/* 触控摇杆与动作键：松绿与米白实体手感 */
+#joyBase {
+  border: 2px solid rgba(215, 199, 162, 0.55);
+  background: rgba(24, 42, 37, 0.56);
+  box-shadow: none;
+}
+
+#joyKnob {
+  border: 2px solid var(--pine-deep);
+  background: var(--cream);
+  box-shadow: 0 3px 0 rgba(12, 22, 19, 0.55);
+}
+
+#btnJump,
+#btnSprint {
+  border: 2px solid var(--cream-rim);
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  box-shadow: 0 3px 0 var(--pine-deep);
+}
+
+/* 报平安与交互条：路旗朱红 / 松绿搪瓷 */
+#reportHome {
+  background: var(--flag-red);
+  color: var(--cream-hi);
+  border: 2px solid var(--cream-hi);
+  border-radius: 3px;
+  box-shadow: 0 4px 0 var(--flag-red-deep);
+}
+
+#rescueBar {
+  border-radius: 3px;
+}
+
+#rescueBar:not(.urgent) {
+  background: var(--pine-bg);
+  color: var(--cream-hi);
+  border: 2px solid var(--cream-rim);
+  box-shadow: 0 3px 0 var(--pine-deep);
+}

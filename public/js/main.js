@@ -168,7 +168,86 @@ function refreshContinueButton() {
   }
   $('resumeNote').dataset.mode = mode;
 }
-$('mode').addEventListener('change', () => { refreshContinueButton(); });
+$('mode').addEventListener('change', () => { refreshContinueButton(); renderLobbyNow(); });
+
+// ---------------- 准备页：实时查询联机房间人数 ----------------
+let lobbySnapshot = null;
+let lobbyFetching = false;
+function lobbyEndpoint() {
+  try {
+    const configured = window.AOTAI_SERVER || new URLSearchParams(location.search).get('server') || '';
+    const u = new URL(configured || location.href, location.href);
+    if (u.protocol === 'ws:') u.protocol = 'http:';
+    else if (u.protocol === 'wss:') u.protocol = 'https:';
+    if (!['http:', 'https:'].includes(u.protocol)) return null;
+    u.pathname = '/api/rooms';
+    u.search = '';
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+function switchLobbyMode(mode) {
+  if (!MODES[mode] || $('mode').value === mode) return;
+  $('mode').value = mode;
+  shop.setMode(mode, { applyDefault: true });
+  refreshContinueButton();
+  renderLobbyNow();
+}
+function renderLobbyNow() {
+  ui.renderLobbyRooms(lobbySnapshot, $('mode')?.value || state.mode || 'trek', { onSelectMode: switchLobbyMode });
+}
+async function pollLobbyRooms() {
+  if (lobbyFetching || document.hidden || !$('joinOverlay') || $('joinOverlay').hidden) return;
+  const url = lobbyEndpoint();
+  if (!url) {
+    lobbySnapshot = { ok: false, offline: true };
+    renderLobbyNow();
+    return;
+  }
+  lobbyFetching = true;
+  try {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+    const res = await fetch(url, { cache: 'no-store', signal: ctrl?.signal });
+    if (timer) clearTimeout(timer);
+    if (!res.ok) throw new Error('status ' + res.status);
+    const data = await res.json();
+    lobbySnapshot = data && data.ok ? data : { ok: false, offline: true };
+  } catch {
+    lobbySnapshot = { ok: false, offline: true };
+  } finally {
+    lobbyFetching = false;
+    renderLobbyNow();
+  }
+}
+function refreshRoomRoster() {
+  if (state.offline) return;
+  ui.updateRoomRoster({
+    self: run ? { id: state.id, name: state.name, color: state.color, team: run.team, x: state.pos.x, z: state.pos.z } : null,
+    mode: state.mode,
+    remotes,
+    offline: state.offline,
+  });
+}
+ui.bindRosterActions({
+  onLocate: (id) => {
+    const t = remotes.get(id)?.t;
+    if (!t || !t.runId) return;
+    tracking = { id: t.id, runId: t.runId, team: run?.team };
+    toggleMap(true);
+    mapView.selectPlayer(t.id);
+  },
+  onCoop: (id) => {
+    openJournal('coop');
+    const sel = $('person');
+    if (sel && [...sel.options].some((o) => o.value === String(id))) {
+      sel.value = String(id);
+      refreshJournalNow();
+    }
+  },
+});
 
 // ---------------- 传输层：离线本地 Room 与联机共用 ----------------
 let reqSeq = 1;
@@ -471,7 +550,9 @@ net.on('init', (msg) => {
 
   $('joinOverlay').hidden = true; $('hud').hidden = false;
   state.joined = true; state.disconnected = false;
+  ui.setSessionMode('online');
   ui.setNetStatus('已连接 · 局域网'); ui.setOnline(onlineCount());
+  refreshRoomRoster();
   // 音频在首次用户手势时创建（autoplay 策略）
   if (msg.resumed && msg.state.stage === 'shopping') {
     state.joined = false;
@@ -621,7 +702,10 @@ function freshResetUi() {
   $('journal').open && $('journal').close();
   mapView?.close?.();
   $('hud').hidden = true; $('joinOverlay').hidden = false;
+  if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'title';
+  ui.setSessionMode('idle');
   refreshContinueButton();
+  pollLobbyRooms();
 }
 
 net.on('presence', (m) => {
@@ -641,6 +725,7 @@ net.on('presence', (m) => {
   }
   for (const id of [...remotes.keys()]) if (!ids.has(id) && !remotes.get(id)?.isBot) removeRemote(id);
   ui.setOnline(onlineCount());
+  refreshRoomRoster();
   if (spectatingId && (!ids.has(spectatingId) || ['ended','shopping'].includes(remotes.get(spectatingId)?.t.stage))) {
     returnToReport();
     ui.toast('观战已结束，已返回结算');
@@ -679,8 +764,8 @@ function updateRemoteBrief(m) {
   if (!m.injuries) delete r.t.injuries;
 }
 
-net.on('join', (m) => { if (m.player && m.player.id !== state.id) { addRemote(m.player); ui.toast(`${m.player.name} 进入了同房`); } });
-net.on('leave', (m) => { removeRemote(m.id); ui.toast(`${m.name || '同行者'} 离开了`); });
+net.on('join', (m) => { if (m.player && m.player.id !== state.id) { addRemote(m.player); ui.setOnline(onlineCount()); refreshRoomRoster(); ui.toast(`${m.player.name} 进入了同房`); } });
+net.on('leave', (m) => { removeRemote(m.id); ui.setOnline(onlineCount()); refreshRoomRoster(); ui.toast(`${m.name || '同行者'} 离开了`); });
 net.on('chat', (m) => { if (m.id === state.id) return; ui.chat({ name: m.name, color: m.color, text: m.text }); const h = remotes.get(m.id)?.hiker; if (h) showBubble(h, m.text); });
 net.on('leaderboard', (m) => ui.setLeaderboard(m.list));
 net.on('cairn_sync', (m) => { markers = m.cairns || []; world.syncPlayerCairns(markers); scenery.signs(markers); });
@@ -734,10 +819,12 @@ net.on('down', ({reason,retry,attempt}) => {
     reason==='idle' ? '房间响应超时' : '连接已断开';
   if (retry) {
     const text = message + ' · 正在重连原局（第 ' + attempt + ' 次）';
+    ui.setSessionMode('reconnecting');
     ui.setNetStatus(text,'warn');
     if (!state.joined) ui.setJoinStatus(text);
   } else {
     pendingOnlineCart=null;
+    ui.setSessionMode('disconnected');
     ui.setNetStatus(message,'bad');
     ui.setJoinStatus(message+'。请检查服务端和网址，重试联机或选择「离线独行」。');
   }
@@ -1011,6 +1098,7 @@ function startOffline(mode, cart = null) {
   $('joinOverlay').hidden = true; $('hud').hidden = false;
   $('saveExitBtn').textContent = '保存并退出';
   $('onlineText').hidden = true;
+  ui.setSessionMode('offline');
   ui.setNetStatus('离线独行 · ' + MODES[state.mode].name);
   ui.setOnline(1);
   initAudioOnce();
@@ -1039,6 +1127,7 @@ async function submitDeparture(offlineOverride = false) {
   }
   net.close();
   closeAllSessions();
+  ui.setSessionMode('connecting');
   ui.setNetStatus('连接中…', 'warn');
   // 联机：连接入房后处于 shopping 阶段，收到 init 后提交清单
   pendingOnlineCart = cart;
@@ -1826,7 +1915,13 @@ addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e)) return;
   const k = e.key.toLowerCase();
   if (!$('joinOverlay').hidden) {
-    if (e.key === 'Escape') ui.closeModals();
+    if (e.key === 'Escape') {
+      if ($('joinOverlay').dataset.prepStage === 'gear') {
+        $('joinOverlay').dataset.prepStage = 'title';
+        return;
+      }
+      ui.closeModals();
+    }
     return;
   }
   if (mapView?.isOpen()) {
@@ -1836,6 +1931,7 @@ addEventListener('keydown', (e) => {
   if ($('fitting').open || $('keepsake').open) return;
   if (e.key === 'Escape') {
     if ($('journal').open || $('campDialog').open) return; // Native dialog cancel.
+    if (!$('roomRosterPopover')?.hidden) { ui.setRosterOpen(false); return; }
     if (!$('registryModal').hidden || !$('guideModal').hidden) { ui.closeModals(); return; }
     if (document.body.classList.contains('panorama')) { setPanorama(false); return; }
     if (state.finished && $('finishOverlay').hidden) returnToReport();
@@ -2226,6 +2322,7 @@ function updateHUDFrame(dt, now) {
     phase: state.weatherPhase, remainSec: state.weatherRemainSec,
   });
   ui.setOnline(onlineCount());
+  if (!state.offline && !$('roomRosterPopover')?.hidden) refreshRoomRoster();
 
   // 罗盘
   const nextWp = state.nav && !state.finished && s.progress ? bearingTarget(s.progress, state.pos) : null;
@@ -2320,6 +2417,21 @@ addEventListener('resize', () => { if (!$('fitting').open) world.resize(); mapVi
 // 离线试玩前：即使尚未点离线独行，也把 #continueBtn 状态准备好
 $('joinStatus').textContent = '山脉已就绪 · 请选择模式与采购清单';
 refreshContinueButton();
+renderLobbyNow();
+pollLobbyRooms();
+setInterval(pollLobbyRooms, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLobbyRooms(); });
+$('openGearBtn')?.addEventListener('click', () => {
+  if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
+});
+$('closeGearBtn')?.addEventListener('click', () => {
+  if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'title';
+});
+$('joinOverlay')?.addEventListener('click', (e) => {
+  if ($('joinOverlay').dataset.prepStage === 'gear' && e.target === $('joinOverlay')) {
+    $('joinOverlay').dataset.prepStage = 'title';
+  }
+});
 // 若本页 sessionStorage 有联机恢复 token 且 URL 带 resume 参数则自动恢复（正常刷新不会自动跳走，留给用户选）
 try {
   const params = new URLSearchParams(location.search);

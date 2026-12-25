@@ -72,6 +72,21 @@ const MIME = {
 const server = http.createServer((req, res) => {
   try {
     let urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    if (urlPath === '/api/rooms') {
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Cache-Control': 'no-store',
+      };
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, cors);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { ...cors, 'Content-Type': MIME['.json'] });
+      res.end(JSON.stringify(lobbySummary()));
+      return;
+    }
     if (urlPath === '/') urlPath = '/index.html';
     const file = path.resolve(PUBLIC_DIR, '.' + urlPath);
     if (file !== PUBLIC_DIR && !file.startsWith(PUBLIC_DIR + path.sep)) {
@@ -443,8 +458,52 @@ function createRoomV13(mode) {
     conn.player = null;
     room.disconnect(p, Date.now());
   }
-  const api = { handleMsg, attachResume, disconnect };
+  function summary() {
+    const list = room.publicPlayers()
+      .filter((p) => p.stage !== 'expired')
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        stage: p.stage,
+        connected: p.connected !== false,
+        teamed: !!p.team,
+        down: !!p.down,
+        outcome: p.outcome || null,
+      }));
+    const online = list.filter((p) => p.connected);
+    const active = online.filter((p) => p.stage === 'active' || p.stage === 'down');
+    const shopping = online.filter((p) => p.stage === 'shopping');
+    return {
+      mode,
+      count: online.length,
+      total: list.length,
+      active: active.length,
+      shopping: shopping.length,
+      players: online.slice(0, 12),
+    };
+  }
+  const api = { handleMsg, attachResume, disconnect, summary };
   return api;
+}
+function lobbySummary() {
+  const byMode = {};
+  let totalPlayers = 0;
+  for (const mode of Object.keys(MODES)) {
+    const r = rooms.get(mode);
+    const info = r ? r.summary() : { mode, count: 0, total: 0, active: 0, shopping: 0, players: [] };
+    byMode[mode] = info;
+    totalPlayers += info.count;
+  }
+  return {
+    ok: true,
+    protocol: PROTOCOL,
+    map: MAP_VERSION,
+    rulesVersion: RULES_VERSION,
+    totalPlayers,
+    rooms: byMode,
+    serverTime: Date.now(),
+  };
 }
 function handleMsg(conn, msg) {
   if (!clients.has(conn) || !msg || conn.superseded) return;

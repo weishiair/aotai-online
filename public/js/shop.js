@@ -830,7 +830,7 @@ export class ShopView {
         // 同时写一份 data-shop-panel，兼容按面板名读取的样式/测试；CSS 以 data-active-tab 为准。
         panels.dataset.shopPanel = t;
       }
-      const btns = typeof d.querySelectorAll === 'function' ? d.querySelectorAll('#shopTabBtns [data-shop-tab]') : [];
+      const btns = typeof d.querySelectorAll === 'function' ? d.querySelectorAll('[data-shop-tab]') : [];
       for (const btn of Array.from(btns || [])) {
         const on = normalizeTab(btn.getAttribute('data-shop-tab')) === t;
         if (btn.classList) btn.classList.toggle('active', on);
@@ -933,13 +933,12 @@ export class ShopView {
     const incDisabled = atMax;
     const incLabel = replace ? `用${item.name}替换${ITEMS[altId].name}` : `增加${item.name}`;
     const state = qty > 0 ? 'in-cart' : replace ? 'replace' : 'none';
-    const warn = item.warn ? `<p class="shop-item-warn"><span aria-hidden="true">⚠</span> ${esc(item.warn)}</p>` : '';
+    const warn = item.warn ? `<p class="shop-item-warn">${esc(item.warn)}</p>` : '';
     return `<article class="shop-item${qty > 0 ? ' in-cart' : ''}${atMax ? ' at-max' : ''}" role="listitem" data-item-id="${esc(id)}" data-category="${esc(ITEM_CATEGORY[id] || '')}" data-slot="${esc(item.slot || '')}" data-qty="${esc(String(qty))}" data-max="${item.maxQty}" data-in-cart="${qty > 0 ? 'true' : 'false'}" data-state="${state}">`
       + `<div class="shop-item-main">`
-      + `<div class="shop-item-head"><h3 class="shop-item-name">${esc(item.name)}</h3><span class="shop-item-tag">${esc(cat ? cat.name : '')}</span></div>`
-      + `<div class="shop-item-meta"><span class="price">¥${item.priceYuan}</span><span class="shop-item-mass">${item.massG} g</span><span class="shop-item-unit">${esc(itemUnitText(item))}</span></div>`
+      + `<div class="shop-item-head"><h3 class="shop-item-name">${esc(item.name)}</h3><span class="shop-item-tag">${esc(cat ? cat.name : '')}</span><span class="shop-item-price-inline"><span class="price">¥${item.priceYuan}</span><span class="shop-item-mass">${item.massG} g</span></span></div>`
       + `<p class="shop-item-desc">${esc(item.desc)}</p>${warn}`
-      + `<p class="shop-item-diff">${esc(itemCompareText(id))}</p>`
+      + `<details class="shop-item-more"><summary>细节与对比 · ${esc(itemUnitText(item))}</summary><p class="shop-item-diff">${esc(itemCompareText(id))}</p></details>`
       + `</div>`
       + `<div class="shop-item-qty" role="group" aria-label="${esc(item.name)}数量">`
       + `<button type="button" class="qty-btn qty-minus" data-shop-action="dec" data-item-id="${esc(id)}" aria-label="减少${esc(item.name)}"${decDisabled ? ' disabled aria-disabled="true"' : ''}>−</button>`
@@ -993,10 +992,23 @@ export class ShopView {
     const dangerCount = t.risks.filter((r) => r.level === 'danger').length;
     const warnCount = t.risks.filter((r) => r.level === 'warn').length;
     let verdictText;
-    if (verdict === 'blocked') verdictText = `⛔ 无法出发：${t.errors[0] || '采购清单未通过校验'}`;
-    else if (verdict === 'warn') verdictText = this._adventureConfirmed ? `✔ 已确认冒险出发；仍有 ${dangerCount} 项高风险缺口，可继续调整。` : `⚠ 有 ${dangerCount} 项高风险缺口，可确认后冒险出发。`;
-    else if (warnCount > 0) verdictText = `✔ 校验通过，可出发；另有 ${warnCount} 项提醒请留意。`;
-    else verdictText = '✔ 校验通过：装备配置完整，可出发。';
+    if (verdict === 'blocked') verdictText = `无法出发：${t.errors[0] || '采购清单未通过校验'}`;
+    else if (verdict === 'warn') verdictText = this._adventureConfirmed ? `已确认冒险出发 · 仍有 ${dangerCount} 项高风险缺口` : `有 ${dangerCount} 项高风险缺口 · 可点背包核对或直接出发`;
+    else if (warnCount > 0) verdictText = `配置可用 · 有 ${warnCount} 项行前提醒`;
+    else verdictText = '配置完整，随时可出发';
+    const bagBadge = this._el('bagCountBadge');
+    const totalQty = (t.lines || []).reduce((acc, l) => acc + (num(l.qty) || 0), 0);
+    if (bagBadge) {
+      bagBadge.textContent = totalQty > 0 ? String(totalQty) : '';
+    }
+    const titlePack = this._el('titlePackSummary');
+    if (titlePack) {
+      const presetObj = this._selectedPreset ? presetById(this._selectedPreset) : null;
+      const packLabel = presetObj ? presetObj.name : `自配 ${totalQty} 件`;
+      const warnTag = verdict === 'blocked' ? ' · 需调整' : verdict === 'warn' ? ` · ${dangerCount} 项缺口` : '';
+      titlePack.textContent = `${packLabel} · ${fmtKg(t.massG)} · 余 ¥${fmtInt(t.balanceYuan)}${warnTag}`;
+      titlePack.dataset.verdict = verdict;
+    }
     const tentPart = t.tentId === 'alpineTent' ? '高山帐篷 0.22' : t.tentId === 'tent' ? '普通帐篷 0.12' : '无帐篷 0';
     const shellPart = t.shell ? '冲锋衣 0.16' : '无冲锋衣 0';
     const foodMode = t.cookCapacity > 0 ? `可煮 ${t.cookCapacity} 餐 · 全干吃约 ${t.endurance.foodDaysDry} 天` : '无炉具/燃气，只能干吃';
@@ -1004,17 +1016,17 @@ export class ShopView {
     const waterText = `约 ${t.waterDays} 游戏日`;
     const tight = t.bottleneck === 'food' ? '食粮先见底' : t.bottleneck === 'water' ? '饮水先见底' : '食水同步';
     const satPart = t.sat ? '已带卫星通信器（可撤离一次）' : '未带卫星通信器';
+    const satShort = t.sat ? ' · 卫星' : '';
     box.innerHTML = ''
-      + `<div class="summary-cell" data-sum="budget" data-value="${t.budgetYuan}"><span>预算</span><b>${fmtInt(t.budgetYuan)} 元</b></div>`
-      + `<div class="summary-cell" data-sum="spent" data-value="${t.totalYuan}"><span>花费</span><b>${fmtInt(t.totalYuan)} 元</b></div>`
-      + `<div class="summary-cell summary-key${neg ? ' is-negative' : ''}" data-sum="balance" data-value="${t.balanceYuan}" data-negative="${neg ? 'true' : 'false'}"><span>余额</span><b>${fmtInt(t.balanceYuan)} 元</b></div>`
-      + `<div class="summary-cell summary-key${t.tier.blocked ? ' is-negative' : ''}" data-sum="mass" data-value="${t.massG}" data-base-mass="${t.baseMassG}"><span>总重（含基础 1800 g）</span><b>${fmtInt(t.massG)} g</b></div>`
-      + `<div class="summary-cell summary-wide" data-sum="tier" data-value="${esc(t.tier.id)}"><span>负重档位</span><b>${esc(t.tier.label)} · 步速 ×${t.tier.speedMul.toFixed(2)}</b><small class="summary-more">移动消耗 ×${t.tier.moveCostMul.toFixed(2)} · 失衡 ×${t.tier.imbalanceMul.toFixed(2)}${t.tier.id === 'ultralight' ? ' · 轻量加成' : t.tier.id === 'normal' ? ' · 标准' : t.tier.id === 'heavy' ? ' · 偏重' : t.tier.id === 'overload' ? ' · 重装' : ' · 超限'}</small></div>`
-      + `<div class="summary-cell" data-sum="insulation" data-value="${t.insulation}"><span>保暖</span><b>${t.insulation.toFixed(2)}</b><small class="summary-more">体温消耗 ×${t.coldMul.toFixed(2)}${t.bagId === 'downBag' ? ' · 羽绒睡袋' : t.bagId === 'bag' ? ' · 普通睡袋' : ' · 无睡袋'}</small></div>`
-      + `<div class="summary-cell" data-sum="windproof" data-value="${t.windproof}"><span>抗风</span><b>${t.windproof.toFixed(2)}</b><small class="summary-more">${esc(tentPart)} + ${esc(shellPart)}</small></div>`
-      + `<div class="summary-cell" data-sum="light" data-value="${t.lamp ? 'true' : 'false'}"><span>照明</span><b>${esc(t.lighting)}</b><small class="summary-more">${esc(satPart)}</small></div>`
-      + `<div class="summary-cell summary-wide" data-sum="food" data-value="${t.foodDays}"><span title="按满饱腹出发、常规行走估算，重装和冲刺消耗更快">食粮续航估算</span><b>${esc(foodText)}</b><small class="summary-more">满状态出发 · ${t.foodMeals} 份 · ${esc(foodMode)}</small></div>`
-      + `<div class="summary-cell summary-wide" data-sum="water" data-value="${t.waterDays}"><span title="按满水分出发、常规行走估算，不含沿路补水">饮水续航估算</span><b>${esc(waterText)}</b><small class="summary-more">常速 · ${t.waterBottles} 瓶可喝 ${t.waterServings} 次 · ${esc(tight)}</small></div>`
+      + `<div class="summary-cell summary-key${neg ? ' is-negative' : ''}" data-sum="balance" data-value="${t.balanceYuan}" data-negative="${neg ? 'true' : 'false'}" title="预算 ¥${fmtInt(t.budgetYuan)} · 已花 ¥${fmtInt(t.totalYuan)}"><span>余额</span><b>¥${fmtInt(t.balanceYuan)}</b><small class="summary-sub">花 ¥${fmtInt(t.totalYuan)} / ¥${fmtInt(t.budgetYuan)}</small></div>`
+      + `<div class="summary-cell summary-key${t.tier.blocked ? ' is-negative' : ''}" data-sum="mass" data-value="${t.massG}" data-base-mass="${t.baseMassG}" title="含基础装备 ${t.baseMassG} g · 移动消耗 ×${t.tier.moveCostMul.toFixed(2)} · 失衡 ×${t.tier.imbalanceMul.toFixed(2)}"><span>总重</span><b>${fmtKg(t.massG)}</b><small class="summary-sub" data-sum="tier" data-value="${esc(t.tier.id)}">${esc(t.tier.label)} · 步速 ×${t.tier.speedMul.toFixed(2)}</small></div>`
+      + `<div class="summary-strip" aria-label="装备能力与续航">`
+      + `<span data-sum="insulation" data-value="${t.insulation}" title="体温消耗 ×${t.coldMul.toFixed(2)}">保暖 <b>${t.insulation.toFixed(2)}</b></span>`
+      + `<span data-sum="windproof" data-value="${t.windproof}" title="${esc(tentPart)} + ${esc(shellPart)}">抗风 <b>${t.windproof.toFixed(2)}</b></span>`
+      + `<span data-sum="light" data-value="${t.lamp ? 'true' : 'false'}" title="${esc(satPart)}"><b>${esc(t.lighting)}${satShort}</b></span>`
+      + `<span data-sum="food" data-value="${t.foodDays}" title="${t.foodMeals} 份 · ${esc(foodMode)}">食 <b>约${t.foodDays}天</b></span>`
+      + `<span data-sum="water" data-value="${t.waterDays}" title="${t.waterBottles} 瓶可喝 ${t.waterServings} 次 · ${esc(tight)}">水 <b>约${t.waterDays}天</b></span>`
+      + `</div>`
       + `<div class="summary-verdict" data-sum="verdict" data-verdict="${verdict}" data-confirmed="${this._adventureConfirmed ? 'true' : 'false'}">${esc(verdictText)}</div>`;
   }
 
