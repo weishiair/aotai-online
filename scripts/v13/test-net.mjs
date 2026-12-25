@@ -484,6 +484,7 @@ class RawWS {
 const BRIEF_KEYS = new Set([
   'id', 'name', 'color', 'x', 'y', 'z', 'ry', 'mv', 'runId', 'stage', 'team', 'outcome', 'connected',
   'offlineRemainSec', 'lastSyncSim', 'activity', 'down', 'tentId', 'carriedBy', 'tool', 'loadout', 'teamInfo', 'injured', 'shiver', 'fatigue', 'lampOn', 'airborne', 'steady', 'slope', 'motionSpeed',
+  'buildTask', 'assistingId',
 ]);
 const FORBIDDEN_KEYS = new Set([
   'inventory', 'receipt', 'cart', 'derived', 'needs', 'journal', 'decisions', 'rescueLog', 'receipts', 'resumeToken',
@@ -620,7 +621,7 @@ try {
 
     // init 字段
     const init = initA.a;
-    equal('INIT-06', 'init.protocol=3 且 state.protocol=3', { top: init.protocol, state: init.state?.protocol }, { top: PROTOCOL, state: PROTOCOL }, `PROTOCOL=${PROTOCOL}`);
+    equal('INIT-06', `init.protocol=${PROTOCOL} 且 state.protocol=${PROTOCOL}`, { top: init.protocol, state: init.state?.protocol }, { top: PROTOCOL, state: PROTOCOL }, `PROTOCOL=${PROTOCOL}`);
     check('INIT-07', 'init.rulesVersion 与目录一致', init.rulesVersion === RULES_VERSION, `rulesVersion=${init.rulesVersion}`);
     check('INIT-08', 'init.map 与地形版本一致', init.map === MAP_VERSION, `map=${init.map}`);
     check('INIT-09', 'init.mode 为请求模式，resumed=false', init.mode === 'roam' && init.resumed === false, `mode=${init.mode} resumed=${init.resumed}`);

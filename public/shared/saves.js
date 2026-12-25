@@ -41,8 +41,9 @@ export function wrapSave(payload) {
   body.checksum = fnv1a(canonical(body));
   return body;
 }
-// 1.4.1 新增的动作计时器缺省为就绪，旧同地图离线档仍需通过原校验。
+// 1.4.1 新增的动作计时器缺省为就绪，旧同地图离线档仍需通过原校验；协议 4 兼容协议 3 离线存档。
 const compatibleRules = version => version === RULES_VERSION || (RULES_VERSION === '1.4.1' && version === '1.4.0');
+const compatibleProtocol = protocol => protocol === PROTOCOL || (PROTOCOL === 4 && protocol === 3);
 export function parseSave(input, { mode = null } = {}) {
   let obj;
   if (typeof input === 'string') {
@@ -53,7 +54,7 @@ export function parseSave(input, { mode = null } = {}) {
   if (obj.saveVersion !== SAVE_VERSION) throw new SaveError(`不支持的存档版本 ${obj.saveVersion}`, 'version');
   if (!compatibleRules(obj.rulesVersion)) throw new SaveError(`规则版本不匹配（${obj.rulesVersion}）`, 'rules');
   if (obj.mapVersion !== MAP_VERSION) throw new SaveError(`地图版本不匹配（${obj.mapVersion}）`, 'map');
-  if (obj.protocol !== PROTOCOL) throw new SaveError('存档协议版本不匹配', 'protocol');
+  if (!compatibleProtocol(obj.protocol)) throw new SaveError('存档协议版本不匹配', 'protocol');
   const { checksum, ...rest } = obj;
   if (!checksum || checksum !== fnv1a(canonical(rest))) throw new SaveError('存档校验和不一致', 'checksum');
   const p = obj.payload;
@@ -153,7 +154,7 @@ function differentVersion(raw) {
     const { checksum, ...rest } = JSON.parse(raw);
     return rest.format === SAVE_FORMAT &&
       (rest.saveVersion !== SAVE_VERSION || !compatibleRules(rest.rulesVersion) ||
-       rest.protocol !== PROTOCOL || rest.mapVersion !== MAP_VERSION) &&
+       !compatibleProtocol(rest.protocol) || rest.mapVersion !== MAP_VERSION) &&
       checksum === fnv1a(canonical(rest));
   } catch { return false; }
 }

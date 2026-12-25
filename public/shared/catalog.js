@@ -1,5 +1,5 @@
 // v1.3 生产目录：唯一价格、质量、模式与负重规则来源（纯规则，无 DOM / 存储依赖）。
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const RULES_VERSION = '1.4.1';
 export const SAVE_VERSION = 2;
 export const BASE_MASS_G = 1800;

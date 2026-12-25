@@ -23,7 +23,7 @@ import {
   HAZARD_BY_KIND,
 } from './sites.js';
 import {
-  evaluateCamp, terrainLabel, wearPerSecond, buildDuration, taskDuration, taskPreview, sleepSimSeconds,
+  evaluateCamp, terrainLabel, wearPerSecond, buildDuration, BUILD_SECONDS, taskDuration, taskPreview, sleepSimSeconds,
 } from './camp.js';
 import { recoveryPlan } from './stories.js';
 import { AI_RANGE, encounterSite, encounterYaw, readView, walkingPoint } from './encounters.js';
@@ -32,6 +32,16 @@ import { plain, clone } from './util.js';
 export const SIM_STEP = 0.25;
 export const OFFLINE_GRACE_SEC = 180;
 export const EVAC_SECONDS = 30;
+export const HELP_COOLDOWN_SEC = 12;
+export const HELP_EXPIRE_SEC = 20;
+export const RENDEZVOUS_WINDOW_SEC = 300;
+export const RENDEZVOUS_DIST = 14;
+export const HELP_PHRASES = {
+  wait: '等我一下',
+  follow: '跟我来',
+  needFood: '缺食物',
+  danger: '这里危险',
+};
 const SAVE_FIELDS = [
   'id', 'name', 'color', 'connected', 'stage', 'mode', 'runId', 'version', 'receipt', 'cart', 'inventory', 'massG',
   'weightTier', 'needs', 'injuries', 'warmUntilSim', 'protectionUntilSim', 'altitude', 'warningHold', 'trends',
@@ -46,7 +56,7 @@ const SAVE_FIELDS = [
 function freshStats() {
   return {
     falls: 0, downs: 0, lifted: 0, rescuedByTeam: 0, rescueOthers: 0, npc: 0, watch: 0, together: 0, gifts: 0,
-    builds: 0, assistedBuilds: 0, cook: 0, melt: 0, dry: 0, treat: 0, repair: 0, clues: 0, safe: false,
+    builds: 0, assistedBuilds: 0, rendezvous: 0, cook: 0, melt: 0, dry: 0, treat: 0, repair: 0, clues: 0, safe: false,
     distanceUnits: 0, storms: 0,
   };
 }
@@ -62,7 +72,8 @@ export function freshPlayerState(p, room) {
     x: spawn.x, y: heightAt(spawn.x, spawn.z), z: spawn.z, ry: START_YAW, mv: 0,
     progress: freshProgress(), stats: freshStats(), tentId: null, team: null, invite: null, meeting: null,
     down: null, outcome: null, result: null, evac: null, task: null, linked: null, ropePartner: null,
-    carryingId: null, carriedBy: null, assisted: false, helpUntilSim: 0, helpText: '',
+    carryingId: null, carriedBy: null, assistingId: null, assistingRun: null, assisted: false,
+    helpUntilSim: 0, helpText: '', helpCallId: null, helpKind: 'wait', tempBeacon: null,
     journal: { clues: [], reported: [], memorialized: [] }, waterUsed: {}, claims: {}, decisions: [], rescueLog: [],
     sprintRest: false, nextJumpSim: 0, noRecoveryUntil: 0, lock: false,
     hazardFlags: freshHazardFlags(), altitudeEvents: [], lastMoveSim: -1e9, lastSlope: 0,
@@ -87,13 +98,23 @@ export function brief(p, viewer = null, includeTrack = true) {
     shiver: (p.needs?.temp ?? 37) < 34.5, fatigue: Math.round(100 - (p.needs?.energy ?? 100)),
     lampOn: !!(p.lampOn && p.derived?.lamp),
   };
+  if (p.task?.kind === 'build') {
+    b.buildTask = {
+      x: p.task.params.x, z: p.task.params.z, tentId: p.task.params.tentId,
+      remainingSec: +Math.max(0, p.task.remainingSec).toFixed(1),
+      durationSec: p.task.durationSec,
+      assistBy: p.task.params.assistBy || null,
+      assistName: p.task.params.assistName || null,
+    };
+  }
+  if (p.assistingId) b.assistingId = p.assistingId;
   if (sameTeam) {
     if (p.tentId && p.tentId === viewer.tentId) {
       b.injuries = (p.injuries || []).map(({id, type, treated}) => ({id, type, treated}));
     }
     b.teamInfo = {
       temp: +p.needs.temp.toFixed(1), health: Math.round(p.needs.health), stamina: Math.round(p.needs.stamina),
-      risk: p.needs.warnings.map((w) => w.label), help: p.helpUntilSim > (p._roomSim || 0) ? { text: p.helpText, untilSim: p.helpUntilSim } : null,
+      risk: p.needs.warnings.map((w) => w.label), help: p.helpUntilSim > (p._roomSim || 0) ? { callId: p.helpCallId, kind: p.helpKind || 'wait', text: p.helpText, untilSim: p.helpUntilSim } : null,
       routeStage: p.progress.stage, nextLandmark: goal(p.progress).name,
       intent: p.activity, expiresSim: p.helpUntilSim, ropePartner: p.ropePartner, linked: p.linked,
       ...(includeTrack ? { track: p.track.slice(-90) } : {}),
@@ -106,7 +127,14 @@ export function snapshot(p, room) {
   const tent = room.tents.get(p.tentId);
   const stoves = tent ? [...tent.occupants].map(id => room.players.get(id))
     .filter(owner => room.canUseStove(p, owner))
-    .map(owner => ({ id: owner.id, name: owner.name, fuel: fuelOf(owner.inventory), busy: room.stoveBusy(owner.id) })) : [];
+    .map(owner => {
+      const user = room.stoveUser(owner.id);
+      return {
+        id: owner.id, name: owner.name, fuel: fuelOf(owner.inventory), busy: !!user,
+        busyById: user?.id || null, busyByName: user?.name || null,
+        busyTask: user?.task?.kind || null, busyRemainSec: user?.task ? Math.ceil(user.task.remainingSec) : 0,
+      };
+    }) : [];
   const sameTeam = p.team ? [...room.players.values()].find((q) => q !== p && q.team === p.team) : null;
   return {
     protocol: PROTOCOL, rulesVersion: RULES_VERSION, version: p.version, runId: p.runId, mode: p.mode,
@@ -120,7 +148,12 @@ export function snapshot(p, room) {
     tentId: p.tentId, tent: p.tentId ? room.tentView(p.tentId, p.id) : null,
     team: p.team, invite: plain(p.invite), meeting: p.meeting, down: plain(p.down), evac: plain(p.evac),
     linked: p.linked, ropePartner: p.ropePartner, carryingId: p.carryingId, carriedBy: p.carriedBy,
+    assistingId: p.assistingId || null,
     assisted: p.assisted, helpUntilSim: p.helpUntilSim, helpText: p.helpText,
+    helpCallId: p.helpCallId || null, helpKind: p.helpKind || 'wait',
+    tempBeacon: p.tempBeacon && p.tempBeacon.untilSim > room.simSec ? plain(p.tempBeacon) : null,
+    activeHelpCalls: room.activeHelpCallsFor(p),
+    helpReplies: room.activeRepliesFor(p),
     journal: plain(p.journal), waterUsed: plain(p.waterUsed), claims: plain(p.claims), decisions: plain(p.decisions),
     rescueLog: plain(p.rescueLog), altitudeEvents: plain(p.altitudeEvents), stoveAccess: plain(p.stoveAccess),
     stoves, hazardEffects: plain(p.hazardEffects ?? null),
@@ -168,6 +201,8 @@ export class Room {
     this.drops = [];
     this.marks = new Map();
     this.memorials = [];
+    this.helpCalls = new Map();
+    this.pendingRendezvous = [];
     this.trackStamp = -1;
     this.stateStamp = -1;
     this.presenceStamp = -1;
@@ -213,12 +248,61 @@ export class Room {
     const t = this.tents.get(id);
     if (!t) return null;
     const owner = this.players.get(t.ownerId);
-    return {
+    const viewer = this.players.get(viewerId);
+    const view = {
       id: t.id, uid: t.uid, ownerId: t.ownerId, ownerName: owner?.name || '离开的行者', tentId: t.tentId, x: t.x, y: t.y, z: t.z,
       ry: t.ry, durability: +t.durability.toFixed(1), maxDurability: 100, occupants: [...t.occupants],
       capacity: ITEMS[t.tentId].capacity, memorialPending: !!t.memorialPending, createdAtSim: t.createdAtSim,
-      isOwner: t.ownerId === viewerId, myTent: this.players.get(viewerId)?.tentId === id,
+      isOwner: t.ownerId === viewerId, myTent: viewer?.tentId === id,
     };
+    if (viewer && t.occupants.has(viewerId)) {
+      view.occupantDetails = [...t.occupants].map((oid) => {
+        const o = this.players.get(oid);
+        if (!o) return null;
+        const hasStove = !!o.derived?.stove;
+        const user = hasStove ? this.stoveUser(o.id) : null;
+        return {
+          id: o.id, name: o.name, isOwner: o.id === t.ownerId,
+          busy: !!o.task, taskKind: o.task?.kind || null,
+          remainSec: o.task ? Math.ceil(o.task.remainingSec) : 0,
+          hasStove, fuel: hasStove ? fuelOf(o.inventory) : 0,
+          stoveAuthorized: !!(hasStove && this.canUseStove(viewer, o)),
+          stoveBusyBy: user?.name || null,
+        };
+      }).filter(Boolean);
+    }
+    return view;
+  }
+  activeHelpCallsFor(p) {
+    if (!p || p.stage !== 'active') return [];
+    const out = [];
+    for (const call of this.helpCalls.values()) {
+      if (call.untilSim <= this.simSec || call.fromId === p.id) continue;
+      const caller = this.players.get(call.fromId);
+      if (!caller || caller.runId !== call.fromRun || caller.stage !== 'active' || caller.outcome) continue;
+      const myReply = call.replies.get(p.id);
+      out.push({
+        callId: call.id, fromId: call.fromId, fromRun: call.fromRun, fromName: call.fromName,
+        kind: call.kind, text: call.text, x: call.x, z: call.z, untilSim: call.untilSim,
+        sameTeam: !!(p.team && p.team === caller.team),
+        myReply: myReply ? { replyKind: myReply.replyKind, campIndex: myReply.campIndex, campName: myReply.campName } : null,
+      });
+    }
+    return out;
+  }
+  activeRepliesFor(p) {
+    if (!p || p.stage !== 'active' || !p.helpCallId) return [];
+    const call = this.helpCalls.get(p.helpCallId);
+    if (!call) return [];
+    const out = [];
+    for (const r of call.replies.values()) {
+      if (r.untilSim <= this.simSec || r.settled) continue;
+      out.push({
+        callId: r.callId, fromId: r.fromId, fromName: r.fromName, replyKind: r.replyKind,
+        campIndex: r.campIndex, campName: r.campName, x: r.x, z: r.z, untilSim: r.untilSim,
+      });
+    }
+    return out;
   }
   narrativeKnown(p) {
     return { clues: p.journal.clues.slice(), reported: p.journal.reported.slice(), memorialized: p.journal.memorialized.slice() };
@@ -244,6 +328,7 @@ export class Room {
     this.unlink(p);
     this.releaseRope(p);
     this.dropCarry(p);
+    this.stopAssisting(p, 'offline');
     this.broadcast({ t: 'event', kind: 'offline', id: p.id, name: p.name, remainSec: OFFLINE_GRACE_SEC });
     this.syncPresence(true);
   }
@@ -261,8 +346,8 @@ export class Room {
     if (!p) return;
     this.separate(p);
     this.detachFromTent(p, { packIfEmpty: true, leaving: true });
-    this.releaseRope(p); this.dropCarry(p); this.unlink(p);
-    if (p.task?.kind === 'build') p.task = null;
+    this.releaseRope(p); this.dropCarry(p); this.unlink(p); this.stopAssisting(p, 'left');
+    if (p.task?.kind === 'build') this.cancelTask(p, 'left', true);
     this.removeOwnMarks(p);
     this.players.delete(p.id);
     this.broadcast({ t: 'leave', id: p.id, name: p.name });
@@ -292,7 +377,7 @@ export class Room {
     if (!p.outcome || p.result?.teamStatus) this.separate(p);
     this.detachFromTent(p, { packIfEmpty: true, leaving: true });
     this.cancelTask(p, 'offline_expired', true);
-    this.releaseRope(p); this.dropCarry(p); this.unlink(p);
+    this.releaseRope(p); this.dropCarry(p); this.unlink(p); this.stopAssisting(p, 'offline_expired');
     this.removeOwnMarks(p);
     p.stage = 'expired'; p.connected = false;
     this.broadcast({ t: 'event', kind: 'expired', id: p.id, name: p.name });
@@ -331,6 +416,7 @@ export class Room {
       if (p.stage === 'active' || p.stage === 'down') this.advancePlayer(p, dt);
     }
     this.advanceTents(dt);
+    this.advanceRendezvous(dt);
     this.updateTracks();
     this.updateLegacy(dt);
     const stamp = Math.floor(this.simSec);
@@ -405,6 +491,18 @@ export class Room {
       if (p.task.kind === 'sleep' && (p.needs.hydration <= 0.01 || p.needs.satiety <= 0.01 || p.needs.temp < 31 || p.hazardFlags?.pit)) {
         this.cancelTask(p, 'wake_danger');
       } else {
+        if (p.task.kind === 'build' && p.task.params.assistBy) {
+          const helper = this.players.get(p.task.params.assistBy);
+          if (!helper || helper.stage !== 'active' || !helper.connected || helper.down || helper.hazardFlags?.pit ||
+              helper.assistingId !== p.id || distance(helper, p) > 12) {
+            if (helper && helper.assistingId === p.id) this.stopAssisting(helper, 'interrupted');
+            else this.releaseBuildAssist(p, 'interrupted');
+          }
+        }
+        if (p.task.kind === 'build') {
+          const scale = p.task.params.assistBy ? (p.task.params.assistScale || 1) : 1;
+          p.task.params.soloRemaining = Math.max(0, (p.task.params.soloRemaining ?? p.task.remainingSec) - dt * scale);
+        }
         p.task.remainingSec = Math.max(0, p.task.remainingSec - dt);
         if (p.task.remainingSec <= 0) this.completeTask(p);
       }
@@ -656,6 +754,7 @@ export class Room {
     }
     if (k === 'enterTent') {
       if (p.task || p.down || p.evac) return '当前无法进入帐篷';
+      if (p.assistingId) this.stopAssisting(p, 'moved');
       const nearby = [...this.tents.values()].filter(t => distance(t, p) < 12);
       const tent = this.inTent(p) ? this.tents.get(p.tentId)
         : nearby.find(t => t.ownerId === p.id)
@@ -687,15 +786,8 @@ export class Room {
       this.sync(p); return;
     }
     if (k === 'pos') return '位置通过 pos 通道同步';
-    if (k === 'help') {
-      if (this.simSec - p.lastHelpAtSim < 12) return '等候请求冷却中';
-      p.lastHelpAtSim = this.simSec;
-      p.helpUntilSim = this.simSec + 20;
-      p.helpText = m.text ? String(m.text).slice(0, 30) : '等我一下';
-      this.broadcast({ t: 'event', kind: 'help', id: p.id, name: p.name, x: p.x, z: p.z, untilSim: p.helpUntilSim, text: p.helpText });
-      this.sync(p);
-      return;
-    }
+    if (k === 'help') return this.callHelp(p, m, out);
+    if (k === 'replyHelp') return this.replyHelp(p, m, out);
     if (k === 'eat') { const r = eatDry(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'eat', '干吃压缩食品'); this.sync(p); return; }
     if (k === 'drink') { const r = drinkWater(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'drink', '饮用半份水'); this.sync(p); return; }
     if (k === 'inspectWater') {
@@ -734,7 +826,12 @@ export class Room {
     if (k === 'assistBuild') return this.assistBuild(p, m);
     if (k === 'packTent') return this.packTent(p, m);
     if (k === 'leaveTent') return this.leaveTent(p);
-    if (k === 'cancelAction') { if (!p.task) return '没有进行中的动作'; this.cancelTask(p, 'manual'); return; }
+    if (k === 'cancelAction') {
+      if (p.assistingId && !p.task) { this.stopAssisting(p, 'manual'); return; }
+      if (!p.task) return '没有进行中的动作';
+      this.cancelTask(p, 'manual');
+      return;
+    }
     if (k === 'wake') { if (p.task?.kind !== 'sleep') return '当前不在睡眠'; this.cancelTask(p, 'manual'); return; }
     if (['cook', 'melt', 'dry', 'treat', 'repair', 'sleep'].includes(k)) return this.startTask(p, k, m, out);
     if (k === 'grantStove') return this.grantStove(p, m);
@@ -794,7 +891,9 @@ export class Room {
     p.stats = freshStats(); p.progress = freshProgress(); p.startedSim = this.simSec; p.activitySec = 0;
     p.activity = 'idle'; p.task = null; p.down = null; p.outcome = null; p.result = null; p.evac = null;
     p.tentId = null; p.team = null; p.invite = null; p.meeting = null; p.linked = null; p.ropePartner = null;
-    p.carryingId = null; p.carriedBy = null; p.assisted = false; p.journal = { clues: [], reported: [], memorialized: [] };
+    p.carryingId = null; p.carriedBy = null; p.assistingId = null; p.assistingRun = null; p.assisted = false;
+    p.helpUntilSim = 0; p.helpText = ''; p.helpCallId = null; p.helpKind = 'wait'; p.tempBeacon = null;
+    p.journal = { clues: [], reported: [], memorialized: [] };
     p.waterUsed = {}; p.claims = {}; p.decisions = []; p.rescueLog = []; p.hazardFlags = freshHazardFlags();
     p.altitudeEvents = []; p.track = []; p.connected = true; p.offlineRemainSec = null;
     p.shoeDurability = 100; p.lampOn = false; p.lastFallSim = -Infinity;
@@ -813,11 +912,13 @@ export class Room {
   resetRun(p, now) {
     this.removeOwnMarks(p);
     this.separate(p); this.detachFromTent(p, { packIfEmpty: true, leaving: true });
-    this.releaseRope(p); this.dropCarry(p); this.unlink(p);
-    if (p.task?.kind === 'build') p.task = null;
+    this.releaseRope(p); this.dropCarry(p); this.unlink(p); this.stopAssisting(p, 'left');
+    if (p.task?.kind === 'build') this.cancelTask(p, 'left', true);
     p.stage = 'shopping'; p.runId = null; p.receipt = null; p.inventory = []; p.cart = {}; p.outcome = null; p.result = null;
     p.down = null; p.evac = null; p.task = null; p.tentId = null; p.linked = null; p.ropePartner = null;
-    p.carryingId = null; p.carriedBy = null; p.assisted = false; p.team = null; p.invite = null; p.meeting = null;
+    p.carryingId = null; p.carriedBy = null; p.assistingId = null; p.assistingRun = null; p.assisted = false;
+    p.helpUntilSim = 0; p.helpText = ''; p.helpCallId = null; p.helpKind = 'wait'; p.tempBeacon = null;
+    p.team = null; p.invite = null; p.meeting = null;
     p.activity = 'shopping'; p.mv = 0; p.needs = freshBody().needs; p.injuries = []; p.warmUntilSim = 0; p.protectionUntilSim = 0;
     p.progress = freshProgress(); p.stats = freshStats(); p.journal = { clues: [], reported: [], memorialized: [] };
     p.waterUsed = {}; p.claims = {}; p.decisions = []; p.rescueLog = []; p.hazardFlags = freshHazardFlags(); p.track = [];
@@ -932,28 +1033,208 @@ export class Room {
     if (preview.weather?.intensity > 0.5 && item.id === 'tent' && !m.confirm && preview.status !== 'ok') return '风雪中需确认';
     p.x = x; p.z = z; p.y = heightAt(x, z);
     const duration = buildDuration(0);
-    p.task = { kind: 'build', durationSec: duration, remainingSec: duration, startedSim: this.simSec, params: { x, z, tentUid: item.uid, tentId: item.id, label: preview.label, assistBy: null } };
+    p.task = { kind: 'build', durationSec: duration, remainingSec: duration, startedSim: this.simSec, params: { x, z, tentUid: item.uid, tentId: item.id, label: preview.label, assistBy: null, assistName: null, soloRemaining: duration, assistScale: 1, countedAssist: false } };
     p.activity = 'building'; p.activitySince = this.simSec;
     this.addDecision(p, 'camp', `开始搭建${ITEMS[item.id].name}（${preview.label}）`);
-    this.broadcast({ t: 'event', kind: 'buildStart', id: p.id, name: p.name, x, z });
+    this.broadcast({ t: 'event', kind: 'buildStart', id: p.id, name: p.name, x, z, durationSec: duration });
     this.sync(p);
     return;
   }
   assistBuild(p, m) {
     const q = this.players.get(m.targetId);
     if (!q || q.task?.kind !== 'build' || q.runId !== m.targetRun) return '对方当前没有在搭建';
-    if (q === p || distance(p, q) > 12) return '需要靠近搭建中的队友';
+    if (q === p || distance(p, q) > 12) return '需要靠近搭建中的同伴';
     if (q.task.params.assistBy) return '已经有人在协助搭建';
-    if (!q.team || q.team !== p.team) return '只有同队队友可以协助搭帐';
-    if (p.task || p.down || p.activity === 'trapped') return '当前无法协助';
+    if (p.task || p.assistingId || p.down || p.evac || p.tentId || p.carryingId || p.carriedBy || p.activity === 'trapped') return '当前无法协助';
+    const currentRem = Math.max(0.05, q.task.remainingSec);
+    const targetRem = Math.min(currentRem, buildDuration(1));
+    q.task.params.soloRemaining = q.task.params.soloRemaining ?? currentRem;
+    q.task.params.assistScale = q.task.params.soloRemaining / Math.max(0.05, targetRem);
     q.task.params.assistBy = p.id;
-    q.task.durationSec = buildDuration(1);
-    q.task.remainingSec = Math.min(q.task.remainingSec, buildDuration(1));
-    q.stats.assistedBuilds++;
-    this.addDecision(q, 'camp', `${p.name} 协助搭建，时间缩短为 3 秒`);
-    this.broadcast({ t: 'event', kind: 'assistBuild', id: p.id, name: p.name, targetId: q.id, targetName: q.name });
+    q.task.params.assistName = p.name;
+    q.task.durationSec = Math.min(q.task.durationSec, buildDuration(1));
+    q.task.remainingSec = targetRem;
+    if (!q.task.params.countedAssist) {
+      q.task.params.countedAssist = true;
+      q.stats.assistedBuilds++;
+    }
+    p.assistingId = q.id;
+    p.assistingRun = q.runId;
+    p.activity = 'assisting';
+    p.activitySince = this.simSec;
+    p.ry = Math.atan2(q.task.params.x - p.x, q.task.params.z - p.z);
+    this.addDecision(q, 'camp', `${p.name} 协助搭建，剩余约 ${Math.ceil(targetRem)} 秒`);
+    this.broadcast({ t: 'event', kind: 'assistBuild', id: p.id, name: p.name, targetId: q.id, targetName: q.name, remainingSec: +targetRem.toFixed(1) });
     this.syncBoth(q, p);
     return;
+  }
+  releaseBuildAssist(builder, reason = 'interrupted') {
+    if (!builder?.task || builder.task.kind !== 'build' || !builder.task.params.assistBy) return;
+    const prevId = builder.task.params.assistBy;
+    const prevName = builder.task.params.assistName;
+    builder.task.params.assistBy = null;
+    builder.task.params.assistName = null;
+    builder.task.params.assistScale = 1;
+    const rem = Math.max(0.1, builder.task.params.soloRemaining ?? builder.task.remainingSec);
+    builder.task.remainingSec = rem;
+    builder.task.durationSec = Math.max(rem, BUILD_SECONDS);
+    this.broadcast({ t: 'event', kind: 'assistEnd', id: prevId, name: prevName, targetId: builder.id, targetName: builder.name, reason, remainingSec: +rem.toFixed(1) });
+    this.sync(builder);
+  }
+  stopAssisting(helper, reason = 'moved') {
+    if (!helper?.assistingId) return;
+    const targetId = helper.assistingId;
+    helper.assistingId = null;
+    helper.assistingRun = null;
+    if (helper.activity === 'assisting') helper.activity = helper.down ? 'down' : this.inTent(helper) ? 'inside' : 'idle';
+    const q = this.players.get(targetId);
+    if (q && q.task?.kind === 'build' && q.task.params.assistBy === helper.id) {
+      this.releaseBuildAssist(q, reason);
+    }
+    this.sync(helper);
+  }
+  clearHelperOfBuilder(builder) {
+    const helperId = builder?.task?.kind === 'build' ? builder.task.params?.assistBy : null;
+    if (!helperId) return;
+    const helper = this.players.get(helperId);
+    if (helper && helper.assistingId === builder.id) {
+      helper.assistingId = null;
+      helper.assistingRun = null;
+      if (helper.activity === 'assisting') helper.activity = helper.down ? 'down' : this.inTent(helper) ? 'inside' : 'idle';
+      this.sync(helper);
+    }
+  }
+  callHelp(p, m, out) {
+    if (this.simSec - p.lastHelpAtSim < HELP_COOLDOWN_SEC) return '等候请求冷却中';
+    const kind = Object.hasOwn(HELP_PHRASES, m.kind) ? m.kind : 'wait';
+    const raw = m.text ? String(m.text).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30) : '';
+    const text = raw || HELP_PHRASES[kind];
+    const callId = `help-${this.seed}-${++this.serial}`;
+    p.lastHelpAtSim = this.simSec;
+    p.helpUntilSim = this.simSec + HELP_EXPIRE_SEC;
+    p.helpText = text;
+    p.helpCallId = callId;
+    p.helpKind = kind;
+    this.helpCalls.set(callId, {
+      id: callId, fromId: p.id, fromRun: p.runId, fromName: p.name, kind, text,
+      x: +p.x.toFixed(2), z: +p.z.toFixed(2), atSim: this.simSec, untilSim: p.helpUntilSim,
+      replies: new Map(),
+    });
+    for (const [id, c] of this.helpCalls) if (c.untilSim + RENDEZVOUS_WINDOW_SEC < this.simSec) this.helpCalls.delete(id);
+    out.callId = callId; out.helpKind = kind; out.text = text;
+    this.broadcast({ t: 'event', kind: 'help', callId, helpKind: kind, id: p.id, name: p.name, runId: p.runId, x: +p.x.toFixed(2), z: +p.z.toFixed(2), untilSim: p.helpUntilSim, text });
+    this.sync(p);
+    return;
+  }
+  replyHelp(p, m, out) {
+    if (p.stage !== 'active' || p.down || p.evac) return '当前无法回应招呼';
+    const call = this.helpCalls.get(m.callId);
+    if (!call || call.untilSim <= this.simSec) return '该招呼已过期';
+    const caller = this.players.get(call.fromId);
+    if (!caller || caller.runId !== call.fromRun || caller.stage !== 'active' || caller.outcome) return '对方已经离开或重跑';
+    if (caller === p) return '不能回应自己的招呼';
+    const replyKind = m.replyKind === 'camp' ? 'camp' : m.replyKind === 'coming' ? 'coming' : null;
+    if (!replyKind) return '未知回应方式';
+    let campIndex = null;
+    let camp = null;
+    if (replyKind === 'camp') {
+      if (m.campIndex != null) {
+        if (!Number.isInteger(m.campIndex) || !camps[m.campIndex]) return '未知营地';
+        campIndex = m.campIndex;
+      } else {
+        let best = 0, bestD = Infinity;
+        camps.forEach((c, idx) => { const d = distance(c, p); if (d < bestD) { bestD = d; best = idx; } });
+        campIndex = best;
+      }
+      camp = camps[campIndex];
+    }
+    const untilSim = this.simSec + RENDEZVOUS_WINDOW_SEC;
+    const reply = {
+      callId: call.id, fromId: p.id, fromRun: p.runId, fromName: p.name,
+      targetId: caller.id, targetRun: caller.runId, targetName: caller.name,
+      replyKind, campIndex, campName: camp ? camp.name : null,
+      x: camp ? camp.x : +p.x.toFixed(2), z: camp ? camp.z : +p.z.toFixed(2),
+      atSim: this.simSec, untilSim,
+    };
+    call.replies.set(p.id, reply);
+    if (replyKind === 'camp') {
+      if (p.team && p.team === caller.team) {
+        for (const member of this.players.values()) if (member.team === p.team) {
+          member.meeting = campIndex;
+          this.sync(member);
+        }
+      } else {
+        caller.tempBeacon = {
+          callId: call.id, fromId: p.id, fromName: p.name, campIndex, campName: camp.name,
+          x: camp.x, z: camp.z, untilSim,
+        };
+      }
+    } else if (caller.tempBeacon?.callId === call.id && caller.tempBeacon?.fromId === p.id) {
+      caller.tempBeacon = null;
+    }
+    const existing = this.pendingRendezvous.find((r) => !r.settled && r.callId === call.id && r.replierId === p.id);
+    if (existing) {
+      Object.assign(existing, { replyKind, campIndex, campName: reply.campName, atSim: this.simSec, untilSim });
+    } else {
+      this.pendingRendezvous.push({
+        id: `rdv-${this.seed}-${++this.serial}`, callId: call.id,
+        callerId: caller.id, callerRun: caller.runId, callerName: caller.name,
+        replierId: p.id, replierRun: p.runId, replierName: p.name,
+        replyKind, campIndex, campName: reply.campName,
+        atSim: this.simSec, untilSim, dwellSec: 0, settled: false,
+      });
+    }
+    const text = replyKind === 'coming' ? '我回来接你' : `我在${camp.name}等你`;
+    out.reply = plain(reply);
+    this.broadcast({
+      t: 'event', kind: 'helpReply', callId: call.id, id: p.id, name: p.name,
+      targetId: caller.id, targetName: caller.name, replyKind,
+      campIndex, campName: reply.campName, x: reply.x, z: reply.z, text, untilSim,
+    });
+    this.syncBoth(caller, p);
+    return;
+  }
+  advanceRendezvous(dt) {
+    if (!this.pendingRendezvous.length) return;
+    const keep = [];
+    for (const r of this.pendingRendezvous) {
+      if (r.settled || r.untilSim <= this.simSec) continue;
+      const caller = this.players.get(r.callerId);
+      const replier = this.players.get(r.replierId);
+      if (!caller || !replier || caller.runId !== r.callerRun || replier.runId !== r.replierRun ||
+          caller.stage !== 'active' || replier.stage !== 'active' || caller.outcome || replier.outcome) {
+        continue;
+      }
+      if (!caller.connected || !replier.connected) { keep.push(r); continue; }
+      const sameTent = !!(caller.tentId && caller.tentId === replier.tentId);
+      const close = distance(caller, replier) <= RENDEZVOUS_DIST;
+      if (close) r.dwellSec += dt;
+      else r.dwellSec = 0;
+      if (sameTent || r.dwellSec >= 1.0) {
+        r.settled = true;
+        caller.stats.rendezvous = (caller.stats.rendezvous || 0) + 1;
+        replier.stats.rendezvous = (replier.stats.rendezvous || 0) + 1;
+        const place = r.campName && distance(caller, camps[r.campIndex]) < 50 ? `在${r.campName}` : '';
+        this.addDecision(caller, 'rendezvous', `${place}与${replier.name}完成接应会合`);
+        this.addDecision(replier, 'rendezvous', `${place}接应到${caller.name}并会合`);
+        if (caller.tempBeacon?.callId === r.callId && caller.tempBeacon?.fromId === replier.id) caller.tempBeacon = null;
+        const callRec = this.helpCalls.get(r.callId);
+        const repRec = callRec?.replies.get(replier.id);
+        if (repRec) repRec.settled = true;
+        this._emit(caller.id, { t: 'toast', msg: `已与 ${replier.name} 会合，记入同行经历` });
+        this._emit(replier.id, { t: 'toast', msg: `已接应到 ${caller.name}，记入同行经历` });
+        this.broadcast({
+          t: 'event', kind: 'rendezvous', callId: r.callId,
+          callerId: caller.id, callerName: caller.name,
+          replierId: replier.id, replierName: replier.name,
+          campName: r.campName || null,
+        });
+        this.syncBoth(caller, replier);
+        continue;
+      }
+      keep.push(r);
+    }
+    this.pendingRendezvous = keep;
   }
   packTent(p, m) {
     const tent = p.tentId ? this.tents.get(p.tentId) : null;
@@ -1011,8 +1292,11 @@ export class Room {
     const owner = this.players.get(m.stoveOwnerId ?? p.id);
     return this.canUseStove(p, owner) && !this.stoveBusy(owner.id) ? owner : null;
   }
+  stoveUser(ownerId) {
+    return [...this.players.values()].find((q) => q.task && q.task.params?.stoveOwnerId === ownerId && ['cook', 'melt', 'dry'].includes(q.task.kind)) || null;
+  }
   stoveBusy(ownerId) {
-    return [...this.players.values()].some((q) => q.task && q.task.params?.stoveOwnerId === ownerId && ['cook', 'melt', 'dry'].includes(q.task.kind));
+    return !!this.stoveUser(ownerId);
   }
   inTent(p) {
     const tent = p.tentId ? this.tents.get(p.tentId) : null;
@@ -1110,6 +1394,7 @@ export class Room {
   cancelTask(p, reason = 'manual', silent = false) {
     if (!p.task) return;
     const task = p.task;
+    this.clearHelperOfBuilder(p);
     p.task = null;
     p.activity = p.down ? 'down' : p.activity === 'sleeping' || p.activity === 'busy' || p.activity === 'building' ? (this.inTent(p) ? 'inside' : 'idle') : p.activity;
     this.addDecision(p, 'interrupt', `中断${task.kind}：${reason}`);
@@ -1121,6 +1406,7 @@ export class Room {
   completeTask(p) {
     const task = p.task;
     if (!task) return;
+    this.clearHelperOfBuilder(p);
     p.task = null;
     const sim = this.simSec;
     try {
@@ -1284,7 +1570,7 @@ export class Room {
   // ---------------- 倒地、救援、撤离、终局 ----------------
   knockDown(p, cause = 'hypothermia', source = 'sim') {
     if (p.down || p.outcome || p.stage !== 'active') return;
-    this.unlink(p); this.releaseRope(p);
+    this.unlink(p); this.releaseRope(p); this.stopAssisting(p, 'downed');
     if (p.carryingId) this.dropCarry(p);
     if (p.carriedBy) this.dropCarry(this.players.get(p.carriedBy));
     if (p.task) this.cancelTask(p, 'downed', true);
@@ -1372,6 +1658,7 @@ export class Room {
     recompute(p);
     target.evac = { id: `evac-${this.seed}-${++this.serial}`, byId: p.id, byName: p.name, remainingSec: EVAC_SECONDS, durationSec: EVAC_SECONDS, startedSim: this.simSec };
     if (target.task) this.cancelTask(target, 'evacuating', true);
+    this.stopAssisting(target, 'evacuating');
     if (target.carryingId) this.dropCarry(target);
     if (target.carriedBy) this.dropCarry(this.players.get(target.carriedBy));
     target.activity = 'evacuating'; target.mv = 0;
@@ -1410,7 +1697,7 @@ export class Room {
   resolveOutcome(p, outcome, meta = {}) {
     if (p.outcome || p.stage === 'ended') return false;
     const nowSim = this.simSec;
-    this.unlink(p); this.releaseRope(p); this.dropCarry(p);
+    this.unlink(p); this.releaseRope(p); this.dropCarry(p); this.stopAssisting(p, 'ended');
     if (p.task) this.cancelTask(p, 'ended', true);
     p.down = null; p.evac = null;
     this.detachFromTent(p, { packIfEmpty: true, leaving: true });
@@ -1774,9 +2061,12 @@ export class Room {
     p.moveBudget = Math.max(0, p.moveBudget - dist);
     const y = Number.isFinite(m.y) ? m.y : heightAt(m.x, m.z);
     if (Math.abs(y - heightAt(m.x, m.z)) > 6.5) return false;
-    // 搭建中移动：取消并清理占位，无免费遮蔽。
+    // 搭建中或协助搭建中移动：取消并清理占位/协助状态，无免费遮蔽。
     if (p.task?.kind === 'build' && Math.hypot(m.x - p.task.params.x, m.z - p.task.params.z) > 0.65) {
       this.cancelTask(p, 'moved');
+    }
+    if (p.assistingId && dist > 0.35) {
+      this.stopAssisting(p, 'moved');
     }
     if (p.task && p.task.kind !== 'build') return false;
     p.x = m.x; p.z = m.z; p.y = y; p.ry = Number.isFinite(m.ry) ? m.ry : p.ry;
@@ -1871,6 +2161,7 @@ export class Room {
     if (p.hazardFlags?.pit) p.hazardFlags = { ...freshHazardFlags(), ...p.hazardFlags };
     p.injuries = p.injuries || []; p.stats = { ...freshStats(), ...(p.stats || {}) };
     p.stoveAccess = p.stoveAccess || []; p.track = p.track || []; p.decisions = p.decisions || [];
+    p.assistingId = null; p.assistingRun = null; p.helpCallId = null; p.helpKind = p.helpKind || 'wait'; p.tempBeacon = null;
     p.rescueLog = p.rescueLog || []; p.journal = p.journal || { clues: [], reported: [], memorialized: [] };
     recompute(p);
     room.players.set(p.id, p);

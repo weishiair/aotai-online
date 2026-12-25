@@ -322,7 +322,7 @@ function createRoomV13(mode) {
     if (t === 'join') {
       if (conn.player || conn.superseded) return;
       if (msg.protocol !== PROTOCOL) {
-        sendJSON(conn, { t: 'err', code: 'upgrade_required', msg: '服务器需要 v1.4 协议 3，请升级客户端并刷新；已停止自动重连' });
+        sendJSON(conn, { t: 'err', code: 'upgrade_required', msg: `服务器需要协议 ${PROTOCOL}，请升级客户端并刷新；已停止自动重连` });
         try { conn.socket.end(); } catch {}
         return;
       }
