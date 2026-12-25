@@ -30,7 +30,7 @@ export function steer(room,p,aim,dt,act,{steady=false,sprint=false}={}) {
   });
   const substeps=Math.ceil(dt/.05);
   const input={x:dx/len,z:dz/len,sprint:sprint&&!steady&&n.stamina>35};
-  const ctx={dt:dt/substeps,heightAt,surfaceHeightAt,storm:wx.phase==='storm'?1:wx.phase==='warning'?.35:0};
+  const ctx={dt:dt/substeps,heightAt,surfaceHeightAt,storm:wx.intensity};
   for (let i=0;i<substeps;i++) {
     const events=stepLocomotion(a,input,ctx);
     for (const ev of events) if (ev.type==='fall') act('slipFall',{severity:ev.severity,critical:ev.critical});

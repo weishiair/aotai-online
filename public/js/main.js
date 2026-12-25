@@ -412,11 +412,15 @@ function clearMotionOnly() { resetMotionLocal(); localActor.danger = 0; }
 function applyWeatherState(w) {
   if (!w) return;
   const phase = w.phase || 'sunny';
-  const target = phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
-  world.weather.target = target;
+  const intensity = Number.isFinite(w.intensity)
+    ? Math.max(0, Math.min(1, w.intensity))
+    : phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
+  world.weather.target = intensity;
   // Thicken the cloud layer before the warning. Keep the simulation's
   // warning and whiteout timers authoritative for both offline and online.
   world.weather.frontCloud = frontCover(phase, w.remainSec);
+  state.cloudBank = Number.isFinite(w.cloudBank) ? w.cloudBank : phase === 'warning' ? .45 : 0;
+  state.wind = climate?.direction ?? 1;
   state.weatherPhase = phase; state.weatherRemainSec = w.remainSec ?? 0; state.weatherRecvAt = performance.now();
   const manual = $('weatherBtn'), show = state.offline || allowManualWeather;
   const storm = phase === 'storm';
@@ -424,6 +428,8 @@ function applyWeatherState(w) {
   if (manual && manual.getAttribute('aria-pressed') !== String(storm)) manual.setAttribute('aria-pressed', String(storm));
   if (manual && manual.hidden === !!show) manual.hidden = !show;
 }
+// Compatibility alias used by the browser harness and older local Windows helpers.
+function applyWeatherMsg(w) { applyWeatherState(w); }
 let allowManualWeather = false;
 
 // ---------------- 网络与离线事件处理 ----------------
@@ -1194,8 +1200,8 @@ function openCampDialog() {
 function localPreviewRoom() {
   return {
     simSec:run?.simSec, dayAt:()=>run?.day,
-    weatherIntensity: () => (state.weatherPhase === 'storm' ? 1 : state.weatherPhase === 'warning' ? 0.28 : 0),
-    weatherAt: () => ({ phase: state.weatherPhase, intensity: state.weatherPhase === 'storm' ? 1 : 0 }),
+    weatherIntensity: () => world.weather.target,
+    weatherAt: () => ({ phase: state.weatherPhase, intensity: world.weather.target }),
     occupancy: () => (run?.allTents || []).map((t) => ({ ...t, ownerId: t.ownerId })),
   };
 }
@@ -2072,14 +2078,15 @@ function updateRemotes(dt, now) {
     if (isDown !== r.downed) { r.downed = isDown; setDowned(h, isDown, tp.down?.cause === 'fall' ? 'fall' : 'cold'); }
     if (isDown) { animateHiker(h, dt, 0); continue; }
     if (tentOwnerNear) continue;
-    const speed = Math.hypot(h.root.position.x - r.lastX, h.root.position.z - r.lastZ) / Math.max(dt, 1e-4);
+    const measuredSpeed = Math.hypot(h.root.position.x - r.lastX, h.root.position.z - r.lastZ) / Math.max(dt, 1e-4);
     r.lastX = h.root.position.x; r.lastZ = h.root.position.z;
     h.fallLeft = tp.fallLeft || 0; h.sliding = !!tp.sliding; h.injured = !!tp.injured;
     h.steady = !!tp.steady;
     h.sprinting = tp.mv === 2;
     h.hasPoles = tp.tool !== 'none';
     h.fatigue = tp.fatigue || 0; h.reducedMotion = reduceMotion.matches;
-    r.speed=Math.min(speed,20);
+    const targetSpeed = Number.isFinite(tp.motionSpeed) ? tp.motionSpeed : measuredSpeed;
+    r.speed = THREE.MathUtils.damp(r.speed, Math.min(targetSpeed, 80), 6, dt);
     animateHiker(h, dt, r.speed, tp.slope || 0, Math.max(world.weather.mix,world.weather.crosswind), !!tp.airborne);
   }
 }
@@ -2096,7 +2103,7 @@ function encounterView() {
 }
 function sendPosNow() {
   if (!run?.runId || run.tentId || state.offline || state.disconnected || state.finished || state.downed || state.spectating) return;
-  net.send({ t: 'pos', runId: run.runId, view: encounterView(), x: +state.pos.x.toFixed(2), y: +state.pos.y.toFixed(2), z: +state.pos.z.toFixed(2), ry: +state.ry.toFixed(3), mv: state.insideTent ? 3 : localActor.sprinting ? 2 : 1, sprint: localActor.sprinting, steady: state.steady, sliding: !!localActor.sliding, airborne: !localActor.grounded, slope: localActor.lastSlope || 0, sampleMs: Math.round(performance.now()) });
+  net.send({ t: 'pos', runId: run.runId, view: encounterView(), x: +state.pos.x.toFixed(2), y: +state.pos.y.toFixed(2), z: +state.pos.z.toFixed(2), ry: +state.ry.toFixed(3), mv: state.insideTent ? 3 : localActor.sprinting ? 2 : 1, sprint: localActor.sprinting, steady: state.steady, sliding: !!localActor.sliding, airborne: !localActor.grounded, slope: localActor.lastSlope || 0, motionSpeed: +Math.max(0, localActor.speed || 0).toFixed(3), sampleMs: Math.round(performance.now()) });
 }
 
 let lastSoloPosMs = 0;
@@ -2154,7 +2161,7 @@ function updateLocal(dt) {
     action('leaveTent', {}, { force: true });
   }
 
-  const storm = state.weatherPhase === 'storm' ? 1 : state.weatherPhase === 'warning' ? 0.35 : 0;
+  const storm = world.weather.target;
   const wasFall = localActor.fallLeft, wasSlide = localActor.sliding;
   localActor.pos = state.pos;
   localActor.steady = state.steady;
@@ -2285,7 +2292,7 @@ function updateHUDFrame(dt, now) {
   $('stationPrompt').toggleAttribute('hidden',mapView.isOpen() || targetAction?.k !== 'finish');
 
   // 环境暗角与雾
-  const frost = Math.max(world.weather.mix, Math.max(0, (36 - state.temp) / 6) * 0.85, (s.hazardEffects?.visibilityMul ?? 1) < 1 ? 0.4 : 0);
+  const frost = Math.max(world.weather.mix, Math.max(0, (36 - state.temp) / 6) * 0.85, world.weather.whiteout * .4);
   $('stormFx').style.opacity = Math.min(0.92, frost).toFixed(3);
 }
 
@@ -2435,7 +2442,7 @@ function tick(frameTime) {
   const modeTime = MODES[state.mode];
   const {isNight, timeOfDay} = v13Day(modeTime, storySec, modeTime.startTod);
   const departingLight = recovered.update(state, storySec, dt, camera, isNight);
-  scenery.update(state, legacyStory, remotes, frameTime / 1000, dt, storySec, departingLight, isNight);
+  scenery.update(state, legacyStory, remotes, frameTime / 1000, dt, storySec, departingLight, isNight, localActor);
   updateCamera(dt); updateHeadlamp(dt);
   world.syncDayTime(timeOfDay, modeTime.dayLen);
   world.weather.mode = state.mode;

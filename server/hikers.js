@@ -21,7 +21,7 @@ export function stepHiker(bot, mode, phase, dt) {
     };
   }
   const a = bot.walker;
-  const storm = phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
+  const storm = typeof phase === 'number' ? phase : phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
   if (a.danger > 0.25 || a.sliding) a.careful = 5;
   if (a.recover) a.careful = 28;
   a.steady = a.careful > 0;

@@ -60,6 +60,8 @@ if (targets.has('rules')) {
   runStep('rules:controls', NODE, ['scripts/v13/test-controls.mjs']);
   runStep('rules:fork-F01', NODE, ['scripts/v13/test-fork-scenarios.mjs']);
   runStep('rules:coop-replay', NODE, ['scripts/v13/test-coop-replay.mjs']);
+  runStep('rules:gait', NODE, ['scripts/v14/test-gait.mjs']);
+  runStep('rules:local-client', NODE, ['scripts/v14/test-local-client.mjs']);
 }
 
 if (targets.has('room')) {

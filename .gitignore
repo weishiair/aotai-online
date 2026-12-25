@@ -12,10 +12,12 @@ __pycache__/
 *.py[cod]
 .venv/
 
-# 根目录的发行包、交接包和本地运行时
+# 根目录的发行包、交接包、本地构建产物、参考资料和本地运行时
 /*.zip
 /*.tar.gz
+/dist/
 /runtime/
+/ziliao/
 
 # 旧版原始测试日志含本机路径和局域网地址
 /docs/tests/*.txt

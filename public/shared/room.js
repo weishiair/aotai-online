@@ -1785,7 +1785,8 @@ export class Room {
     p.view = readView(p, m.view);
     p.lastPos = this.wallNow();
     p.lastSlope = Number.isFinite(m.slope) ? clamp(m.slope, -2, 2) : 0;
-    p.motion = { sprinting: rush, steady: !!m.steady, sliding: !!m.sliding, airborne: !!m.airborne, at: this.simSec };
+    const reportedSpeed = Number.isFinite(m.motionSpeed) ? clamp(m.motionSpeed, 0, maxSpeed) : 0;
+    p.motion = { sprinting: rush, steady: !!m.steady, sliding: !!m.sliding, airborne: !!m.airborne, speed: reportedSpeed, at: this.simSec };
     if (dist > 0.005) {
       p.lastMoveSim = this.simSec; p.activity = p.task ? p.activity : this.inTent(p) ? 'inside' : 'walking';
       p.stats.distanceUnits += dist;
@@ -1821,11 +1822,11 @@ export class Room {
     // 仅向其他玩家发送定位与表现字段；队友额外收到摘要。
     for (const q of this.players.values()) {
       if (q === p || q.stage === 'expired') continue;
-      this._emit(q.id, { t: 'pos', ...brief(p, q, false), sampleMs: Math.round(performanceSafeNow()) });
+      this._emit(q.id, { t: 'pos', ...brief(p, q, false), motionSpeed: p.motion?.speed || 0, sampleMs: Math.round(performanceSafeNow()) });
     }
     if (p.carryingId) {
       const c = this.players.get(p.carryingId);
-      if (c) for (const q of this.players.values()) if (q !== p && q !== c && q.stage !== 'expired') this._emit(q.id, { t: 'pos', ...brief(c, q, false) });
+      if (c) for (const q of this.players.values()) if (q !== p && q !== c && q.stage !== 'expired') this._emit(q.id, { t: 'pos', ...brief(c, q, false), motionSpeed: c.motion?.speed || 0 });
     }
     return true;
   }

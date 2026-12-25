@@ -483,7 +483,7 @@ export function initWorld(container) {
   }
 
   // ---------------- 天气状态 ----------------
-  // target 由 main.js 按三段式天气写入：0（sunny）/ 0.35（warning 薄雾起风）/ 1（storm 白毛风）。
+  // target 跟随房间连续采样值。手动切换或观战跳转时也避免画面闪变。
   // 下方 update() 中的 mix 以 dt/3 的速率线性逼近 target，对 [0, 1] 内任意目标值都适用，无需新增机制。
   const weather = { mode:'trek', simSec:0, seed:0, label:'晴', frontCloud:0, mix:0, target:0, whiteout:0, thunder:0, crosswind:0 };
   const cStormFog = new THREE.Color(STORM.fog);

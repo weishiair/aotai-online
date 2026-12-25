@@ -115,7 +115,8 @@ export function createHiker(color, name, loadout = 'balanced') {
   root.add(tag);
   return {
     ...outfit, root, tag, name, color, loadout, phase: 0, stride: 0,
-    windPhase: Math.random()*Math.PI*2, bubble: null, flight: 0, landing: 0, drive: 0
+    windPhase: Math.random()*Math.PI*2, breathPhase: Math.random()*Math.PI*2,
+    bubble: null, flight: 0, landing: 0, drive: 0
   };
 }
 
@@ -211,6 +212,9 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const air = hiker.flight;
   const absorb = Math.sin(Math.PI*(1-hiker.landing)) * hiker.landing * (1-air);
   const stride = hiker.stride * (1-air);
+  hiker.breathPhase = (hiker.breathPhase || 0) + dt * (1.35 + stride * .35);
+  const breath = Math.sin(hiker.breathPhase);
+  const idle = (1 - hiker.stride) * (1 - air) * reduced;
   const running = hiker.sprinting ?? (speed>7);
   hiker.drive = damp(hiker.drive, moving && running && !cautious && !airborne ? 1 : 0, 12, dt);
   const run = hiker.drive;
@@ -228,12 +232,14 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const dip = absorb * (.17 + .06*load) * reduced;
   upper.rotation.x = damp(upper.rotation.x, lean + stride*(.06 + climb*.32 + run*.11 - descent*.14)
     + windMix*.068 + dip + air*.09, 12, dt);
-  upper.rotation.y = (.10 + .032*run) * swing * reduced;
-  upper.rotation.z = (hiker.imbalance||0)*.28 + limp*.15 + .038*Math.sin(phase)*stride*reduced;
-  upper.position.y = 1.035 + ((.008+tired*.015)*Math.sin(wind*.64)+(hiker.wet||0)*.009*Math.sin(wind*5))*reduced;
+  upper.rotation.y = (.10 + .032*run) * swing * reduced + idle * .012 * Math.sin(hiker.breathPhase * .5);
+  upper.rotation.z = (hiker.imbalance||0)*.28 + limp*.15 + .038*Math.sin(phase)*stride*reduced
+    + idle * .009 * Math.sin(hiker.breathPhase * .5 + .8);
+  upper.position.y = 1.035 + ((.008+tired*.015)*Math.sin(wind*.64)+(hiker.wet||0)*.009*Math.sin(wind*5))*reduced
+    + idle * .012 * breath;
   body.position.x = -.038*Math.sin(phase)*stride*body.scale.y*reduced;
   const hipOffset = -.018 - limp*.08 - (hiker.sliding ? .22 : 0) - dip
-    - (cautious ? .052 : 0)*stride - (.059+run*.025)*swing*swing;
+    - (cautious ? .052 : 0)*stride - (.059+run*.025)*swing*swing + idle * .004 * breath;
   body.position.y = hipOffset * body.scale.y;
   // 背包滞后于躯干转动，重装摆幅更小。
   bag.rotation.z = damp(bag.rotation.z, -(.064-.033*load)*swing*reduced, 9, dt);

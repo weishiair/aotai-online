@@ -47,13 +47,14 @@ export function travellers(scene, disposeHiker, surface = groundY) {
       const ahead = routePointByDist(pos.s + 1),
         behind = routePointByDist(pos.s - 1);
       const heading = Math.atan2(ahead.x - behind.x, ahead.z - behind.z);
+      const slope = (surface(ahead.x, ahead.z) - surface(behind.x, behind.z)) / 2;
       const face = plan.face ?? heading;
       const turn = Math.min(1, Math.max(0, (elapsed - 2.9) / 1.1));
       const initial = plan.yaw ?? face;
       const yaw = initial + Math.min(1, elapsed) * Math.atan2(Math.sin(face - initial), Math.cos(face - initial));
       h.root.rotation.y = yaw + turn * Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw));
       h.fatigue = Math.max(0, 100 - elapsed * 25);
-      animateHiker(h, dt, pos.speed);
+      animateHiker(h, dt, pos.speed, slope, 0.15);
       h.headlamp.visible = isNight && plan.kind === 'light';
       if (h.headlamp.visible && range < closest) {
         h.headlamp.material.emissiveIntensity = 2.4;

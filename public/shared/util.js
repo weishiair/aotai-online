@@ -16,3 +16,8 @@ export function plain(value) {
 export function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(plain(value)));
 }
+
+export function smooth01(value) {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+}

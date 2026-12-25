@@ -60,7 +60,20 @@ export class Net {
     this.emit('fatal',msg);
   }
   open() {
-    const url=(location.protocol==='https:'?'wss://':'ws://')+location.host;
+    const configured = window.AOTAI_SERVER || new URLSearchParams(location.search).get('server') || '';
+    let url;
+    try {
+      const target = new URL(configured || location.href, location.href);
+      if (target.protocol === 'http:') target.protocol = 'ws:';
+      else if (target.protocol === 'https:') target.protocol = 'wss:';
+      if (!['ws:', 'wss:'].includes(target.protocol)) throw Error('invalid websocket endpoint');
+      target.search = '';
+      target.hash = '';
+      url = target.toString().replace(/\/$/, '');
+    } catch {
+      this._stop({code:'invalid_endpoint',msg:'联机服务地址无效，请检查本地客户端启动参数。'});
+      return;
+    }
     let ws;
     try { ws=new WebSocket(url); } catch { this._lost(null,'open'); return; }
     this.ws=ws;

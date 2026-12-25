@@ -1,5 +1,6 @@
 // The shaded band on the map, the stones and the server use identical
 // coordinates. A larger radius is only used for advance warning.
+import { smooth01 } from './util.js';
 import { headingAt, byId } from './mountain.js';
 
 export function rockLane(event) {
@@ -32,4 +33,17 @@ export function inHazard(event,p) {
 }
 export function nearHazard(event,p) {
   return (event.x-p.x)**2+(event.z-p.z)**2 <= (event.radius*1.25)**2;
+}
+
+// The outer fringe is perceptible before the hazard starts pushing the
+// player. Physical effects stay within the marked radius and active time.
+export function windStrength(event, p, now, preview = false) {
+  const r = Math.hypot(p.x - event.x, p.z - event.z) / event.radius;
+  const edge = preview ? 1.25 : 1;
+  const distanceMix = smooth01((edge - r) / (edge - .57));
+  const age = now - event.start - event.warningSec;
+  const rise = preview
+    ? .42 * smooth01((now - event.start) / event.warningSec) + .58 * smooth01(age / 3)
+    : smooth01(age / 1.4);
+  return distanceMix * rise * smooth01((event.end - now) / 5);
 }

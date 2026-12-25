@@ -1,3 +1,4 @@
+import { smooth01 } from './util.js';
 import { SX } from './mountain.js';
 // A front takes at most 68 s to cross the western ridge and the river camp.
 export function front(seed, epoch, mode) {
@@ -57,16 +58,23 @@ export function sampleV13(f, simSec, p = { x: 0, z: 0 }) {
   const period = f.period || f.clearSec + f.warningSec + f.stormSec;
   // A front that has yet to reach this valley has no previous storm.
   const t = local < 0 && f.manualAtSim == null ? local : ((local % period) + period) % period;
-  let phase, remainSec, intensity;
+  // Keep forecasts and warnings on their original clock. Wind builds across
+  // the warning, peaks inside the storm and dies away before the next cycle.
+  const onset = f.clearSec + f.warningSec;
+  const warning = smooth01((t - f.clearSec) / f.warningSec);
+  const intensity = (.45 * warning + .55 * smooth01((t - onset) / 12))
+    * smooth01((period - t) / 20);
+  let phase, remainSec;
   if (t < f.clearSec) {
-    phase = 'sunny'; remainSec = f.clearSec - t; intensity = 0;
+    phase = 'sunny'; remainSec = f.clearSec - t;
   } else if (t < f.clearSec + f.warningSec) {
-    phase = 'warning'; remainSec = f.clearSec + f.warningSec - t; intensity = 0.28;
+    phase = 'warning'; remainSec = f.clearSec + f.warningSec - t;
   } else {
-    phase = 'storm'; remainSec = period - t; intensity = 1;
+    phase = 'storm'; remainSec = period - t;
   }
   return {
     phase, on: phase === 'storm', intensity: +intensity.toFixed(3),
+    cloudBank: +((warning * (1 - smooth01((t - onset) / 9)))).toFixed(3),
     remainSec: Math.max(0, Math.ceil(remainSec)), cycle: Math.max(0, Math.floor(local / period)),
     localSec: +local.toFixed(2), periodSec: period,
   };

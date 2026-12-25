@@ -1,5 +1,5 @@
 // 路途危险：由房间种子、地形区域、模拟时间与事件 ID 驱动；客户端只做表现。
-import { inHazard, nearHazard } from './hazard-shape.js';
+import { inHazard, nearHazard, windStrength } from './hazard-shape.js';
 import { project } from './progress.js';
 import { addInjury } from './needs.js';
 import { HAZARD_REGIONS, HAZARD_BY_KIND, hazardPlan, hazardPhaseAt } from './sites.js';
@@ -61,26 +61,28 @@ export function applyHazards(room, p, dt, ctx) {
       flags.notices[key] = true;
       notices.push({ eventId: ev.id, kind: ev.kind, text });
     };
+    const wind = ev.kind === 'whiteout' || ev.kind === 'crosswind'
+      ? windStrength(ev, p, room.simSec) : 0;
     if (ev.kind === 'whiteout') {
-      effects.visibilityMul = Math.min(effects.visibilityMul, 0.34);
+      effects.visibilityMul = Math.min(effects.visibilityMul, 0.34 + .66 * (1 - wind));
       const safe = inTent || !ctx.moving || ctx.steady || ctx.nearTeammate || ctx.followingTracks;
       if (!safe) {
         const tr = project(p);
         const dx = (tr.branch ? -1 : 1) * 0.36 * (ev.seed % 2 ? 1 : -1);
-        effects.driftX += dx * 0.45;
-        effects.driftZ += dx * 0.32;
-        effects.paceMul *= 0.74;
-        effects.energyDrainMul *= 1.16;
+        effects.driftX += dx * 0.45 * wind;
+        effects.driftZ += dx * 0.32 * wind;
+        effects.paceMul *= 1 - .26 * wind;
+        effects.energyDrainMul *= 1 + .16 * wind;
         once('whiteout:' + ev.id, '白毛风遮蔽路标：停步、查图，或跟随队友与足迹。');
       }
     } else if (ev.kind === 'crosswind') {
       const safe = inTent || ctx.sheltered || ctx.steady || !ctx.moving;
       if (!safe) {
-        effects.driftZ += (ev.seed % 2 ? 1 : -1) * 0.34;
-        effects.imbalanceMul *= 1.42;
-        effects.staminaDrainMul *= 1.12;
+        effects.driftZ += (ev.seed % 2 ? 1 : -1) * 0.34 * wind;
+        effects.imbalanceMul *= 1 + .42 * wind;
+        effects.staminaDrainMul *= 1 + .12 * wind;
         once('cross:' + ev.id, '山脊横风推偏脚步：切稳步、停步或绕走背风支路。');
-      } else if (ctx.steady) effects.imbalanceMul *= 0.8;
+      } else if (ctx.steady) effects.imbalanceMul *= 1 - .2 * wind;
     } else if (ev.kind === 'rockfall') {
       if (!inTent && !flags.hits[ev.id]) {
         flags.hits[ev.id] = 'hit';

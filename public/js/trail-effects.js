@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {rollingGranite} from './terrain.js';
 import {heightAt} from '../shared/height.js';
-import {rockLane, lanePoint, pitRadius, inHazard, nearHazard} from '../shared/hazard-shape.js';
+import {rockLane, lanePoint, pitRadius, inHazard, windStrength} from '../shared/hazard-shape.js';
 import {hazardPhaseAt} from '../shared/sites.js';
 
 // Drape hazard warnings over the terrain instead of floating a flat ring at
@@ -125,12 +125,9 @@ export function trailEffects(scene) {
       const phase=hazardPhaseAt(h,now);
       if((phase!=='active' && phase!=='warning') ||
         (center.x-h.x)**2+(center.z-h.z)**2>(h.radius+190)**2) continue;
-      const inside=inHazard(h,center);
-      if(h.kind==='whiteout' && inside && phase==='active')air.whiteout=1;
-      if(h.kind==='ice' && inside && phase==='active')air.ice=true;
-      if((h.kind==='thunder'||h.kind==='crosswind') && nearHazard(h,center)){
-        const intensity=inside && phase==='active'?1:inside?.55:.3;
-        air[h.kind]=Math.max(air[h.kind],intensity);
+      if(h.kind==='ice' && inHazard(h,center) && phase==='active')air.ice=true;
+      if(h.kind==='whiteout'||h.kind==='thunder'||h.kind==='crosswind'){
+        air[h.kind]=Math.max(air[h.kind],windStrength(h,center,now,true));
       }
       let g=live.get(h.id);
       if(!g){g=patch(h);live.set(h.id,g);scene.add(g)}

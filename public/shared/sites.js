@@ -7,7 +7,7 @@ function near(s, dx = 0, dz = 0) {
   const p = routePointByDist(s);
   return { x: +(p.x + dx).toFixed(2), z: +(p.z + dz).toFixed(2), s: +s.toFixed(1) };
 }
-function hash(seed, str) {
+export function hash(seed, str) {
   let h = (seed ^ 0x811c9dc5) >>> 0;
   for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0;
   h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13;

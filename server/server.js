@@ -48,7 +48,7 @@ function dayState() {
   };
 }
 
-import { sampleV13, v13Front, manualV13, v13Day } from '../public/shared/weather.js';
+import { v13Front, manualV13, v13Day } from '../public/shared/weather.js';
 import { Room, brief, snapshot } from '../public/shared/room.js';
 import { stepHiker } from './hikers.js';
 import { initHeightField } from '../public/shared/height.js';
@@ -413,7 +413,7 @@ function createRoomV13(mode) {
     }
     setInterval(() => {
       for (const b of bots) {
-        const tp = stepHiker(b, mode, sampleV13(room.front, room.simSec, b).phase, 0.1);
+        const tp = stepHiker(b, mode, room.weatherIntensity(b), 0.1);
         const out = { t: 'pos', id: b.id, sampleMs: Date.now(), x: b.x, y: b.y, z: b.z, ry: b.ry, mv: b.mv, fallLeft: b.fallLeft, injured: b.injured, bot: true };
         if (tp) out.tp = true;
         room.broadcast(out);

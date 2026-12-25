@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MODES } from '/shared/catalog.js';
 import { encounterYaw, walkingPoint } from '/shared/encounters.js';
+import { bootPrints, footprintMatrix } from './footprints.js';
 import { aiVisibility, placeHikerBubble } from './ai-visibility.js';
 import { groundY } from './relief.js';
 import { HUMAN_SCALE, createHiker, animateHiker, showBubble, setCamping } from './player.js';
@@ -64,19 +65,12 @@ export function field(scene, camera, surface = groundY) {
     stones.setMatrixAt(i, transform.makeTranslation(x, groundY(x, z) + 0.12, z));
   }
   scene.add(stones);
-  const tracks = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.145, 0.026, 0.34),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, color: 0x4c3c31 }),
-    84,
-  );
+  const tracks = bootPrints(84);
   tracks.frustumCulled = false;
-  tracks.count = 0;
+  tracks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(tracks);
-  const prints = [],
-    last = new Map(),
-    foot = new THREE.Object3D();
-  let step = 0,
-    stamp = -1;
+  const prints = [], last = new Map();
+  let stamp = -1;
   const arrows = new THREE.Group();
   scene.add(arrows);
   const tip = new THREE.ConeGeometry(0.18, 0.65, 5).rotateX(Math.PI / 2);
@@ -113,54 +107,67 @@ export function field(scene, camera, surface = groundY) {
         float mask=smoothstep(.14,.5,h)*(1.-smoothstep(.58,.79,h));
         mask*=smoothstep(0.,.23,min(vUv.x,1.-vUv.x));
         vec3 col=mix(vec3(.081,.119,.169),vec3(.62,.73,.84),smoothstep(.39,.69,h+swirl*.11));
-        gl_FragColor=vec4(col*uDay,mask*mix(.45,.94,uPhase));
+        gl_FragColor=vec4(col*uDay,mask*uPhase*.94);
         #include <colorspace_fragment>
       }`
   }));
   bank.rotation.y=Math.PI/2;
   bank.visible=false;
   scene.add(bank);
-  function trace(id, p, yaw, t) {
+  function trace(id, p, t, running) {
     const prev = last.get(id);
-    if (prev && distance(p, prev) < 0.8) return;
-    last.set(id, { x: p.x, z: p.z });
-    const side = step++ % 2 ? 0.16 : -0.16;
-    prints.push({ x: p.x + side * Math.cos(yaw), z: p.z - side * Math.sin(yaw), yaw, t });
-    if (prints.length > 84) prints.shift();
+    if (!prev || distance(prev, p) > 5) {
+      last.set(id, { x: p.x, z: p.z, side: 1, step: 0 });
+      return;
+    }
+    const d = distance(prev, p);
+    const stride = ((running ? .96 : .68) + .055 * Math.sin(prev.step * 2.7)) * HUMAN_SCALE;
+    if (d < stride) return;
+    const dx = (p.x - prev.x) / d, dz = (p.z - prev.z) / d;
+    for (let left = d; left >= stride; left -= stride) {
+      prev.x += dx * stride; prev.z += dz * stride;
+      const side = prev.side, n = ++prev.step;
+      prev.side = -side;
+      const spread = side * (.112 + .019 * Math.sin(n * 1.4)) * HUMAN_SCALE;
+      const yaw = Math.atan2(dx, dz) + side * .104 + .044 * Math.sin(n * 1.8);
+      const matrix = footprintMatrix(surface, prev.x + dz * spread, prev.z - dx * spread, yaw, side, HUMAN_SCALE);
+      prints.push({ matrix, t, strength: .46 + .085 * Math.sin(n * 3.6) });
+      if (prints.length > 84) prints.shift();
+    }
   }
-  function update(a, e, remotes, t, dt, simSec, departingLight, isNight) {
+  function update(a, e, remotes, t, dt, simSec, departingLight, isNight, actor) {
     stones.visible = a.mode === 'roam';
     forkSign.visible = a.nav && distance(a.pos, p) < 42;
     descentSign.visible = a.nav && distance(a.pos, q) < 52;
-    const warning = a.weatherPhase === 'warning';
-    bank.visible=warning;
-    if(warning){
-      const left=Math.max(0,a.weatherRemainSec-(t-a.weatherRecvAt/1000));
-      const u=bank.material.uniforms;
-      u.uPhase.value=1-Math.min(1,left/25);
-      u.uRoll.value=t;
-      u.uDay.value=.15+.85*scene.fog.color.g;
-      bank.position.set(a.pos.x-(a.wind||1)*(22+left*3.8),a.pos.y+17,a.pos.z);
+    const u = bank.material.uniforms;
+    u.uPhase.value = THREE.MathUtils.damp(u.uPhase.value, a.cloudBank || 0, 2, dt);
+    bank.visible = u.uPhase.value > .001;
+    if (bank.visible) {
+      u.uRoll.value = t;
+      u.uDay.value = .15 + .85 * scene.fog.color.g;
+      bank.position.set(a.pos.x - (a.wind || 1) * (22 + 95 * (1 - u.uPhase.value)), a.pos.y + 17, a.pos.z);
     }
     if (t - stamp > 0.075) {
       stamp = t;
-      if (a.grounded && !a.sliding && !a.fallLeft && !a.downed) trace(0, a.pos, a.ry, t);
-      for (const [id, r] of remotes) if (r.t.mv === 1 && distance(a.pos, r.t) < 42) trace(id, r.t, r.t.ry, t);
+      const grounded = actor ? actor.grounded && !actor.sliding && !actor.fallLeft : a.grounded && !a.sliding && !a.fallLeft;
+      if (grounded && !a.downed && !a.insideTent)
+        trace(0, a.pos, t, actor?.sprinting);
+      else last.delete(0);
+      for (const [id, r] of remotes) {
+        const pos = r.hiker.root.position;
+        if ((r.t.mv === 1 || r.t.mv === 2) && !r.t.sliding && !r.t.airborne && distance(a.pos, pos) < 42)
+          trace(id, pos, t, r.t.mv === 2);
+        else last.delete(id);
+      }
       for (const id of last.keys()) if (id && !remotes.has(id)) last.delete(id);
       while (prints.length && t - prints[0].t > 22) prints.shift();
       tracks.count = prints.length;
-      prints.forEach(({ x, z, yaw, t: born }, i) => {
-        const fade = Math.min(1, (22 - t + born) / 7);
-        foot.position.set(x, groundY(x, z) + 0.032, z);
-        foot.rotation.set(0, yaw, 0);
-        foot.rotateX(
-          -Math.atan((groundY(x + 0.2 * Math.sin(yaw), z + 0.2 * Math.cos(yaw)) - groundY(x, z)) * 5),
-        );
-        foot.scale.setScalar(fade * HUMAN_SCALE);
-        foot.updateMatrix();
-        tracks.setMatrixAt(i, foot.matrix);
+      const ink = tracks.geometry.attributes.strength;
+      prints.forEach(({ matrix, t: born, strength }, i) => {
+        tracks.setMatrixAt(i, matrix);
+        ink.setX(i, strength * (1 - THREE.MathUtils.smoothstep(t - born, 11, 22)));
       });
-      tracks.instanceMatrix.needsUpdate = true;
+      ink.needsUpdate = tracks.instanceMatrix.needsUpdate = true;
     }
     guest.root.visible = !!e && !e.done && e.kind !== 'sun';
     aimBeam(departingLight);
