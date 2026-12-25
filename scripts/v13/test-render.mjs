@@ -69,7 +69,7 @@ try {
     await page.waitForFunction(()=>probe.story?.walking,null,{timeout:3000});
     await page.waitForTimeout(600);
     const before=await page.evaluate(()=>samples.length);
-    await page.evaluate(()=>probe.solo.advance(12));
+    await page.evaluate(()=>probe.solo.advance(probe.story.walkSec));
     await page.waitForTimeout(600);
     assert.deepEqual(errors,[]);
     assert.ok(await page.evaluate(before=>!probe.story.walking && samples.length>before,before));

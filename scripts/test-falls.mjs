@@ -6,7 +6,8 @@ import { routePointByDist as point } from '../public/shared/mountain.js';
 import { survive } from '../public/shared/survival.js';
 import { stepHiker } from '../server/hikers.js';
 
-function ridge(mode, fps, response, start = 1602) {
+// Steep approach between the lake and the summit on the v1.4.3 game map.
+function ridge(mode, fps, response, start = 6303) {
   const a = actor('balanced', mode);
   a.tool = 'poles';
   a.pos = point(start);
@@ -84,12 +85,14 @@ for (const mode of ['roam', 'trek', 'extreme']) {
   assert.equal(a.critical, mode !== 'roam');
 }
 for (const mode of ['trek', 'extreme']) {
-  const bot = { s: 1602, loadout: 'balanced' };
-  const seen = new Set();
+  const bot = { s: 2650, loadout: 'balanced' };
+  let braced = false;
   for (let i = 0; i < 360; i++) {
     stepHiker(bot, mode, i < 80 ? 'storm' : 'sunny', 0.1);
-    seen.add(bot.mv);
+    braced ||= bot.walker.steady;
+    assert.equal(bot.mv, 1);
+    assert.equal(bot.injured, false);
   }
-  assert.ok(seen.has(6) && seen.has(5) && bot.mv === 1 && !bot.injured);
+  assert.ok(braced && !bot.walker.steady && bot.s > 2650);
 }
-console.log('PASS 制动、稳步、跳落、扭伤限制、搀扶、休养、背景行者恢复');
+console.log('PASS 制动、稳步、跳落、扭伤限制、搀扶、休养、背景行者遇险稳步并恢复行走');

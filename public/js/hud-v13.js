@@ -2,7 +2,7 @@
 import {ACTIVITY_LABEL,describeRescue} from './labels.js';
 import {v13Day} from '/shared/weather.js';
 import { STAGES, formatStamp, stamp, goal } from '/shared/progress.js';
-import { WAYPOINTS, ROUTE_SAMPLES, ROUTE_KM, ALT_SCALE, byId, branches, WORLD_W, WORLD_D } from '/shared/mountain.js';
+import { WAYPOINTS, ALL_LANDMARKS, ROUTE_SAMPLES, ROUTE_KM, ALT_SCALE, byId, branches, WORLD_W, WORLD_D } from '/shared/mountain.js';
 import { nearHazard, inHazard } from '/shared/hazard-shape.js';
 import { hazardPhaseAt } from '/shared/sites.js';
 import { reliefTile } from './atlas.js';
@@ -151,7 +151,7 @@ export function reliefCanvas() {
   ctx.strokeStyle = '#ffcb8e'; ctx.lineWidth = 1.8; ctx.beginPath();
   for (const [x, , z, s] of ROUTE_SAMPLES) {
     ctx.lineTo(wx(x), wz(z));
-    if (s === byId.lake.s) {
+    if (s === byId.summit.s) {
       ctx.stroke();ctx.beginPath();ctx.moveTo(wx(x),wz(z));ctx.strokeStyle='#83e3cd';
     }
   }
@@ -303,12 +303,11 @@ function countdownSeconds(value) {
 export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
   if (!s) return;
   let best = null, bd = 90;
-  for (const w of WAYPOINTS) {
-
+  for (const w of ALL_LANDMARKS) {
     const d = Math.hypot(w.x - pos.x, w.z - pos.z);
     if (d < bd) { bd = d; best = w; }
   }
-  setText($('wpName'), best ? best.name : '山野中');
+  setText($('wpName'), best ? (best.alias ? `${best.name}（${best.alias}）` : best.name) : '山野中');
   setText($('stageName'), STAGES[s.progress?.stage] ?? '入山');
   for (const seal of $('stageStrip').querySelectorAll('[data-seal]')) {
     const done = s.progress?.milestones?.[seal.dataset.seal];
@@ -420,7 +419,7 @@ export function showFinish(s, meta = {}) {
   $('finishTeamStatus').textContent = r.teamStatus ? `同行判定：${r.teamStatus}${r.partnerOutcome ? `（同伴：${outcomeLabel(r.partnerOutcome)}）` : ''}` : s.team ? '同行判定：同伴尚未结束（待定）' : '独行结算';
   $('finishTime').textContent = fmtTime(s.activitySec ?? r.seconds);
   $('walkedDistance').textContent = ((s.stats?.distanceUnits || 0)*ALT_SCALE / 1000).toFixed(2)+' km';
-  $('tripSeals').replaceChildren(...[['summit','拔仙台'],['lake','大爷海'],['home','报平安']].map(([key,label])=>{
+  $('tripSeals').replaceChildren(...[['lake','大爷海'],['summit','拔仙台'],['home','报平安']].map(([key,label])=>{
     const item=document.createElement('div'),b=document.createElement('b');
     const seal=s.progress?.milestones?.[key];
     b.textContent = label;
@@ -494,19 +493,28 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
     for (const id of clues) {
       const node = STORY_NODE_BY_ID[id] || ENV_TRACES.find((t) => t.id === id);
       if (!node) continue;
-      const key = node.story || 'traces';
+      const key = node.source ? 'records' : node.story || 'traces';
       (byStory[key] ||= []).push({ node, id });
     }
     const parts = [];
     for (const [storyId, list] of Object.entries(byStory)) {
+      if (storyId === 'records') {
+        parts.unshift('<p>山难纪事取材自公开报道。纪念点由游戏设置，沿途人物均为虚构。</p>',
+          ...list.map(({node}) => `<div class="clue-card"><strong>山难纪事 · ${esc(node.title)}</strong>
+            <p class="clue-text">${esc(node.text)}</p>
+            <a href="${esc(node.url)}" target="_blank" rel="noopener noreferrer">${esc(node.source)} ↗</a></div>`));
+        continue;
+      }
       const st = STORIES[storyId];
-      const title = st ? st.title : '山中环境痕迹';
-      const names = list.map((x) => x.node.title || x.node.label).join(' → ');
-      const sample = list[list.length - 1].node.text || '';
-      const complete = st ? st.nodes.every((id) => clues.includes(id)) : true;
-      parts.push(`<div class="clue-card"><strong>${esc(title)}${complete && st ? ' ✓ 已串起' : ''}</strong><p>${esc(names)}</p><p class="clue-text">${esc(sample)}</p><div>${st ? `<button type="button" data-clue-story="${esc(storyId)}">回看这整个故事</button>` : ''}</div></div>`);
+      const title = st ? '虚构故事 · ' + st.title : '山中环境痕迹';
+      const complete = st && st.nodes.every(id => clues.includes(id));
+      const entries = list.sort((a,b) => (a.node.order || 0) - (b.node.order || 0))
+        .map(({node}) => `<p>${esc(node.title || node.label)}</p><p class="clue-text">${esc(node.text || '')}</p>`);
+      parts.push(`<div class="clue-card"><strong>${esc(title)}${complete ? ' ✓ 已串起' : ''}</strong>${entries.join('')}</div>`);
     }
-    $('narrativeList').innerHTML = parts.join('') || '<p class="journal-empty">还没有发现故事或环境痕迹。沿途有四条虚构故事，共 9 个节点和 8 处环境痕迹。</p>';
+    const html = parts.join('') || '<p class="journal-empty">沿途有四处山难纪事、四条虚构故事和八处环境痕迹。走近纪念石或遗物进行调查。</p>';
+    const list = $('narrativeList');
+    if (list.innerHTML !== html) list.innerHTML = html;
   }
   if ($('rescueLog')) {
     $('rescueLog').innerHTML = (s.rescueLog || []).length ? s.rescueLog.map((x) => `<p>· ${formatStamp(stamp(v13Day(mode,x.atSim || 0)))} · ${esc(describeRescue(x))}</p>`).join('') : '<p class="journal-empty">尚无救援记录</p>';

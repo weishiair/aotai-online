@@ -334,16 +334,30 @@ h.check('A03-03', '实际步速和移动消耗随负重档位变化（轻装 > �
   near(speeds[0] / speeds[1], 1.08, 0.001, '轻量步速倍率 1.08');
   near(speeds[2] / speeds[1], 0.92, 0.001, '偏重步速倍率 0.92');
   near(speeds[3] / speeds[1], 0.82, 0.001, '重装步速倍率 0.82');
-  // 移动消耗倍率进入 stepNeeds 体力消耗
-  const simStaminaCost = (g) => {
-    const inv = [];
-    const p = { mode: 'trek', simSec: 0, inventory: inv, derived: { ...C.derive(inv, 'trek'), tier: C.massTier(g) }, needs: N.freshNeeds(), injuries: [], altitude: { cumAscent: 0, level: 0, highSec: 0, lowSec: 0, lastAlt: 2500 }, warningHold: {}, warmUntilSim: 0 };
-    for (let i = 0; i < 400; i++) N.stepNeeds(p, 0.25, { mode: C.MODES.trek, simSec: i * 0.25, storm: 0, alt: 2500, moving: true, sprinting: false, slope: 0, inTent: false });
-    return 100 - p.needs.stamina;
+  // 从半体力起步，避免满体力时测到的只是精力上限下降。
+  const staminaChange = (mass, { slope = 0, storm = 0, level = 0, poles = false, sprinting = false } = {}) => {
+    const p = mkActor(mass);
+    p.needs = N.freshNeeds();
+    p.needs.stamina = 50;
+    p.derived.poles = poles;
+    p.altitude = { cumAscent: 0, level, highSec: 0, lowSec: 0, lastAlt: 2500 };
+    p.injuries = [];
+    p.warningHold = {};
+    N.stepNeeds(p, 0.25, { mode: C.MODES.trek, simSec: 0, storm, alt: 2500, moving: true, sprinting, slope });
+    return (p.needs.stamina - 50) / 0.25;
   };
-  const cLight = simStaminaCost(9999), cNorm = simStaminaCost(10000), cHeavy = simStaminaCost(20001);
-  okAssert(cLight < cNorm && cNorm < cHeavy, `移动体力消耗应随档位增加：${cLight.toFixed(2)} < ${cNorm.toFixed(2)} < ${cHeavy.toFixed(2)}`);
-  return `步速倍率实测 [${speeds.map((s) => s.toFixed(2))}]，体力消耗 [${[cLight, cNorm, cHeavy].map((v) => v.toFixed(2))}]`;
+  const flat = staminaChange(10000);
+  const uphill = { slope: 0.28 };
+  const climb = staminaChange(10000, uphill);
+  near(climb, -0.6, 1e-9, '标准负重 28% 坡每秒消耗 0.6 体力');
+  near(staminaChange(10000, { sprinting: true }), -6.4, 1e-9, '沉浸加速消耗');
+  near(staminaChange(10000, { sprinting: true, slope: .28 }), -8.2, 1e-9, '加速上坡额外消耗');
+  near(staminaChange(10000, { poles: true }), flat, 1e-9, '登山杖不妨碍回体');
+  near(staminaChange(10000, { ...uphill, poles: true }), climb * 0.92, 1e-9, '登山杖减轻爬坡消耗');
+  okAssert(staminaChange(9999) > flat && flat > staminaChange(20001) && staminaChange(20001) > 0, '重装行走回体较慢');
+  okAssert(staminaChange(9999, uphill) > climb && climb > staminaChange(20001, uphill), '重装上坡消耗较多');
+  okAssert(staminaChange(10000, { storm: 1 }) < flat && staminaChange(10000, { level: 2 }) < flat, '风雪、高反降低回体');
+  return `标准负重每秒平路恢复 ${flat.toFixed(2)}，28% 坡消耗 ${(-climb).toFixed(2)}`;
 });
 
 h.check('A03-04', '喝水/进食消耗物品后角色 massG 与 weightTier 同步重算', () => {
@@ -949,13 +963,31 @@ h.check('B02-02', '耗尽饱腹/水分分别触发独立预警与行为后果，
   const hp0 = p.needs.health;
   advance(room, 20);
   okAssert(p.needs.zeroSatietySec >= 19 && p.needs.zeroHydrationSec >= 19, '归零计时累计');
-  advance(room, 20); // 超过 45s 饥饿延迟 / 30s 缺水延迟
+  advance(room, 20); // 超过 30s 缺水延迟，尚未超过 90s 饥饿延迟
   okAssert(p.needs.health < hp0, `持续饥渴归零后损血（${hp0.toFixed(2)} -> ${p.needs.health.toFixed(2)}）`);
   // 恢复方法：吃、喝
   const satBefore = p.needs.satiety, hydBefore = p.needs.hydration;
   okAssert(act(room, p, { action: 'eat' }).ok, '紧急干吃可用');
   okAssert(act(room, p, { action: 'drink' }).ok, '紧急喝水可用');
   okAssert(p.needs.satiety > satBefore + 30 && p.needs.hydration > hydBefore + 25, `进食饮水恢复有效（饱腹 ${satBefore.toFixed(1)}->${p.needs.satiety.toFixed(1)}，水分 ${hydBefore.toFixed(1)}->${p.needs.hydration.toFixed(1)}）`);
+  const afterSupplies = p.needs.health;
+  advance(room, 1);
+  near(p.needs.health, afterSupplies, 1e-6, '喝水后停止扣血，累计时间消退前不回血');
+  for (const mode of Object.values(C.MODES)) {
+    p.needs.hydration = 0;
+    p.needs.zeroHydrationSec = 179.75;
+    const context = { mode, simSec: room.simSec, alt: 2500, storm: 0 };
+    const health = p.needs.health;
+    N.stepNeeds(p, 0.25, context);
+    near(health - p.needs.health, 0.105 * 0.25, 1e-6, '180 秒内为常规缺水损耗');
+    N.stepNeeds(p, 0.25, context);
+    const rate = mode.id === 'roam' ? 0.105 : 0.14;
+    near(health - p.needs.health, (0.105 + rate) * 0.25, 1e-6, mode.name + ' 持续缺水损耗');
+    okAssert(act(room, p, { action: 'drink' }).ok, '长时间缺水后仍可补水');
+    const recovered = p.needs.health;
+    N.stepNeeds(p, 0.25, context);
+    near(p.needs.health, recovered, 1e-6, '补水立即止损');
+  }
 });
 
 h.check('B02-03', '精力耗尽锁定体力且预警，低温触发重度失温预警、健康归零与 30 度倒地原因区分，濒危不重复倒地', () => {
@@ -989,11 +1021,11 @@ h.check('B02-03', '精力耗尽锁定体力且预警，低温触发重度失温�
   okAssert(!!p3.down && p3.down.cause === 'health', `健康耗尽触发 health 倒地：${p3.down?.cause}`);
 });
 
-h.check('B03-01', '补给点布局与可达性：2900 营地至低鞍跨度约 20.4km、各水源近路线且带查询信息', () => {
+h.check('B03-01', '补给点布局与可达性：2900 营地至 2800 营地跨度约 23.4km、各水源近路线且带查询信息', () => {
   const spanKm = ((M.byId.saddle.s - M.byId.camp2900.s) * M.ALT_SCALE) / 1000;
-  near(spanKm, 20.4, 0.1, '2900 营地到低鞍路线跨度约 20.4 游戏公里');
+  near(spanKm, 23.38, 0.25, '2900 营地到 2800 营地路线跨度约 23.4 游戏公里');
   eq(S.WATER_SOURCES.length, 12, '沿途布置 12 处补水点');
-  eq(S.WATER_SOURCES.filter(w=>w.s>M.byId.lake.s+1).length,3,'下山后段有三处补水');
+  eq(S.WATER_SOURCES.filter(w=>w.s>M.byId.summit.s+1).length,3,'下山后段有三处补水');
   for (const w of S.WATER_SOURCES) {
     const pr = P.project(w);
     okAssert(pr.dist < 45, `水源 ${w.name} 距路线 ${pr.dist.toFixed(1)} <45 场景单位，可达`);
@@ -1077,7 +1109,9 @@ h.check('B04-01', '主路、两支路与站点 previewCamp 与 buildTent 判定�
     ['暴露山脊', M.byId.ao, 'risk'],
     ['松散碎石', M.byId.scree, 'blocked'],
     ['松散碎石', M.routePointByDist((M.DESCENT_START + M.DESCENT_END)/2), 'blocked'],
-    ['陡坡', { x: -1760, z: 690 }, 'blocked'],
+    // The fitted west shoulder straddles the 62% campsite slope limit.
+    ['暴露山脊', { x: -1760, z: 690 }, 'risk'],
+    ['陡坡', { x: -1770, z: 690 }, 'blocked'],
     ['水面', LAKE_CENTER, 'blocked'],
     ['溪谷木桥', M.byId.brook, 'blocked'],
     ['值守站', M.byId.exit, 'blocked'],
@@ -1872,7 +1906,7 @@ h.check('R-05', '跳站、只登顶、只到湖边均被拒，站内手动报平
     eq(p.outcome, null, '非法完赛不写 outcome');
     eq(room.entries.length, 0, '非法完赛不进名录');
   }
-  for (const [where, stage] of [['summit','return'], ['lake','descent'], ['forest','exit']]) {
+  for (const [where, stage] of [['lake','summit'], ['summit','descent'], ['forest','exit']]) {
     const { room } = makeRoom(Room, 'roam', { offline: true });
     const p = addPlayer(room, 'part', '半程', 'balanced');
     passThrough(room, p, where);
@@ -2437,6 +2471,43 @@ h.check('M6-01', '四条独立虚构故事（9 节点）+ 8 处环境痕迹，�
   okAssert(a.journal.clues.length === 3 && b.journal.clues.length === 3, '双方线索各自保留');
 });
 
+h.check('M6-云雾', '同一模拟时刻云雾可复现，高山晴雾交替且有云海窗口', () => {
+  const {x,z} = M.byId.plane;
+  const ridge = {x,z,y:heightAt(x,z)};
+  const skies = Array.from({length:360}, (_,t) => W.mountainSky(1,t,ridge));
+  okAssert(skies.some(s => s.label==='山雾' && s.fog>.65), '雾可掠过主脊');
+  okAssert(skies.some(s => s.moisture>.6 && s.layer<ridge.y-30), '谷地可以成云');
+  okAssert(skies.some(s => s.label==='晴'), '有晴空窗口');
+  deepEq(skies[60], W.mountainSky(1,60,ridge));
+  eq(W.mountainSky(1,60,{x,z,y:0},1).fog,0);
+  eq(W.frontCover('warning',15),1);
+  eq(W.frontCover('sunny',12),.5);
+  eq(W.frontCover('sunny',55),0);
+  deepEq(['roam','trek','extreme'].map(id=>C.MODES[id].navDefault),[true,false,false]);
+});
+
+h.check('M6-记录', '山难纪事可独立调查、回看与纪念，重复操作不计数', () => {
+  const { room } = makeRoom(Room, 'trek');
+  const a = addPlayer(room, 'record', '读者', 'balanced');
+  eq(S.INCIDENTS.length, 4);
+  for (const node of S.INCIDENTS) {
+    const nodeId = node.id;
+    eq(node.kind, 'memorialStone');
+    eq(node.story, null);
+    okAssert(!act(room, a, {action:'investigate', nodeId}).ok, '远处不能调查');
+    place(a, node.x, node.z, heightAt);
+    eq(S.nearNarrativeNode(a).id, nodeId);
+    for (let i=0;i<2;i++) {
+      const result = act(room, a, {action:'investigate', nodeId});
+      okAssert(result.ok && result.node.source && result.node.url.startsWith('http'), '含报道出处');
+      okAssert(act(room, a, {action:'leaveMemorial', nodeId}).ok, '可以安静纪念');
+    }
+  }
+  eq(a.journal.clues.length, 4);
+  eq(a.journal.memorialized.length, 4);
+  eq(a.stats.clues, 4);
+});
+
 h.check('M6-02', '匿名真人纪念点上限 24、不含私人数据、空房后清理', () => {
   const { room } = makeRoom(Room, 'trek', { offline: false });
   const players = [];
@@ -2468,7 +2539,7 @@ h.check('MAP-01', '水平直线距离换算 round(hypot(dx,dz) * ALT_SCALE)：10
   const distM = (a, b) => Math.round(P.distance(a, b) * M.ALT_SCALE);
   eq(distM({ x: 0, z: 0 }, { x: 100, z: 0 }), 800, '水平 100 单位显示 800 游戏米');
   eq(distM({ x: 10, z: 20 }, { x: 70, z: 100 }), 800, '勾股 60/80 = 100 单位显示 800 游戏米');
-  near(M.ROUTE_LENGTH * M.ALT_SCALE / 1000, 69.64, 0.04, '主线水平折线约 69.64 游戏公里');
+  near(M.ROUTE_LENGTH * M.ALT_SCALE / 1000, 68.52, 0.15, '主线水平折线约 68.52 游戏公里');
 });
 
 const failCount = h.summary();

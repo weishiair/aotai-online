@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { MODES } from '/shared/catalog.js';
-import { walkingPoint } from '/shared/encounters.js';
-import { aiVisibility } from './ai-visibility.js';
+import { encounterYaw, walkingPoint } from '/shared/encounters.js';
+import { aiVisibility, placeHikerBubble } from './ai-visibility.js';
 import { groundY } from './relief.js';
-import { createHiker, animateHiker, setDowned, setCamping } from './player.js';
+import { HUMAN_SCALE, createHiker, animateHiker, showBubble, setCamping } from './player.js';
 import { makeTextSprite } from './sprites.js';
 import { distance, fork } from '/shared/progress.js';
 import { routePointByDist, RIDGE_START, DESCENT_START } from '/shared/mountain.js';
@@ -19,17 +19,29 @@ export function equip(h, tool) {
   h.cartridge.visible = tool === 'stove';
   for (const arm of h.arms) arm.stick.scale.x = arm.stick.scale.z = tool === 'poles' ? 1.75 : 1;
 }
-export function field(scene, camera) {
+export function field(scene, camera, surface = groundY) {
   let currentEvent, firstFrame;
   // One reusable model for the four story states.
-  const guest = createHiker('#dc9233', '小岚', 'light');
+  const guest = createHiker('#dc9233', '徒步者', 'light');
+  guest.surface = surface;
+  guest.tag.visible = false;
+  showBubble(guest, '干粮吃完了，能分我一点吗？');
   guest.root.name = 'story-guest';
   const lamp = new THREE.PointLight(0xffcc72, 0, 18);
-  const beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.23, 9, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffedaa, transparent: true }),
-  );
-  scene.add(guest.root, lamp, beacon);
+  // One beam shared by the waiting and departing night hiker. Its only
+  // visible emitter is the small lens attached to the animated hood.
+  const beam = new THREE.SpotLight(0xffebbf, 0, 7, .41, .78, 1.5);
+  beam.name = 'hiker-headlamp';
+  scene.add(guest.root, lamp, beam, beam.target);
+  function aimBeam(h) {
+    if (!h) { beam.intensity = 0; return; }
+    h.headlamp.getWorldPosition(beam.position);
+    const yaw = h.root.rotation.y;
+    const x = beam.position.x + Math.sin(yaw) * 2.3;
+    const z = beam.position.z + Math.cos(yaw) * 2.3;
+    beam.target.position.set(x, Math.min(surface(x,z), beam.position.y - .28), z);
+    beam.intensity = 4.2 * h.headlamp.material.opacity;
+  }
   const forkSign = makeTextSprite({
     text: '飞机梁 · 岔口',
     sub: '蓝旗背风  /  红旗上脊',
@@ -116,9 +128,10 @@ export function field(scene, camera) {
     prints.push({ x: p.x + side * Math.cos(yaw), z: p.z - side * Math.sin(yaw), yaw, t });
     if (prints.length > 84) prints.shift();
   }
-  function update(a, e, remotes, t, dt, simSec) {
-    forkSign.visible = distance(a.pos, p) < 42;
-    descentSign.visible = distance(a.pos, q) < 52;
+  function update(a, e, remotes, t, dt, simSec, departingLight, isNight) {
+    stones.visible = a.mode === 'roam';
+    forkSign.visible = a.nav && distance(a.pos, p) < 42;
+    descentSign.visible = a.nav && distance(a.pos, q) < 52;
     const warning = a.weatherPhase === 'warning';
     bank.visible=warning;
     if(warning){
@@ -143,55 +156,41 @@ export function field(scene, camera) {
         foot.rotateX(
           -Math.atan((groundY(x + 0.2 * Math.sin(yaw), z + 0.2 * Math.cos(yaw)) - groundY(x, z)) * 5),
         );
-        foot.scale.set(fade, fade, fade);
+        foot.scale.setScalar(fade * HUMAN_SCALE);
         foot.updateMatrix();
         tracks.setMatrixAt(i, foot.matrix);
       });
       tracks.instanceMatrix.needsUpdate = true;
     }
     guest.root.visible = !!e && !e.done && e.kind !== 'sun';
-    beacon.visible = false;
+    aimBeam(departingLight);
     lamp.intensity = e?.kind === 'sun' ? 90 : 0;
     if (e?.kind === 'sun') lamp.position.set(a.pos.x, groundY(a.pos.x, a.pos.z) + 5, a.pos.z);
     if (!guest.root.visible) return;
     const velocity = e.velocity ?? MODES[a.mode].pace * .32;
-    // Protocol 2 uses simulation seconds, including after a save or a late join.
     const loc = e.walking ? walkingPoint({ ...e, velocity, start: e.startSim * 1000 }, simSec * 1000) : e;
-    guest.root.position.set(loc.x, groundY(loc.x, loc.z), loc.z);
-    const next = routePointByDist(loc.s + Math.sign(velocity));
-    guest.root.rotation.y = e.walking ? Math.atan2(next.x - loc.x, next.z - loc.z) : 1.4;
-    const down = !e.walking && e.kind !== 'tent';
-    if (!!guest.downed !== down) setDowned(guest, down);
+    guest.root.position.set(loc.x, surface(loc.x, loc.z), loc.z);
+    guest.root.rotation.y = encounterYaw(loc, velocity);
     setCamping(guest, e.kind === 'tent');
-    guest.tag.visible = e.kind === 'npc' && !down;
-    const pixel = 2 * camera.position.distanceTo(guest.root.position) /
-      (innerHeight * camera.projectionMatrix.elements[5]);
-    const width = Math.min(2.85, pixel * 106);
-    guest.tag.scale.set(width, width * 84 / 384, 1);
-    guest.tag.position.y = 2.08;
-    if (guest.downedMarker) {
-      const w = Math.min(4.3, pixel * 146);
-      guest.downedMarker.scale.set(w, w * 88 / 420, 1);
-      guest.downedMarker.position.y = 1.5;
-    }
-    // A fast camera turn between the view report and broadcast must not
-    // produce a one-frame flash, including the name, SOS sign or light.
     if (currentEvent !== e.id) {
       currentEvent = e.id;
       firstFrame = t;
     }
     const arrival = THREE.MathUtils.smoothstep(t - firstFrame, 0, .85);
-    const alpha = aiVisibility(guest, distance(a.pos, loc), arrival);
+    const range = distance(a.pos, loc);
+    const alpha = aiVisibility(guest, range, arrival);
     if (!alpha) return;
-    beacon.visible = e.kind === 'light';
-    if (beacon.visible) {
-      beacon.material.opacity = alpha;
-      lamp.intensity = alpha * (24 + 13 * Math.sin(t * 5));
-      beacon.position.copy(guest.root.position);
-      beacon.position.y += 2;
-      lamp.position.copy(beacon.position);
+    const bubble = guest.bubble.sprite;
+    bubble.visible = !e.walking && e.kind !== 'tent' && range < 36;
+    if (bubble.visible) {
+      placeHikerBubble(guest, camera, 208);
+      bubble.material.opacity *= 1 - THREE.MathUtils.smoothstep(range, 24, 36);
     }
+    guest.headlamp.visible = isNight && e.kind === 'light';
+    guest.headlamp.material.emissiveIntensity = 2.4;
+    guest.fatigue = e.walking ? 35 : 100;
     animateHiker(guest, dt, e.walking ? Math.abs(velocity) : 0);
+    if (guest.headlamp.visible) aimBeam(guest);
   }
   return {
     update,

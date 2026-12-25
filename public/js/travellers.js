@@ -1,6 +1,6 @@
 import { createHiker, animateHiker, showBubble, disposeSprite } from './player.js';
 import { AI_RANGE } from '/shared/encounters.js';
-import { aiVisibility } from './ai-visibility.js';
+import { aiVisibility, placeHikerBubble } from './ai-visibility.js';
 import { groundY } from './relief.js';
 import { routePointByDist } from '/shared/mountain.js';
 import { distance } from '/shared/progress.js';
@@ -17,9 +17,13 @@ export function travellers(scene, disposeHiker, surface = groundY) {
     for (const { hiker } of walkers.values()) if (hiker) disposeHiker(hiker);
     walkers.clear();
   }
-  function update(player, now, dt, camera) {
+  function update(player, simSec, dt, camera, isNight) {
+    let light = null, closest = AI_RANGE;
     for (const [id, walker] of walkers) {
       const { plan } = walker;
+      // A room can sit empty for hours. Keep the departure on the same
+      // simulation timeline as the approach, even when client clocks differ.
+      const now = plan.startSim == null ? Date.now() : plan.start + (simSec - plan.startSim) * 1000;
       const pos = travellerPosition(plan, now);
       const range = distance(player.pos, pos);
       const far = range > AI_RANGE + 12;
@@ -30,11 +34,8 @@ export function travellers(scene, disposeHiker, surface = groundY) {
         continue;
       }
       if (!walker.hiker) {
-        const h = (walker.hiker = createHiker(
-          '#dc9233',
-          plan.kind === 'npc' ? '小岚' : '灯下的行者',
-          'light',
-        ));
+        const h = (walker.hiker = createHiker('#dc9233', '徒步者', 'light'));
+        h.tag.visible = false;
         h.surface = surface;
         h.root.name = 'rescued-' + id;
         scene.add(h.root);
@@ -48,23 +49,20 @@ export function travellers(scene, disposeHiker, surface = groundY) {
       const heading = Math.atan2(ahead.x - behind.x, ahead.z - behind.z);
       const face = plan.face ?? heading;
       const turn = Math.min(1, Math.max(0, (elapsed - 2.9) / 1.1));
-      const stand = Math.min(1, Math.max(0, (elapsed - 0.7) / 0.7));
-      const yaw = 1.4 + stand * Math.atan2(Math.sin(face - 1.4), Math.cos(face - 1.4));
+      const initial = plan.yaw ?? face;
+      const yaw = initial + Math.min(1, elapsed) * Math.atan2(Math.sin(face - initial), Math.cos(face - initial));
       h.root.rotation.y = yaw + turn * Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw));
-      h.fallLeft = Math.max(0, 1 - elapsed / 1.3);
+      h.fatigue = Math.max(0, 100 - elapsed * 25);
       animateHiker(h, dt, pos.speed);
-      const unit =
-        (2 * camera.position.distanceTo(h.root.position)) /
-        (innerHeight * camera.projectionMatrix.elements[5]);
-      const width = Math.min(2.85, unit * 106);
-      h.tag.scale.set(width, (width * 84) / 384, 1);
-      h.tag.visible = elapsed >= 5;
-      h.tag.position.y = 2.08;
-      if (elapsed >= 1.3 && elapsed < 5) {
-        if (!h.bubble) showBubble(h, '谢谢你！我能自己走了');
-        const w = Math.min(4.7, unit * 192);
-        h.bubble.sprite.scale.set(w, (w * 88) / 640, 1);
-        h.bubble.sprite.position.y = 2.12;
+      h.headlamp.visible = isNight && plan.kind === 'light';
+      if (h.headlamp.visible && range < closest) {
+        h.headlamp.material.emissiveIntensity = 2.4;
+        light = h;
+        closest = range;
+      }
+      if (elapsed < 5) {
+        if (!h.bubble) showBubble(h, '谢谢！我歇一下就走。');
+        placeHikerBubble(h, camera, 192);
         h.bubble.sprite.material.opacity = h.tag.material.opacity * Math.min(1, (5 - elapsed) * 2);
       } else if (h.bubble) {
         h.root.remove(h.bubble.sprite);
@@ -72,6 +70,7 @@ export function travellers(scene, disposeHiker, surface = groundY) {
         h.bubble = null;
       }
     }
+    return light;
   }
   return { add, update, clear };
 }

@@ -402,14 +402,14 @@ function createRoomV13(mode) {
   const bots = [];
   if (BOTS_ENABLED) {
     const defs = [
-      { name: '风语者', color: '#a29bfe', s0: ROUTE_LENGTH * 0.12, chatCd: 52 },
-      { name: '石海拾光', color: '#55efc4', s0: ROUTE_LENGTH * 0.38, chatCd: 78 },
-      { name: '老周不迷路', color: '#fab1a0', s0: ROUTE_LENGTH * 0.62, chatCd: 64 },
+      { color: '#a29bfe', s0: ROUTE_LENGTH * 0.12, loadout: 'light' },
+      { color: '#55efc4', s0: ROUTE_LENGTH * 0.38, loadout: 'balanced' },
+      { color: '#fab1a0', s0: ROUTE_LENGTH * 0.62, loadout: 'heavy' },
     ];
-    const lines = ['慢慢走，秦岭的风不等人', '起雾了，跟紧山脊石标', '九重石海石头松，踩稳再迈步', '天黑前争取到前面营地休整', '山一直都在，平安最重要', '云海翻起来了，真壮阔'];
     for (const d of defs) {
       const pos = routePointByDist(d.s0);
-      bots.push({ id: 'bot-' + bots.length, name: d.name, color: d.color, loadout: ['light', 'balanced', 'heavy'][bots.length], s: d.s0, chatAt: d.chatCd, lineIdx: 0, x: pos.x, y: pos.y, z: pos.z, ry: Math.PI / 2, mv: 1 });
+      bots.push({ id: 'bot-' + bots.length, bot: true, name: '徒步者', color: d.color, loadout: d.loadout,
+        s: d.s0, x: pos.x, y: pos.y, z: pos.z, ry: Math.PI / 2, mv: 1 });
     }
     setInterval(() => {
       for (const b of bots) {
@@ -417,11 +417,6 @@ function createRoomV13(mode) {
         const out = { t: 'pos', id: b.id, sampleMs: Date.now(), x: b.x, y: b.y, z: b.z, ry: b.ry, mv: b.mv, fallLeft: b.fallLeft, injured: b.injured, bot: true };
         if (tp) out.tp = true;
         room.broadcast(out);
-        b.chatAt -= 0.1;
-        if (b.chatAt <= 0) {
-          b.chatAt = 55 + Math.random() * 60;
-          if (members.size) room.broadcast({ t: 'chat', id: b.id, name: b.name, color: b.color, text: lines[b.lineIdx++ % lines.length] });
-        }
       }
     }, 100);
   }
@@ -554,7 +549,7 @@ server.once('listening', () => {
   const { port } = server.address();
   process.send?.({ type: 'listening', port });
   console.log('======================================================');
-  console.log('  鳌太线 · 秦岭高海拔联机穿越  v1.4.0');
+  console.log('  鳌太线 · 秦岭高海拔联机穿越  v1.4.1');
   console.log('  虚构山行 · 昼夜星河 · 白毛风预警 · 敬畏自然');
   console.log('======================================================');
   console.log(`  本机访问   http://localhost:${port}`);

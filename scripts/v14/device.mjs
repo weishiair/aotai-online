@@ -24,7 +24,7 @@ try {
     assert.doesNotMatch(raw,/报告匿名测试|localhost|127\.0\.0\.1|\btoken\b|roomId|runId|playerId|session|resume|\/Users\/|https?:/i);
     const data=JSON.parse(raw);
     assert.equal(data.link,mobile?'offline':'online');
-    assert.equal(data.game,'1.4.0');
+    assert.equal(data.game,'1.4.1');
     assert.ok(data.firstFrame.mainThreadMs>0 && data.firstFrame.fromDepartureMs>0);
     assert.ok(data.first5s.frames>0 && data.last30s.p95Ms>0 && data.last30s.maxDrawCalls>0);
     assert.deepEqual(data.viewport,[w,h]);
@@ -33,7 +33,7 @@ try {
     return data;
   }
   const prev=await getReport('first');
-  assert.equal(prev.frameLimit,0);
+  assert.equal(prev.frameLimit,60);
   await tab.selectOption('#frameLimit','30');
   await tab.click('#copyPerformance');
   await tab.waitForFunction(()=>/复制/.test(document.querySelector('#performanceFeedback').innerText));

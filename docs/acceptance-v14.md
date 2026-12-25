@@ -4,7 +4,7 @@
 
 [Windows x64 独立包](../aotai-online-v1.4.0-windows-x64.zip) · [文件校验](tests/v14/package.txt) · [启动与操作](../README.md)
 
-完整解压后双击 `Start-Windows.bat`。桌面准备页右上角可选 30、60、90 FPS 或不限，游戏内按 ? 也能切换。默认不限。配置只在当前浏览器和站点保留。移动端或窄屏从指南进入。
+完整解压后双击 `Start-Windows.bat`。桌面准备页右上角可选 30、60、90 FPS 或不限，游戏内按 ? 也能切换。默认 60 FPS。配置只在当前浏览器和站点保留。移动端或窄屏从指南进入。
 
 [行前采购](tests/v14/screens/prepare.jpg) · [帧率和性能报告](tests/v14/screens/guide.jpg) · [联机出生画面](tests/v14/screens/online.jpg) · [地图标点](tests/v14/screens/marks.jpg) · [队友定位](tests/v14/screens/tracking.jpg)
 

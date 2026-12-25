@@ -220,7 +220,7 @@ try{
    assert.equal(details.outcome,'home');
    assert.equal(details.progress.passed.length,16);
    assert.ok(details.stats.distanceUnits>8200);
-   assert.equal(details.progress.visited.length,33);
+   assert.equal(details.progress.visited.length,34);
    assert.deepEqual(details.errors,[]);
    if(dual){
      assert.equal(details.teamStatus,'全员穿越');

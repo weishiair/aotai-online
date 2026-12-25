@@ -15,17 +15,11 @@ export const SLIP_PROTECTION_SECONDS = 0.2;
 export function stepLocomotion(actor, input, ctx) {
   const { dt, heightAt, surfaceHeightAt, storm = 0, collision = null } = ctx;
   const events = [];
-  const wasSliding = actor.sliding, wasFall = actor.fallLeft, prevDanger = actor.danger || 0;
-  const len = Math.hypot(input.x || 0, input.z || 0);
+  const wasSliding = actor.sliding, wasFall = actor.fallLeft;
   const sprintWant = !!input.sprint && !actor.steady;
   const c = ctx.storm != null ? storm : 0;
 
-  // 地面静止时缓慢恢复重心稳定
-  actor.recover = Math.max(0, (actor.recover || 0) - dt);
-  if (actor.grounded && !actor.sliding && !actor.fallLeft && !actor.camping && actor.mode !== 'roam') {
-    // 失衡增长由 movement.move 计算；这里提供坡度/横风/暗冰对 risk 的补充在 movement 内部通过 actor 参数生效
-  }
-
+  // move also advances the post-slip recovery timer, once per frame.
   move(actor, { x: input.x || 0, z: input.z || 0, sprint: sprintWant, jump: !!input.jump }, dt, heightAt, surfaceHeightAt, c, collision);
 
   if (!wasSliding && actor.sliding) events.push({ type: 'slideStart', cause: actor.riskCause || '脚下打滑' });

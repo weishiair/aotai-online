@@ -66,7 +66,7 @@ try {
 
   const totalMs = Date.now() - t0;
   log(`=== F03 正常时钟浏览器体验段 (${new Date().toISOString()}) ===`);
-  log(`说明：本记录为真实 Chrome 正常 1x 时钟实机操作段（采购→行走→查图→搭帐）；全程约 69.6 游戏公里 数据见加速规则回放 matrix-60.json。`);
+  log(`说明：本记录为真实 Chrome 正常 1x 时钟实机操作段（采购→行走→查图→搭帐）；全程约 68.7 游戏公里 数据见加速规则回放 matrix-60.json。`);
   log(`现实总耗时: ${(totalMs / 1000).toFixed(1)}s | 采购/加载 ${((menuMs / totalMs) * 100).toFixed(0)}% | 行走 ${((moveMs / totalMs) * 100).toFixed(0)}% | 查图 ${((mapMs / totalMs) * 100).toFixed(0)}% | 搭帐 ${((campMs / totalMs) * 100).toFixed(0)}%`);
   log(`末端 HUD 状态: ${JSON.stringify(snap)}`);
   log(`pageerror: ${errors.length}`);

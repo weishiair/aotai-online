@@ -3,7 +3,7 @@
 import { routePointByDist as point, ROUTE_LENGTH } from '../public/shared/mountain.js';
 import { distance } from '../public/shared/progress.js';
 import { heightAt, surfaceHeightAt } from '../public/shared/height.js';
-import { move, footing, criticalThreshold } from '../public/shared/movement.js';
+import { move, footing } from '../public/shared/movement.js';
 import { vitals, site, survive } from '../public/shared/survival.js';
 import { LOADOUTS } from '../public/shared/supplies.js';
 
@@ -22,10 +22,7 @@ export function stepHiker(bot, mode, phase, dt) {
   }
   const a = bot.walker;
   const storm = phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
-  // A cautious walker slows at the first warning. Others may actually fall,
-  // but always brace before a critical slide.
-  if (a.danger > 0.25 && (bot.loadout !== 'balanced' || (a.sliding && a.impact >= criticalThreshold(mode))))
-    a.careful = 5;
+  if (a.danger > 0.25 || a.sliding) a.careful = 5;
   if (a.recover) a.careful = 28;
   a.steady = a.careful > 0;
   a.careful = Math.max(0, a.careful - dt);

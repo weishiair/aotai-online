@@ -28,7 +28,7 @@ export function concealed(p, at, now) {
   if (range >= AI_RANGE + margin) return true;
   // A missing or stale report is never permission to spawn close by.
   const v = p.view;
-  if (!v || now - p.lastPos > 650) return false;
+  if (!v || !Number.isFinite(p.lastPos) || now < p.lastPos || now - p.lastPos > 650) return false;
   const dx = at.x - v.x,
     dz = at.z - v.z,
     horizontal = Math.hypot(dx, dz);
@@ -68,6 +68,11 @@ export function encounterSite(players, s, pace, now, clear) {
 }
 
 export function walkingPoint(e, now) {
-  const elapsed = Math.max(0, Math.min(12, (now - e.start) / 1000));
+  const elapsed = Math.max(0, Math.min(e.walkSec ?? 12, (now - e.start) / 1000));
   return routePointByDist(e.origin + elapsed * e.velocity);
+}
+
+export function encounterYaw(pos, velocity) {
+  const next = routePointByDist(pos.s + (Math.sign(velocity) || -1));
+  return Math.atan2(next.x - pos.x, next.z - pos.z);
 }

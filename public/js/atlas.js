@@ -21,9 +21,9 @@ export function renderItinerary(canvas, mode) {
     ? '沿旗行进，途中可以随时停下观景。'
     : mode.id === 'extreme' ? '营地无补给，出发前检查保暖和燃气。' : '高处入夜冷，预留煮食和下山的饮水。';
   if (canvas.dataset.drawn) return;
-  const { ao, saddle, summit, lake, exit } = byId;
-  panel.querySelector('[data-down]').textContent = km(exit.s - lake.s) + ' km';
-  canvas.setAttribute('aria-label', [ao, saddle, summit, lake, exit].map(w =>
+  const { ao, saddle, lake, summit, exit } = byId;
+  panel.querySelector('[data-down]').textContent = km(exit.s - summit.s) + ' km';
+  canvas.setAttribute('aria-label', [ao, saddle, lake, summit, exit].map(w =>
     w.name + ' ' + km(w.s) + ' 公里，游戏海拔 ' + w.alt + ' 米').join('。'));
   const g = canvas.getContext('2d');
   if (!g) return;
@@ -36,7 +36,7 @@ export function renderItinerary(canvas, mode) {
   for (let a=1500; a<=3500; a+=1000) {
     g.beginPath(); g.moveTo(0,y(a)); g.lineTo(width,y(a)); g.stroke();
   }
-  const split = ROUTE_SAMPLES.findIndex(p => p[3] >= lake.s);
+  const split = ROUTE_SAMPLES.findIndex(p => p[3] >= summit.s);
   const fill = (start,end,ink) => {
     const grad = g.createLinearGradient(0,18,0,bottom);
     grad.addColorStop(0,ink+'72'); grad.addColorStop(1,ink+'08');
@@ -52,7 +52,7 @@ export function renderItinerary(canvas, mode) {
   fill(0,split,'#ffcb8e'); fill(split,ROUTE_SAMPLES.length-1,'#84e6d1');
   g.font='11px "PingFang SC","Microsoft YaHei",sans-serif';
   for (const [w, label, anchor, dy] of [
-    [ao, '鳌山', 'center', -9], [saddle, '低鞍营地', 'center', 20],
+    [ao, '鳌山', 'center', -9], [saddle, '2800营地', 'center', 20],
     [summit, '拔仙台 '+summit.alt+' m', 'center', -9], [exit, '值守站', 'end', -33],
   ]) {
     const px=x(w.s), py=y(w.alt);

@@ -94,3 +94,27 @@ export function manualV13(f, simSec, on, at = { x: 0 }) {
   const want = on ? f.clearSec + f.warningSec + 1 : 1;
   return { ...f, phaseOffset: want - (simSec - lag), manualAtSim: simSec };
 }
+
+// 表现层只读锋面。按山谷尺度平移水汽带，云顶以场景高度表示，与地表共用坐标。
+// 同一地点与模拟时刻复用相同结果，手记预报也不额外抽取随机数。
+export function mountainSky(seed, time, {x, y, z}, approach = 0) {
+  const ramp = (a,b,v) => {
+    const t = Math.max(0, Math.min(1, (v-a)/(b-a)));
+    return t*t*(3-2*t);
+  };
+  const phase = time + (seed % 997) * .37;
+  const drift = phase*.079 - x*.0021 - z*.0016;
+  const flow = .69*Math.sin(drift) + .39*Math.sin(phase*.047 - z*.0037 + .9);
+  const overcast = Math.max(approach, ramp(-.82,.92,flow));
+  const swell = Math.sin(drift*.68 + z*.004);
+  const layer = 102 + 17*swell + 87*overcast;
+  const moisture = ramp(-.85,.44,flow+.38*swell);
+  const fog = ramp(65,132,y) * ramp(.44,.95,overcast) *
+    (1-ramp(12,47,Math.abs(y-layer))) * (.73+.27*Math.sin(phase*.21-x*.01+z*.015));
+  const label = fog>.32 ? '山雾' : overcast>.72 ? '阴' : overcast>.34 ? '多云' : '晴';
+  return {overcast,layer,moisture,fog,label};
+}
+
+export function frontCover(phase, remainSec) {
+  return phase === 'sunny' ? Math.max(0, 1 - (remainSec ?? 24) / 24) : 1;
+}

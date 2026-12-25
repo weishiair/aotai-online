@@ -13,7 +13,7 @@ try{
   await tab.waitForTimeout(450);
   const report=await tab.evaluate(async()=>{
    const {trails,byId,routePointByDist}=await import('/shared/mountain.js');
-   const {heightAt,BRIDGE}=await import('/shared/height.js');
+   const {heightAt,BRIDGE,SUMMIT_FRAME}=await import('/shared/height.js');
    const {surface,resolve}=game.world.collision;
    const rows=[];
    for(const [id,line] of trails.entries()){
@@ -39,7 +39,29 @@ try{
     }
     rows.push(r);
    }
-   return {quality:document.querySelector('#quality').selectedOptions[0].textContent,rows,deck:surface(byId.brook.x,byId.brook.z)-BRIDGE.y};
+   // The summit lookout is off the main centreline. Exercise the turns
+   // through both gates, around the hut and past the board in both directions.
+   const {x,z,yaw}=SUMMIT_FRAME,c=Math.cos(yaw),s=Math.sin(yaw);
+   const gates=[[-.13,11],[-.13,7],[3.48,6],[3.48,0],[2.58,-4.5],[1.55,-9.4],
+     [1.55,-11.32],[-3.63,-11.32],[-3.63,-16.3],[-3.25,-17.14]];
+   const path=gates.map(([u,v])=>({x:x+u*c+v*s,z:z-u*s+v*c}));
+   let summitSteps=0;
+   for (const way of [path,path.slice().reverse()]) {
+     let prev=way[0];
+     for(let i=1;i<way.length;i++) {
+       const a=way[i-1],b=way[i],n=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08);
+       for(let j=1;j<=n;j++) {
+         const x=a.x+(b.x-a.x)*j/n,z=a.z+(b.z-a.z)*j/n;
+         const actor={pos:{x,z,y:surface(prev.x,prev.z)},grounded:true};
+         const floor=resolve(actor,prev.x,prev.z);
+         if(!Number.isFinite(floor)||Math.hypot(actor.pos.x-x,actor.pos.z-z)>.002)
+           throw Error('Summit obstruction at '+JSON.stringify([i,j,x,z]));
+         prev={x,z};
+         summitSteps++;
+       }
+     }
+   }
+   return {summitSteps,quality:document.querySelector('#quality').selectedOptions[0].textContent,rows,deck:surface(byId.brook.x,byId.brook.z)-BRIDGE.y};
   });
   rows.push(report);
   console.log(JSON.stringify(report));validate();

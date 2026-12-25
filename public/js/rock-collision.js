@@ -3,8 +3,8 @@ import { groundY } from './relief.js';
 
 const cell = (v) => Math.floor(v / 8);
 const key = (i, j) => i * 65536 + j;
-const radius = 0.28,
-  step = 0.3;
+const radius = 0.14,
+  step = 0.15;
 const rim = Array.from({ length: 8 }, (_, i) => [
   Math.cos((i * Math.PI) / 4) * radius,
   Math.sin((i * Math.PI) / 4) * radius,
@@ -36,15 +36,18 @@ export function rockCollision(cliffs, props) {
         grid.get(k).push(rock);
       }
   }
-  cliffs.updateWorldMatrix(true, true);
-  for (const mesh of cliffs.children)
+  function addMesh(mesh) {
+    if (!mesh.isInstancedMesh) return add(mesh.geometry, mesh.matrixWorld);
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix);
       add(mesh.geometry, matrix.premultiply(mesh.matrixWorld));
     }
+  }
+  cliffs.updateWorldMatrix(true, true);
+  for (const mesh of cliffs.children) addMesh(mesh);
   props.updateWorldMatrix(true, true);
   props.traverse((mesh) => {
-    if (mesh.userData.solidRock) add(mesh.geometry, mesh.matrixWorld);
+    if (mesh.userData.solidRock) addMesh(mesh);
   });
   const ray = new Ray(),
     local = new Ray(),

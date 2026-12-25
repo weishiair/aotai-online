@@ -4,7 +4,7 @@ import { sample } from './weather.js';
 import { encounterSite, walkingPoint } from './encounters.js';
 import { modes } from './supplies.js';
 
-export const titles = { tent: '风雪后的空帐篷', light: '远方的求救灯', sun: '云开日照', npc: '小岚掉队了' };
+export const titles = { tent: '风雪后的空帐篷', light: '分给夜行的徒步者 1 份压缩食品', sun: '云开日照', npc: '分给徒步者 1 份压缩食品' };
 // One deterministic itinerary for both rescued travellers. They step off
 // the centre of the path just before the next camp (or the final shore).
 export function recoveryPlan(e, mode, start) {

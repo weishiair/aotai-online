@@ -1,5 +1,5 @@
 // 虚构水源、营地应急物资和场景锚点。只读路线投影，不依赖渲染画质。
-import { byId as L, WAYPOINTS, routePointByDist, RIDGE_START, RIDGE_END, ROUTE_LENGTH, ALT_SCALE, worldYToAlt } from './mountain.js';
+import { byId as L, byScenicId, WAYPOINTS, routePointByDist, RIDGE_START, RIDGE_END, ROUTE_LENGTH, ALT_SCALE, worldYToAlt } from './mountain.js';
 import { camps, distance, project, fork, marks } from './progress.js';
 import { MODES } from './catalog.js';
 
@@ -19,13 +19,13 @@ export const WATER_SOURCES = [
   { id: 'w-2900', name: '2900营地泉眼', kind: 'spring', ...near(L.camp2900.s, 9, 7), capacityHalf: 6, dryChance: 0.16, snow: false, next: '梁下背风泉' },
   { id: 'w-liang', name: '梁下背风泉', kind: 'spring', ...near(L.ao.s - 50, -10, 9), capacityHalf: 4, dryChance: 0.22, snow: true, next: '药王庙旧水痕' },
   { id: 'w-yao', name: '药王庙旧水痕', kind: 'spring', ...near(L.shrine.s + 36, -8, 8), capacityHalf: 2, dryChance: 0.48, snow: false, next: '水窝子浅泉' },
-  { id: 'w-hollow', name: '水窝子浅泉', kind: 'spring', ...near(L.hollow.s, 7, 8), capacityHalf: 6, dryChance: 0.12, snow: false, next: '低鞍溪水' },
-  { id: 'w-xiao', name: '低鞍溪水', kind: 'spring', ...near(L.saddle.s, 7, 8), capacityHalf: 8, dryChance: 0.08, snow: false, next: '西塬古井' },
+  { id: 'w-hollow', name: '水窝子浅泉', kind: 'spring', ...near(L.hollow.s, 7, 8), capacityHalf: 6, dryChance: 0.12, snow: false, next: '2800营地溪水' },
+  { id: 'w-xiao', name: '2800营地溪水', kind: 'spring', ...near(L.saddle.s, 7, 8), capacityHalf: 8, dryChance: 0.08, snow: false, next: '西塬古井' },
   { id: 'w-xi', name: '西塬古井', kind: 'spring', ...near(L.west.s, -9, 8), capacityHalf: 6, dryChance: 0.12, snow: false, next: '石海背阴雪窝' },
   { id: 'w-snow', name: '石海背阴雪窝', kind: 'snow', ...near(L.scree.s - 50, -11, 9), capacityHalf: 8, dryChance: 0, snow: true, next: '东塬蓄水桶' },
-  { id: 'w-dong', name: '东塬蓄水桶', kind: 'spring', ...near(L.east.s, 8, -7), capacityHalf: 6, dryChance: 0.10, snow: false, next: '湖畔雪窝' },
-  { id: 'w-lake', name: '湖畔雪窝', kind: 'snow', ...near(L.lake.s, 6, -5), capacityHalf: 6, dryChance: 0, snow: true, next: '石屋水槽' },
-  { id: 'w-house', name: '石屋水槽', kind: 'spring', ...near(L.shelter.s, 7, -6), capacityHalf: 6, dryChance: .18, snow: false, next: '林间山泉' },
+  { id: 'w-dong', name: '东塬蓄水桶', kind: 'spring', ...near(L.east.s, 8, -7), capacityHalf: 6, dryChance: 0.10, snow: false, next: '大爷海雪窝' },
+  { id: 'w-lake', name: '大爷海雪窝', kind: 'snow', ...near(L.lake.s, 6, 5), capacityHalf: 6, dryChance: 0, snow: true, next: '放羊寺水槽' },
+  { id: 'w-house', name: '放羊寺水槽', kind: 'spring', ...near(L.shelter.s, 7, -6), capacityHalf: 6, dryChance: .18, snow: false, next: '林间山泉' },
   { id: 'w-spring', name: '林间山泉', kind: 'spring', ...near(L.rest.s, 8, -7), capacityHalf: 6, dryChance: 0, snow: false, next: '溪谷木桥' },
   { id: 'w-brook', name: '溪谷木桥', kind: 'spring', ...near(L.brook.s, 5, 6), capacityHalf: 4, dryChance: 0, snow: false, next: '山脚值守站' },
 ];
@@ -68,12 +68,45 @@ export const STORY_NODES = [
   { id: 'lamp-shell', story: 'lamp', order: 0, title: '林带的备用灯壳', s: L.shed.s + 104, dx: 9, dz: -6, kind: 'lampShell', text: '林带里有一只备用灯壳和残缺的合照。灯壳内侧刻着：下一段夜路，替我把灯留着。' },
   { id: 'lamp-gap', story: 'lamp', order: 1, title: '石海岩缝后的反光', s: L.scree.s + 20, dx: 10, dz: -6, kind: 'figureLamp', text: '九重石海岩缝后，头灯照出一小片反光带。相片的另一半就在旁边，故事在这里补完整。' },
   { id: 'promise-cloth', story: 'promise', order: 0, title: '挂在树上的旧布条', s: L.saddle.s + 70, dx: 9, dz: 7, kind: 'cloth', text: '营地留言板上夹着褪色纸片，树梢挂着旧布条：约好在下一站见，谁先到就留一块石头。' },
-  { id: 'promise-backpack', story: 'promise', order: 1, title: '高处旧背包旁', s: L.west.s + 107, dx: -11, dz: 8, kind: 'figureSit', text: '高处的旧背包旁，一位坐姿遇难者面向来路。背包侧袋里有一张写着“下一站”的车票。' },
+  { id: 'promise-backpack', story: 'promise', order: 1, title: '高处旧背包旁', s: L.west.s + 55, dx: -11, dz: 8, kind: 'figureSit', text: '高处的旧背包旁，一位坐姿遇难者面向来路。背包侧袋里有一张写着“下一站”的车票。' },
   { id: 'promise-stone', story: 'promise', order: 2, title: '更远的纪念石', s: L.plateau.s - 72, dx: 8, dz: -8, kind: 'memorialStone', text: '更远的避风处垒着一小堆纪念石，上面压着同伴留下的布条：我先下山报信了。' },
   { id: 'home-lamp', story: 'home', order: 0, title: '熄灭的旧头灯', s: L.forest.s + 33, dx: 4, dz: -3, kind: 'lampShell', text: '林子里风小了。头灯的松紧带缠在树根上，电池仓里卷着一行小字。“看见灯了。走了半个钟头，灯还在原处。”' },
   { id: 'home-stone', story: 'home', order: 1, title: '木桥边的纪念石', s: L.brook.s - 40, dx: -3, dz: 4, kind: 'memorialStone', text: '桥头的石片上画着一扇亮着灯的窗。背面写着“后来每年落雪，我们都来桥头点灯等你”。' },
 ];
-for (const n of STORY_NODES) {
+// 纪事只用纪念石承载。点位为游戏编排，不标示事故坐标，也不与虚构人物绑定。
+export const INCIDENTS = [
+  {
+    id: 'record-bonsai', s: L.bonsai.s + 15, dx: 2, dz: -1,
+    title: '盆景园的帐篷',
+    text: '2022 年 2 月 20 日，一名女性进山。第二天，她被发现在盆景园的一顶帐篷里，已经遇难。报道刊发时，警方仍在调查，遇难原因尚未公布。',
+    source: '都市快报 · 澎湃新闻转载 · 2022-02-24',
+    url: 'https://www.thepaper.cn/newsDetail_forward_16832689',
+  },
+  {
+    id: 'record-ao', s: L.ao.s - 19, dx: -2, dz: 1,
+    title: '鳌山的五名徒步者',
+    text: '2026 年 1 月 2 日，五人绕开管护站违规进入鳌山。一人自行下山，一人获救，三人遇难。7 日，搜救人员找到最后一名坠崖失联者时，已无生命体征。',
+    source: '央视新闻 · 2026-01-08',
+    url: 'https://news.cctv.cn/2026/01/08/ARTIX17ZhEuIaPKe8NqgkVxq260107.shtml',
+  },
+  {
+    id: 'record-south', s: byScenicId.south.s - 12, dx: 2, dz: 1,
+    title: '南天门下的搜寻',
+    text: '2021 年 9 月 27 日，一名徒步者腿部不适，在 2800 营地与两名同伴分开。同伴下山求援，折返时已找不到他。风雪一度中断搜救。10 月 10 日，他被发现遇难于南天门下。救援人员怀疑是失温。',
+    source: '西部网 · 2021-10-13',
+    url: 'http://m.cnwest.com/bwyc/a/2021/10/13/20018180.html',
+  },
+  {
+    id: 'record-array', s: L.array.s + 19, dx: -2, dz: -1,
+    title: '没能撑起的帐篷',
+    text: '2017 年 5 月 2 日，暴雪中一支八人队伍有三人失联。4 日，搜救人员在万仙阵和跑马梁找到两人。9 日，在雷公庙以东找到最后一人，帐篷已展开，却没撑起来。三人均遇难，搜救人员推测与失温有关。',
+    source: '都市时报 · 昆明信息港 · 2017-05-10',
+    url: 'https://kunming.cn/news/c/2017-05-10/4616920.shtml',
+  },
+].map(record => ({ ...record, story: null, kind: 'memorialStone' }));
+
+export const CLUE_NODES = [...STORY_NODES, ...INCIDENTS];
+for (const n of CLUE_NODES) {
   if (n.branch) {
     const i = Math.max(0, Math.min(fork.length - 1, Math.round(((n.s - RIDGE_START) / (RIDGE_END - RIDGE_START)) * (fork.length - 1))));
     n.x = fork[i][0]; n.z = fork[i][2];
@@ -83,7 +116,7 @@ for (const n of STORY_NODES) {
   n.y = null;
   n.groundOffset = 0;
 }
-export const STORY_NODE_BY_ID = Object.fromEntries(STORY_NODES.map((n) => [n.id, n]));
+export const STORY_NODE_BY_ID = Object.fromEntries(CLUE_NODES.map((n) => [n.id, n]));
 export const STORIES = {
   home: { id: 'home', title: '桥头的灯', nodes: ['home-lamp', 'home-stone'], summary: '一只熄灭的头灯，一扇亮着灯的窗。还有人在等。' },
   companion: { id: 'companion', title: '没有回来的同伴', nodes: ['companion-tent', 'companion-glove'], summary: '岔口外的裂帐与背风石边的旧手套，指向同一段没有回来的路。' },
@@ -101,10 +134,10 @@ export const ENV_TRACES = [
   { id: 'trace-pack', kind: 'buriedPack', s: L.pyramid.s + 12, dx: -5, dz: 4, label: '半埋背包' },
   { id: 'trace-ribbon2', kind: 'markerRibbon', s: L.scree.s + 52, dx: 4, dz: 3, label: '石海旧布条' },
   { id: 'trace-boot', kind: 'droppedBoot', s: L.upper.s + 30, dx: 5, dz: -4, label: '雪里的旧鞋印' },
-].map((t) => ({ ...t, ...near(t.s, t.dx, t.dz), groundOffset: 0 }));
+].map((t) => ({ ...t, ...near(t.s, t.dx, t.dz), title: t.label, text: t.label, story: null, groundOffset: 0 }));
 
 export function narrativeNodes() {
-  return [...STORY_NODES, ...ENV_TRACES.map((t) => ({ ...t, story: null, kind: t.kind, title: t.label, text: t.label }))];
+  return [...CLUE_NODES, ...ENV_TRACES.map(t => ({ ...t }))];
 }
 export function nearNarrativeNode(p, range = 14) {
   let best = null, bd = range;

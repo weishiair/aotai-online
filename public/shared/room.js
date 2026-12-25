@@ -1,6 +1,6 @@
 // 鳌太线 v1.4 权威规则核心。浏览器离线与服务器联机共用同一 Room。
-import { START_YAW, headingAt, byId, WAYPOINTS as W, routePointByDist, LIMIT_X, LIMIT_Z, ROUTE_LENGTH, ALT_SCALE, worldYToAlt, RIDGE_START, RIDGE_END } from './mountain.js';
-import { heightAt, BRIDGE, LAKE_WATER_Y, LAKE_CENTER } from './height.js';
+import { START_YAW, headingAt, byId, WAYPOINTS as W, routePointByDist, LIMIT_X, LIMIT_Z, ALT_SCALE, worldYToAlt, RIDGE_START, RIDGE_END } from './mountain.js';
+import { heightAt, BRIDGE, LAKE_WATER_Y, lakeShoreDistance } from './height.js';
 import { freshProgress, stamp, goal, canFinish, visit, distance, nearestWaypoint, camps, project } from './progress.js';
 import {
   MODES, ITEMS, PROTOCOL, RULES_VERSION, validateCart, matchPresetId, derive, recompute, massTier, hasWorking, itemMass,
@@ -13,7 +13,8 @@ import {
   freshBody, stepNeeds, eatDry, drinkWater, applyCooked, applyWarm, treatInjury, addInjury,
   downCause, reviveNeeds, restrictions, clamp, injuryLabel, STAGE_LABEL,
 } from './needs.js';
-import { criticalThreshold } from './movement.js';
+import { MOBILITY, canRush, crossingStep } from './mobility.js';
+import { criticalThreshold, gradient } from './movement.js';
 import { v13Front, sampleV13, v13Day } from './weather.js';
 import { hazardPlan, hazardStateAt, applyHazards, freshHazardFlags } from './hazards.js';
 import {
@@ -24,7 +25,8 @@ import {
 import {
   evaluateCamp, terrainLabel, wearPerSecond, buildDuration, taskDuration, taskPreview, sleepSimSeconds,
 } from './camp.js';
-import { recoveryPlan, travellerPosition } from './stories.js';
+import { recoveryPlan } from './stories.js';
+import { AI_RANGE, encounterSite, encounterYaw, readView, walkingPoint } from './encounters.js';
 import { plain, clone } from './util.js';
 
 export const SIM_STEP = 0.25;
@@ -37,6 +39,7 @@ const SAVE_FIELDS = [
   'stats', 'tentId', 'team', 'invite', 'meeting', 'down', 'outcome', 'result', 'evac', 'task', 'linked',
   'ropePartner', 'carryingId', 'carriedBy', 'assisted', 'helpUntilSim', 'helpText', 'journal', 'waterUsed', 'claims',
   'decisions', 'rescueLog', 'hazardFlags', 'altitudeEvents', 'lastMoveSim', 'lastSlope', 'stoveAccess', 'track',
+  'sprintRest', 'nextJumpSim', 'noRecoveryUntil', 'lock',
   'lampOn', 'shoeDurability', 'lastFallSim', 'inStorm', 'lastSafe', 'lastSafeSim', 'routeTrace', 'maxRequest', 'offlineRemainSec', 'offlineSinceWall', 'warnedTent',
 ];
 
@@ -61,6 +64,7 @@ export function freshPlayerState(p, room) {
     down: null, outcome: null, result: null, evac: null, task: null, linked: null, ropePartner: null,
     carryingId: null, carriedBy: null, assisted: false, helpUntilSim: 0, helpText: '',
     journal: { clues: [], reported: [], memorialized: [] }, waterUsed: {}, claims: {}, decisions: [], rescueLog: [],
+    sprintRest: false, nextJumpSim: 0, noRecoveryUntil: 0, lock: false,
     hazardFlags: freshHazardFlags(), altitudeEvents: [], lastMoveSim: -1e9, lastSlope: 0,
     stoveAccess: [], track: [], warnedTent: false, receipts: new Map(), maxRequest: 0, connected: true,
     offlineRemainSec: null, offlineSinceWall: null, lastPosWall: -1e9, lastStateSyncSim: room.simSec,
@@ -76,7 +80,8 @@ export function brief(p, viewer = null, includeTrack = true) {
     runId: p.runId, stage: p.stage, team: p.team, outcome: p.outcome, connected: p.connected,
     offlineRemainSec: p.offlineRemainSec, lastSyncSim: p.lastMoveSim, activity: p.hazardFlags?.pit && !p.down ? 'trapped' : p.activity,
     down: p.down ? { id: p.down.id, cause: p.down.cause, remainingSec: Math.max(0, Math.ceil(p.down.remainingSec)), wp: p.down.wp } : null,
-    tentId: p.tentId, carriedBy: p.carriedBy, tool: p.derived?.stove ? 'stove' : 'poles',
+    tentId: p.tentId, carriedBy: p.carriedBy, tool: p.derived?.poles ? 'poles' : 'none',
+    airborne: !!p.motion?.airborne, steady: !!p.motion?.steady, slope: p.lastSlope || 0,
     loadout: p.massG < 10000 ? 'light' : p.massG <= 20000 ? 'balanced' : 'heavy',
     injured: (p.injuries || []).some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated),
     shiver: (p.needs?.temp ?? 37) < 34.5, fatigue: Math.round(100 - (p.needs?.energy ?? 100)),
@@ -130,6 +135,7 @@ export function snapshot(p, room) {
       (mk.teamId ? mk.teamId === p.team : mk.ownerId === p.id)).map(plain),
     memorials: room.publicMemorials(),
     drops: room.drops.filter((d) => d.ownerId === p.id && d.runId === p.runId).map(plain),
+    lock: !!p.lock, sprintRest: !!p.sprintRest, nextJumpSim: p.nextJumpSim || 0,
     warnings: plain(p.needs.warnings), restrictions: restrictions(p), lastSlope: p.lastSlope,
     room: { simSec: +room.simSec.toFixed(3), seed: room.seed, dayLenSec: MODES[room.mode].dayLen },
     allTents: [...room.tents.values()].map((t) => ({
@@ -231,6 +237,7 @@ export class Room {
   }
   disconnect(p, now = Date.now()) {
     if (!p || p.stage === 'expired') return;
+    p.view = null;
     p.connected = false;
     p.offlineSinceWall = now;
     p.offlineRemainSec = OFFLINE_GRACE_SEC;
@@ -352,17 +359,18 @@ export class Room {
     else if (label === '背风山坳' || label === '林间空地') shelter = 'lee';
     const alt = worldYToAlt(heightAt(p.x, p.z));
     const moving = p.stage === 'active' && this.simSec - p.lastMoveSim < 0.55 && !p.task && !p.down && !p.carriedBy && p.activity !== 'trapped' && p.activity !== 'evacuating';
-    const sprinting = moving && !!p.motion?.sprinting && !p.lock;
+    const airborne = !!p.motion?.airborne && this.simSec - (p.motion.at ?? -1) < .55;
+    const sprinting = moving && !!p.motion?.sprinting && restrictions(p).canSprint;
     return {
       mode: MODES[this.mode], dayLen: MODES[this.mode].dayLen, simSec: this.simSec,
-      storm: weather.intensity, weather, night: day.isNight, alt, moving, sprinting,
+      storm: weather.intensity, weather, night: day.isNight, alt, moving, sprinting, airborne,
       steady: !!p.motion?.steady, sheltered: shelter !== 'exposed',
       sleeping: p.task?.kind === 'sleep', inTent, shelter, exposed: !inTent && !(camp || label === '背风山坳' || label === '林间空地'),
       tentType: tent?.tentId || null, slope: p.lastSlope || 0, carrying: !!p.carryingId,
       assisted: !!p.linked, hazards: hazardStateAt(this.hazardPlan, this.simSec, p), label,
       derived: p.derived, nearTeammate: [...this.players.values()].some((q) => q !== p && !q.down && q.connected && q.stage === 'active' && distance(q, p) < 22),
       waterExposure: (distance(p,BRIDGE)<16 && p.y < BRIDGE.y-1.1) ||
-        (distance(p,LAKE_CENTER)<14 && p.y<LAKE_WATER_Y),
+        (p.y < LAKE_WATER_Y && lakeShoreDistance(p.x, p.z) < .3),
       followingTracks: false, stoveHeat: false,
     };
   }
@@ -609,6 +617,24 @@ export class Room {
       }
       return '沉浸与极境不提供救援队免费送回；请等待队友、使用通信器撤离，或主动结束';
     }
+    if (k === 'jump') {
+      if (this.mode === 'roam') return '漫游可自由跳跃';
+      if (p.stage !== 'active' || p.tentId || p.task || p.carriedBy || p.hazardFlags?.pit ||
+          p.motion?.sliding || p.motion?.airborne || p.motion?.steady || p.activity === 'trapped')
+        return '先站稳并退出稳步模式';
+      if (this.simSec < p.nextJumpSim) return '落地后稍等再跨越';
+      if (!restrictions(p).canJump) return '体力、负重或身体状态不允许跨越';
+      const grade = gradient(heightAt, p.x, p.z).grade;
+      if (grade > (this.mode === 'extreme' ? .46 : .58)) return '坡度过陡，请绕行或稳步通过';
+      const step = crossingStep(p, grade, this.weatherAt(p).intensity);
+      if (p.needs.stamina < step.cost + 8) return '体力不足，先停步休息';
+      p.needs.stamina -= step.cost;
+      if (p.needs.stamina < MOBILITY[this.mode].stop) p.sprintRest = true;
+      p.nextJumpSim = this.simSec + step.cooldown;
+      p.noRecoveryUntil = this.simSec + .75;
+      out.jumpSpeed = step.speed;
+      return;
+    }
     if (k === 'slipFall') {
       if (this.simSec - (p.lastFallSim ?? -99) < 2.2) return;
       const severe = m.severity ?? 1.3;
@@ -761,9 +787,10 @@ export class Room {
     const body = freshBody();
     p.needs = body.needs; p.injuries = body.injuries; p.body = body; p.altitude = body.altitude;
     p.warningHold = {}; p.trends = body.trends;
+    p.lock = p.sprintRest = false; p.nextJumpSim = p.noRecoveryUntil = 0;
     p.inStorm = false;
     p.routeTrace = [];
-    p.lastSafe = null; p.lastSafeSim = null; p.motion = null;
+    p.lastSafe = null; p.lastSafeSim = null; p.motion = null; p.view = null;
     p.stats = freshStats(); p.progress = freshProgress(); p.startedSim = this.simSec; p.activitySec = 0;
     p.activity = 'idle'; p.task = null; p.down = null; p.outcome = null; p.result = null; p.evac = null;
     p.tentId = null; p.team = null; p.invite = null; p.meeting = null; p.linked = null; p.ropePartner = null;
@@ -1633,30 +1660,61 @@ export class Room {
     if (L.travellers.length) {
       L.travellers = L.travellers.filter((p) => (p.expiresSim ?? Infinity) > this.simSec);
     }
-    if (L.story?.walking && this.simSec >= L.story.startSim + 12 && this.simSec < L.story.untilSim) {
+    if (L.story?.walking && this.simSec < L.story.untilSim) {
       const e = L.story;
-      Object.assign(e, routePointByDist(e.origin + 12 * (e.velocity ?? MODES[this.mode].pace * 0.32)));
+      const velocity = e.velocity ?? MODES[this.mode].pace * 0.32;
+      const pos = walkingPoint({ ...e, velocity, start: e.startSim * 1000 }, this.simSec * 1000);
+      const close = [...this.players.values()].some(p => p.connected && p.stage === 'active' && distance(p, pos) < 36);
+      if (!close && this.simSec < e.startSim + (e.walkSec ?? 12)) return;
+      Object.assign(e, pos);
       e.walking = false;
       this.broadcast({ t: 'legacyStory', story: plain(e) });
     }
     if (L.story && this.simSec >= L.story.untilSim) {
+      // Keep a waiting hiker in the scene until everyone has passed out of sight.
+      const e = L.story;
+      if (!e.done && (e.kind === 'npc' || e.kind === 'light') &&
+          [...this.players.values()].some(p => p.connected && !p.outcome && distance(p, e) < AI_RANGE)) {
+        e.untilSim += 10;
+        return;
+      }
       L.story = null;
       this.broadcast({ t: 'legacyStory', story: null });
     }
     if (!L.story && this.simSec >= L.nextStorySim) {
-      const active = [...this.players.values()].filter((p) => p.stage === 'active' && !p.down && p.connected);
+      const observers = [...this.players.values()].filter(p => p.connected && !p.outcome && p.stage !== 'shopping');
+      const active = observers.filter(p => p.stage === 'active' && !p.down);
       if (active.length) {
-        const lead = active[L.storyIndex % active.length];
-        const s = project(lead).s;
-        const first = !L.npcDoneRuns.has(lead.runId);
-        const kind = first ? 'npc' : ['light', 'sun'][L.storyIndex % 2];
-        const origin = Math.min(ROUTE_LENGTH - 18, s + (kind === 'npc' ? 12 : 18 + ((this.seed + L.storyIndex) % 10)));
-        const at = routePointByDist(origin);
+        const first = active.find(p => !L.npcDoneRuns.has(p.runId));
+        const lead = first || active[L.storyIndex % active.length];
+        const s = project(lead, lead.progress.stage).s;
+        const day = this.dayAt();
+        const kind = first ? 'npc' : day.isNight ? 'light' : 'sun';
+        const night = day.dayNumber - (day.timeOfDay < 0.5 ? 1 : 0);
+        if (kind === 'light' && L.lastLightNight === night) {
+          L.nextStorySim = this.simSec + 55;
+          return;
+        }
+        const pace = MODES[this.mode].pace;
+        // A bend can bring a distant stretch back within sight of another player.
+        const at = kind === 'sun' ? routePointByDist(s) : encounterSite(observers, s, pace, this.wallNow(),
+          point => point.s > s && (kind !== 'npc' || observers.every(p => distance(p, point) > 40)) &&
+            this.weatherAt(point).phase !== 'storm');
+        if (!at) {
+          L.nextStorySim = this.simSec + 5;
+          return;
+        }
         if (this.weatherAt(at).phase !== 'storm') {
-          if (first) L.npcDoneRuns.add(lead.runId);
+          if (first) for (const p of active) L.npcDoneRuns.add(p.runId);
+          if (kind === 'light') L.lastLightNight = night;
           L.storyIndex++;
-          L.story = { id: this.seed + ':legacy:' + L.storyIndex, kind, ...at, origin, walking: kind === 'npc', startSim: this.simSec, sentSim: this.simSec, untilSim: this.simSec + (kind === 'sun' ? 35 : 75), done: false };
-          L.story.velocity = kind === 'npc' ? Math.min(2, MODES[this.mode].pace * 0.32) : 0;
+          const lifetime = kind === 'sun' ? 35 : Math.max(75, (at.s - s) / pace * 1.5 + 18);
+          L.story = {
+            id: this.seed + ':legacy:' + L.storyIndex, kind, ...at, origin: at.s,
+            walking: kind === 'npc', velocity: kind === 'npc' ? -Math.min(2, pace * 0.32) : 0,
+            walkSec: (at.s - s) / pace,
+            startSim: this.simSec, sentSim: this.simSec, untilSim: this.simSec + lifetime, done: false,
+          };
           this.broadcast({ t: 'legacyStory', story: plain(L.story) });
         }
       }
@@ -1672,12 +1730,13 @@ export class Room {
     consume(p.inventory, 'food', 1); recompute(p); p.stats.npc++;
     const nowWall = this.epochWall;
     const plan = recoveryPlan(e, this.mode, nowWall);
-    plan.id = e.id; plan.face = Math.atan2(p.x - e.x, p.z - e.z); plan.startSim = this.simSec;
+    plan.yaw = encounterYaw(e, e.velocity);
+    plan.face = Math.atan2(p.x - e.x, p.z - e.z); plan.startSim = this.simSec;
     plan.expiresSim = this.simSec + (plan.expires - nowWall) / 1000;
     e.recovery = plan;
     this.legacy.travellers.push(plan);
     e.done = true; e.by = p.name; e.untilSim = this.simSec + 12;
-    this.addDecision(p, 'npc', `帮助了${e.kind === 'npc' ? '小岚' : '灯下的行者'}`);
+    this.addDecision(p, 'npc', '分给路过的徒步者 1 份压缩食品');
     this.broadcast({ t: 'legacyStory', story: plain(e) });
     this.sync(p);
     return;
@@ -1692,7 +1751,9 @@ export class Room {
     if (Math.abs(m.x) > LIMIT_X + 0.01 || Math.abs(m.z) > LIMIT_Z + 0.01) return false;
     // 令牌桶限速：按墙钟时间补充步速额度，拒绝任何持续高频小步洪泛；包本身也限频 >=30ms。
     const dist = Math.hypot(m.x - p.x, m.z - p.z);
-    const maxSpeed = MODES[this.mode].pace * 1.45 * 1.08 * 1.15;
+    const rush = !!m.sprint && !m.steady && !m.sliding && restrictions(p).canSprint &&
+      (this.mode === 'roam' || (!m.airborne && canRush(this.mode, gradient(heightAt,p.x,p.z).grade, project(p,null,true))));
+    const maxSpeed = MODES[this.mode].pace * MOBILITY[this.mode].boost * 1.08 * 1.15;
     const burstCap = Math.max(1.6, maxSpeed * 0.5);
     if (p.moveBudget == null) { p.moveBudget = burstCap; p.lastMoveRefillWall = now - 100; }
     if (now - (p.lastPosProcessedWall || 0) < 28) {
@@ -1719,8 +1780,12 @@ export class Room {
     }
     if (p.task && p.task.kind !== 'build') return false;
     p.x = m.x; p.z = m.z; p.y = y; p.ry = Number.isFinite(m.ry) ? m.ry : p.ry;
+    // Private, short-lived camera sample. Use the encounter clock, which
+    // pauses with the offline simulation and while a room is empty.
+    p.view = readView(p, m.view);
+    p.lastPos = this.wallNow();
     p.lastSlope = Number.isFinite(m.slope) ? clamp(m.slope, -2, 2) : 0;
-    p.motion = { sprinting: !!m.sprint, steady: !!m.steady, sliding: !!m.sliding };
+    p.motion = { sprinting: rush, steady: !!m.steady, sliding: !!m.sliding, airborne: !!m.airborne, at: this.simSec };
     if (dist > 0.005) {
       p.lastMoveSim = this.simSec; p.activity = p.task ? p.activity : this.inTent(p) ? 'inside' : 'walking';
       p.stats.distanceUnits += dist;
@@ -1737,7 +1802,7 @@ export class Room {
       p.lastSafe = { x: p.x, z: p.z, y: p.y }; p.lastSafeSim = this.simSec;
     }
     // mv 由房间裁定，不接受客户端伪造 mv=3 帐篷遮蔽或 mv=4 倒地。
-    p.mv = this.inTent(p) ? 3 : p.activity === 'walking' ? (m.sprint ? 2 : 1) : 0;
+    p.mv = this.inTent(p) ? 3 : p.activity === 'walking' ? (rush ? 2 : 1) : 0;
     if (p.carryingId) {
       const q = this.players.get(p.carryingId);
       if (q?.down) {
@@ -1796,7 +1861,7 @@ export class Room {
     room.drops = rs.drops; room.marks = new Map(rs.marks.map((m) => [m.id, m])); room.memorials = rs.memorials || [];
     room.entries = rs.entries || [];
     room.lastWall = now;
-    const p = { shoeDurability: 100, lampOn: false, ...ps, mode: rs.mode };
+    const p = { shoeDurability: 100, lampOn: false, nextJumpSim: 0, noRecoveryUntil: 0, sprintRest: false, lock: false, ...ps, mode: rs.mode };
     p.lastFallSim ??= -Infinity;
     p.lastMoveSim ??= -Infinity;
     p.body = { needs: p.needs, injuries: p.injuries, altitude: p.altitude };

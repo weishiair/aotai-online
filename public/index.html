@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07131f">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
-<title>鳌太线 v1.4.0 · 归途</title>
+<title>鳌太线 v1.4.1 · 归途</title>
 <link rel="stylesheet" href="/v13.css">
 <link rel="stylesheet" href="/return.css">
 <script type="importmap">
@@ -48,8 +48,8 @@
           <span>AOTAI TRAVERSE</span><i></i><span class="eyebrow-ver">V1.4</span>
         </div>
         <h1 id="gameTitle">鳌太线<span>归途</span></h1>
-        <div class="itinerary"><span>塘口村</span><i></i><b id="tripLength">69.6 KM</b><i></i><span>山脚值守站</span></div>
-        <p class="masthead-copy">登顶拔仙台，沿大爷海下山。给最后 17 公里留些干粮，再回到灯火里。</p>
+        <div class="itinerary"><span>塘口村</span><i></i><b id="tripLength">68.6 KM</b><i></i><span>山脚值守站</span></div>
+        <p class="masthead-copy">抵达大爷海，登顶拔仙台，再沿北坡西线下山。给最后 18 公里留些干粮，回到灯火里。</p>
       </header>
 
       <div class="setup-form">
@@ -81,7 +81,7 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19h18.4L12 3Zm0 6v4.5m0 2.8v.2"/></svg>
           <div>
             <strong>虚拟内容提示</strong>
-            <p>本作是虚构的山行体验，含失温、受伤与遇难者遗物等克制描写，不构成真实户外指导。严禁非法穿越真实鳌太线。</p>
+            <p>本作含虚构的遇难者场景和取材自报道的匿名山难纪事，不构成真实户外指导。严禁非法穿越真实鳌太线。</p>
           </div>
         </div>
 
@@ -93,7 +93,7 @@
       <div class="itinerary-chart">
         <header><b>主线海拔</b><span data-day></span></header>
         <canvas id="tripProfile" role="img" aria-label="主线海拔变化"></canvas>
-        <p>大爷海后下山 <b data-down></b>，到站报平安。</p>
+        <p>拔仙台后下山 <b data-down></b>，到站报平安。</p>
         <small data-tip></small>
       </div>
     </section>
@@ -256,14 +256,14 @@
     <canvas id="compass" width="640" height="68" aria-label="罗盘与目标方位"></canvas>
     <div id="topMeta">
       <b id="wpName">塘口村</b>
-      <span id="wpAlt">1610 m</span>
+      <span id="wpAlt">1930 m</span>
       <span class="meta-sep">·</span>
       <span id="mountainTime">06:20 黎明</span>
       <span class="meta-sep">·</span>
-      <span id="progText">0.0 / 69.6 km</span>
+      <span id="progText">0.0 / 68.6 km</span>
     </div>
     <div id="progWrap"><div id="progFill"></div></div>
-    <div id="stageStrip" aria-label="主线进度"><span id="stageName">入山</span><i></i><span data-seal="summit">登顶</span><span data-seal="lake">到湖</span><span data-seal="home">出山</span></div>
+    <div id="stageStrip" aria-label="主线进度"><span id="stageName">入山</span><i></i><span data-seal="lake">到湖</span><span data-seal="summit">登顶</span><span data-seal="home">出山</span></div>
   </div>
 
   <div id="watching" hidden role="status"><b id="watchName"></b><span id="watchStatus"></span></div>
@@ -303,6 +303,7 @@
     <button id="btnMapMobile" type="button" title="地图" aria-label="打开地图" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/></svg></button>
   </div>
 
+  <aside id="incidentNote" aria-live="polite" hidden><strong></strong><p></p><small></small></aside>
   <div id="storyCaption" aria-live="polite"></div>
   <button id="rescueBar" type="button" aria-keyshortcuts="F" hidden></button>
 
@@ -481,7 +482,7 @@
             <span class="legend-item"><i class="lg lg-danger" aria-hidden="true">▲</i>危险</span>
             <span class="legend-item"><i class="lg lg-camp" aria-hidden="true">⌂</i>营地</span>
             <span class="legend-item"><i class="lg lg-route" aria-hidden="true">━</i>上山与越脊</span>
-            <span class="legend-item"><i class="lg lg-down" aria-hidden="true">━</i>湖后下山</span>
+            <span class="legend-item"><i class="lg lg-down" aria-hidden="true">━</i>拔仙台后下山</span>
             <span class="legend-item"><i class="lg lg-branch" aria-hidden="true">┄</i>背风支路与林侧绕道</span>
           </div>
         </section>
@@ -529,7 +530,7 @@
       </div>
     </div>
     <div class="camp-candidates-wrap">
-      <div class="camp-subhead"><span>附近营地</span><small>直线距离 · 常速估算</small></div>
+      <div class="camp-subhead"><span>沿路营地</span><small>按当前负重常速估算</small></div>
       <div id="campCandidates"></div>
     </div>
     <div class="camp-preview-actions">
@@ -705,7 +706,7 @@
       <h3 class="journal-h">导航与路标</h3>
       <label class="check-row journal-check" for="nav">
         <input type="checkbox" id="nav" checked>
-        <span class="check-text"><b>导航辅助</b><small>极境挑战默认关闭；关闭后仍可手动打开地图查看同伴与求救。</small></span>
+        <span class="check-text"><b>导航辅助</b><small>沉浸穿越和极境挑战默认关闭；关闭后仍可手动打开地图查看同伴与求救。</small></span>
       </label>
       <label class="field" for="note"><span>玛尼堆留言</span>
         <select id="note" aria-label="玛尼堆留言">
@@ -840,11 +841,11 @@
       </div>
     </section>
     <div class="guide-grid">
-      <div class="guide-item"><span>移动 / 疾跑</span><span><kbd>WASD</kbd> <kbd>Shift</kbd></span></div>
+      <div class="guide-item"><span>移动 / 加速</span><span><kbd>WASD</kbd> <kbd>Shift</kbd></span></div>
       <div class="guide-item"><span>稳步 / 等我一下</span><span><kbd>V</kbd> <kbd>Q</kbd></span></div>
       <div class="guide-item"><span>山行手记 / 合作</span><kbd>J</kbd></div>
       <div class="guide-item"><span>打开 / 关闭地图</span><span><kbd>M</kbd> <kbd>Esc</kbd></span></div>
-      <div class="guide-item"><span>跳跃</span><span><kbd>空格</kbd></span></div>
+      <div class="guide-item"><span>跨越 / 漫游跳跃</span><span><kbd>空格</kbd></span></div>
       <div class="guide-item"><span>扎营预览 / 帐内</span><span><kbd>C</kbd></span></div>
       <div class="guide-item"><span>喝水 / 进食 / 背包</span><span>底栏按钮</span></div>
       <div class="guide-item"><span>头灯开关</span><span><kbd>H</kbd></span></div>
@@ -859,19 +860,21 @@
       <div class="guide-item"><span>重新启程</span><span><kbd>K</kbd></span></div>
     </div>
     <div class="guide-tips">
-      <b>归途 · 69.6 游戏公里</b>　从塘口村穿过林带，沿鳌山、药王庙、飞机梁和九重石海走向拔仙台。大爷海是高山段终点，湖后还有约 17 公里。经垭口、石屋、红杉林和木桥到山脚值守站，按 F 或点「报平安」才完成穿越。可先等队友或折返接应。<br>
-      <b>辨路</b>　红色路旗标记主线，蓝旗标记白石支路和林侧绕道。归途短坡较快，碎石上注意停步、稳步和落石预警。罗盘指向下一个路弯，数字是到目标地标的剩余主线距离。转回头不会丢掉已盖的章。<br>
+      <b>归途 · 68.6 游戏公里</b>　从塘口村穿过林带，经 2900 营地、盆景园、白起庙、鳌山老导航架、新导航架、药王庙、飞机梁、2800 营地、金字塔、西塬、九重石海、东塬、万仙阵、雷公庙与东跑马梁抵达大爷海（约 50.2 km），再攀升约 0.6 公里登顶拔仙台。峰后还有约 17.8 公里，沿北坡西线经大文公庙、归途垭口、放羊寺、明星寺（明心寺）与平安寺下入林谷，过木桥到山脚值守站，按 F 或点「报平安」才完成穿越。可先等队友或折返接应。<br>
+      <b>辨路</b>　漫游保留明显路迹。沉浸和极境没有连续土路，沿途仅有零星布条、石堆和岔口路旗。红色路旗标记主线，蓝旗标记白石支路和林侧绕道。白石支路较短、背风，沉浸和极境模式下碎石会拖慢步速。归途短坡较快，碎石上注意停步、稳步和落石预警。开启导航辅助后，罗盘指向下一个路弯，数字是到目标地标的剩余主线距离。转回头不会丢掉已盖的章。<br>
+      <b>加速和跨越</b>　沉浸和极境按住 Shift 短时加速，空格每按一次跨越一次。石海和陡坡会限制加速，稳步和搀扶时不能跑跳。超过 20 公斤无法加速，极境下也不能跨越。体力不足时停步休息。漫游可以按住空格连续跳跃。<br>
       <b>沿途风险</b>　红带内可能被落石击中，预警时退到带外。遇深雪先切稳步，陷入雪坑可连续按 F 或点按挣脱，也可以让已系绳的同伴拉出。林下暗冰会影响制动。在有空水瓶的情况下，靠近泉眼可按 F 补水。雪源需要炉具和燃气。<br>
       <b>采购与负重</b>　三种模式预算不同。出发前在采购页配齐帐篷、睡袋、食水、头灯与炉具等物资；同类耐用品互斥，消耗品可叠加。余款出发后封存，总重影响步速与消耗，超过 25 kg 不能新增携行。预设清单只作起点，仍需按自己的计划核对。<br>
+      <b>山中天气</b>　晴稳期也会有云海和过脊雾。夜间远景变暗，头灯可照亮脚下。变天预警与白毛风另有提示。<br>
       <b>山中时间</b>　新房间从第 1 天 06:20 开始，联机共用房间时钟。漫游每 10 分钟、沉浸与极境每 18 分钟过一个游戏日。山中时间按小时和分钟显示，行程用时按分钟和秒显示。看图、查手记和打开指南时，山中时间照常推进。离线独行切到后台时暂停。<br>
       <b>六项需求</b>　健康、体力、饱腹、水分、精力与体温相互牵动。留意 HUD 的数值、图标与提醒，不要只凭颜色判断。进食、喝水、休息、扎营与正确处理伤势各有作用；湿冷、高反与旧伤不会因一次睡眠自动消失。<br>
       <b>营地与帐内</b>　按 C 或点扎营查看选址评估。正规营地、林间空地与背风处更稳妥，暴露山脊、碎石、陡坡与水面有风险或禁搭。预览给出帐温趋势、预计损耗与最近候选。帐内可睡眠、煮食、融雪、烘干、治疗、维修、离帐与收帐；未执行完的任务不扣未发生的消耗，移动、强风、破损或缺水会中断。<br>
       <b>联机与合作</b>　进入同一服务、同一模式的好友可同行。手记里可邀请组队、搀扶、背负、赠食、邀请同帐、系协作绳与授权共用炉具。地图可标集合点、水源和危险，单人标记仅自己可见，组队后新标记全队可见，同类标记会移动，2 分钟后清除。倒地、求救、施救、通信器撤离与主动下撤各有条件，请先看提示再确认。<br>
-      <b>地图与导航</b>　桌面按 M、手机点地图按钮可打开完整地图，缩放、拖动并点名单定位；打开地图会清除移动输入。极境挑战默认关闭导航辅助，但仍可手动看图确认同伴方位与求救。队友距离为水平直线游戏米。顶部里程按主线进度计算，绕行的实际距离单独记入结算。<br>
-      <b>故事与内容提示</b>　本作含虚构的遇难者遗物与山野故事，不含真实遇难者身份，也不提供搜刮奖励。出发前可开启“简化遇难者表现”，以覆盖物或纪念石替代人物，文字线索仍可回看。如感到不适，请休息或停止游玩。<br>
+      <b>地图与导航</b>　桌面按 M、手机点地图按钮可打开完整地图，缩放、拖动并点名单定位；打开地图会清除移动输入。沉浸穿越和极境挑战默认关闭导航辅助，但仍可手动看图确认同伴方位与求救。队友距离为水平直线游戏米。顶部里程按主线进度计算，绕行的实际距离单独记入结算。<br>
+      <b>故事与内容提示</b>　沿途四处纪念石记录公开报道的山难，调查后可在线索手记查看出处。纪念点由游戏设置，场景中的遇难者和遗物为虚构，调查没有物资奖励。出发前可开启“简化遇难者表现”，以覆盖物或纪念石替代人物，文字线索仍可回看。如感到不适，请休息或停止游玩。<br>
       <b>结局与存档</b>　抵达、主动下撤、救援撤离、失联与遇难分别记录；仅合法抵达进入名录。离线进度保存在本机，可在采购页继续；重跑、读档与断线重连不会复制物资或回滚终局。到站报平安后可观战队友。旧版离线局请走「经典旧档」，选择原模式续玩。<br>
-      <span class="touch-help">左摇杆移动，右手拖动转向；触屏按钮均支持点按。打开地图或手记时会清除摇杆与按键残留。</span><span class="mouse-help">按住鼠标拖动转向，滚轮缩放；打开手记/地图后按 Esc 关闭。键盘输入不会穿透到聊天框。</span>陡坡、离路、风雪或疲劳时留意失衡与危险前兆；松开方向或摇杆、切稳步都能稳住。白石岔路较长但背风。动效可在系统开启“减弱动态效果”，界面会关闭非必要动画与模糊。<br>
-      <b>安全提示</b>　山体、天气、营地与故事均为游戏化虚构，不构成真实户外指导。严禁非法穿越真实鳌太线。<br><small>地形来源 · produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</small>
+      <span class="touch-help">左摇杆移动，右手拖动转向；触屏按钮均支持点按。打开地图或手记时会清除摇杆与按键残留。</span><span class="mouse-help">按住鼠标拖动转向，滚轮缩放；打开手记/地图后按 Esc 关闭。键盘输入不会穿透到聊天框。</span>陡坡、离路、风雪或疲劳时留意失衡与危险前兆；松开方向或摇杆、切稳步都能稳住。动效可在系统开启“减弱动态效果”，界面会关闭非必要动画与模糊。<br>
+      <b>安全提示</b>　山体、天气和营地均为游戏化设计，不构成真实户外指导。严禁非法穿越真实鳌太线。<br><small>地形来源 · produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</small>
     </div>
   </div>
 </div>

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title Aotai Online v1.4.0
+title Aotai Online v1.4.1
 pushd "%~dp0" || exit /b 1
 if not exist "server\server.js" goto incomplete
 if not exist "public\index.html" goto incomplete

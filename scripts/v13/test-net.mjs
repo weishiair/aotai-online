@@ -483,7 +483,7 @@ class RawWS {
 // ---------------- 隐私/摘要扫描工具 ----------------
 const BRIEF_KEYS = new Set([
   'id', 'name', 'color', 'x', 'y', 'z', 'ry', 'mv', 'runId', 'stage', 'team', 'outcome', 'connected',
-  'offlineRemainSec', 'lastSyncSim', 'activity', 'down', 'tentId', 'carriedBy', 'tool', 'loadout', 'teamInfo', 'injured', 'shiver', 'fatigue', 'lampOn',
+  'offlineRemainSec', 'lastSyncSim', 'activity', 'down', 'tentId', 'carriedBy', 'tool', 'loadout', 'teamInfo', 'injured', 'shiver', 'fatigue', 'lampOn', 'airborne', 'steady', 'slope',
 ]);
 const FORBIDDEN_KEYS = new Set([
   'inventory', 'receipt', 'cart', 'derived', 'needs', 'journal', 'decisions', 'rescueLog', 'receipts', 'resumeToken',

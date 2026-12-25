@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {launch,open,origin,start,validate} from './browser.mjs';
+import {MAP_VERSION} from '../../public/shared/mountain.js';
 import {Room} from '../../public/classic/shared/room.js';
 import {WAYPOINTS as W} from '../../public/classic/shared/mountain.js';
 import {visit} from '../../public/classic/shared/progress.js';
@@ -47,7 +48,7 @@ try{
   await tab.keyboard.press('j');
   await tab.click('[data-journal-tab="settings"]');await tab.click('#saveExitBtn');
   const v14=await get(tab,fresh);
-  assert.equal(JSON.parse(v14).mapVersion,'qinling-1.4');
+  assert.equal(JSON.parse(v14).mapVersion,MAP_VERSION);
   await tab.click('#classicLink');
   await tab.waitForURL('**/classic/index.html?mode=trek');
   await tab.waitForSelector('#continueBtn');
@@ -80,7 +81,7 @@ try{
   await tab.goto(origin+'/');
   await tab.click('#continueBtn');
   await tab.waitForFunction(()=>game.run?.stage==='active');
-  assert.equal(await tab.evaluate(()=>game.run.progress.route),'qinling-1.4');
+  assert.equal(await tab.evaluate(()=>game.run.progress.route),MAP_VERSION);
   assert.equal(await tab.evaluate(()=>game.run.derived.waterServings),6);
   assert.deepEqual(sockets,[]);
   validate();

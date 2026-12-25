@@ -41,6 +41,8 @@ export function wrapSave(payload) {
   body.checksum = fnv1a(canonical(body));
   return body;
 }
+// 1.4.1 新增的动作计时器缺省为就绪，旧同地图离线档仍需通过原校验。
+const compatibleRules = version => version === RULES_VERSION || (RULES_VERSION === '1.4.1' && version === '1.4.0');
 export function parseSave(input, { mode = null } = {}) {
   let obj;
   if (typeof input === 'string') {
@@ -49,7 +51,7 @@ export function parseSave(input, { mode = null } = {}) {
   if (!obj || typeof obj !== 'object') throw new SaveError('存档为空', 'corrupt');
   if (obj.format !== SAVE_FORMAT) throw new SaveError('存档格式不匹配', 'format');
   if (obj.saveVersion !== SAVE_VERSION) throw new SaveError(`不支持的存档版本 ${obj.saveVersion}`, 'version');
-  if (obj.rulesVersion !== RULES_VERSION) throw new SaveError(`规则版本不匹配（${obj.rulesVersion}）`, 'rules');
+  if (!compatibleRules(obj.rulesVersion)) throw new SaveError(`规则版本不匹配（${obj.rulesVersion}）`, 'rules');
   if (obj.mapVersion !== MAP_VERSION) throw new SaveError(`地图版本不匹配（${obj.mapVersion}）`, 'map');
   if (obj.protocol !== PROTOCOL) throw new SaveError('存档协议版本不匹配', 'protocol');
   const { checksum, ...rest } = obj;
@@ -97,7 +99,7 @@ export function parseSave(input, { mode = null } = {}) {
   const home = pl.outcome === 'home';
   if (g.stage !== (home ? 'home' : stageOf(g.passed)) || (home && g.passed.length !== GATES.length)) fail();
   let last = 0;
-  for (const key of ['summit', 'lake', 'home']) {
+  for (const key of ['lake', 'summit', 'home']) {
     const t = g.milestones[key];
     if (!!t !== (key === 'home' ? home : g.passed.includes(key))) fail();
     if (!t) continue;
@@ -150,7 +152,7 @@ function differentVersion(raw) {
   try {
     const { checksum, ...rest } = JSON.parse(raw);
     return rest.format === SAVE_FORMAT &&
-      (rest.saveVersion !== SAVE_VERSION || rest.rulesVersion !== RULES_VERSION ||
+      (rest.saveVersion !== SAVE_VERSION || !compatibleRules(rest.rulesVersion) ||
        rest.protocol !== PROTOCOL || rest.mapVersion !== MAP_VERSION) &&
       checksum === fnv1a(canonical(rest));
   } catch { return false; }

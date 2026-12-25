@@ -1,9 +1,11 @@
 // 营地选址、帐篷损耗与帐内动作参数。预览与提交复核共用 evaluateCamp()。
-import { BRIDGE, bridgeUV, heightAt } from './height.js';
-import { LAKE_CENTER, LAKE_WATER_Y, shoreRadius } from './height.js';
-import { camps, distance, project, fork } from './progress.js';
-import { byId, DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, worldYToAlt, routePointByDist, ALT_SCALE } from './mountain.js';
-import { MODES, ITEMS } from './catalog.js';
+import { BRIDGE, bridgeUV, heightAt, lakeShoreDistance } from './height.js';
+import { camps, distance, project } from './progress.js';
+import {
+  byId, branches, branchDistanceAt, branchPaceFactor, ALT_SCALE, worldYToAlt,
+  DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END,
+} from './mountain.js';
+import { MODES } from './catalog.js';
 import { heatRate } from './needs.js';
 import { sampleV13 } from './weather.js';
 
@@ -18,11 +20,7 @@ export function slopeAt(x, z) {
 }
 
 export function isLakeWater(x, z) {
-  const lx = x - LAKE_CENTER.x, lz = z - LAKE_CENTER.z;
-  const r = Math.hypot(lx, lz);
-  if (r > 30) return false;
-  const shore = shoreRadius(Math.atan2(lz, lx));
-  return r < shore + 0.3 || heightAt(x, z) <= LAKE_WATER_Y + 0.05;
+  return lakeShoreDistance(x, z) < .3;
 }
 
 export function terrainLabel(p) {
@@ -41,7 +39,7 @@ export function terrainLabel(p) {
     return { label: '值守站', status:'blocked', reason:'站内请留出通道，可在站外扎营', slope:sl, alt, camp };
   if (camp) return { label: '正规营地', status: 'ok', reason: '正规营地庇护，地面平整', slope: sl, alt, camp };
   if (trail.s > DESCENT_START + 18 && trail.s < DESCENT_END - 35 && trail.dist < 70 && !trail.branch)
-    return { label: '松散碎石', status: 'blocked', reason: '归途短坡有落石，去林侧绕道或山腰石屋休整', slope: sl, alt, camp };
+    return { label: '松散碎石', status: 'blocked', reason: '归途短坡有落石，去林侧绕道或放羊寺休整', slope: sl, alt, camp };
   if (Math.abs(trail.s - byId.scree.s) <= 102 && trail.dist < 135)
     return { label: '松散碎石', status: 'blocked', reason: '九重石海碎石带禁止搭帐', slope: sl, alt, camp };
   if (sl.grade > 0.62) return { label: '陡坡', status: 'blocked', reason: `坡度过陡（${(sl.grade * 100).toFixed(0)}%）`, slope: sl, alt, camp };
@@ -82,11 +80,26 @@ export function tentForecast(tent, front, simSec, duration, site = terrainLabel(
   return { left:Math.ceil(tent.durability-wear-1e-8), breakSec:null, site };
 }
 
-export function nearestCampCandidates(p, pace) {
-  return camps.map((c) => ({
-    name: c.name, x: c.x, z: c.z, distanceM: Math.round(distance(c, p) * ALT_SCALE),
-    seconds: Math.ceil(distance(c, p) / Math.max(0.4, pace)),
-  })).sort((a, b) => a.seconds - b.seconds).slice(0, 3);
+export function nearestCampCandidates(p, pace, mode = p.mode) {
+  const trail = project(p);
+  const branch = branches.find(b => b.id === trail.branchId);
+  const walked = branch ? branchDistanceAt(branch, trail.s) : 0;
+  const factor = branch ? branchPaceFactor(branch.id, mode) : 1;
+  return camps.map(c => {
+    // 正规营地都在岔路区间外。先回到脚下的路，经对应端点接回主线。
+    let junction = trail.s, branchUnits = 0;
+    if (branch) {
+      const back = c.s <= branch.start;
+      junction = back ? branch.start : branch.end;
+      branchUnits = back ? walked : branch.length - walked;
+    }
+    const regularUnits = trail.dist + Math.abs(c.s - junction);
+    return {
+      name: c.name, x: c.x, z: c.z,
+      distanceM: Math.round((regularUnits + branchUnits) * ALT_SCALE),
+      seconds: Math.ceil((regularUnits + branchUnits / factor) / Math.max(0.4, pace)),
+    };
+  }).sort((a, b) => a.seconds - b.seconds || a.distanceM - b.distanceM).slice(0, 3);
 }
 
 // 正式预览与提交都用这个函数。occupancy 包含现有帐篷与正在搭建的占位。
@@ -126,7 +139,7 @@ export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
     storm, alt, night:room?.dayAt?.().isNight, simSec:room?.simSec, inTent:true, tentType:tentId,
   }) : 0;
   const tempTrend = blockReason ? '无法在此搭帐' : heat > .0004 ? '回暖' : heat < -.0004 ? '降温' : '平稳';
-  const pace = p.derived?.pace || MODES[p.mode]?.pace || 2.7;
+  const pace = (p.derived?.pace || MODES[p.mode]?.pace || 2.7) * (p.derived?.tier?.speedMul ?? 1);
   return {
     status: blockReason ? 'blocked' : label.status,
     label: label.label,
@@ -134,7 +147,7 @@ export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
     x, z, slopePct: Math.round(effGrade * 100),
     alt, tempTrend, heatPerMinute: +(heat*60).toFixed(2),
     wearPer30: wear30, stormWearPer30:+(wearPerSecond(tentId, 1, label.label)*30).toFixed(1),
-    candidates: nearestCampCandidates(pos, pace),
+    candidates: nearestCampCandidates(pos, pace, p.mode),
     weather: room ? { phase: room.weatherAt(pos).phase, intensity: storm } : null,
   };
 }

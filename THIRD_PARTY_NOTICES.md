@@ -12,6 +12,10 @@
 
 ## 地形数据
 
+### OpenStreetMap 与 SRTM
+
+塘口至大爷海的游戏控制点参考资料包中由 OpenStreetMap 关系 10548040 等整理的路线剖面和 SRTM 高程，经过拟合、简化和关卡调整。路线数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。拟合控制点与生成的路线数据库沿用 ODbL 1.0。原照片仅作造型参考。
+
 ### Copernicus DEM GLO-30
 
 `public/shared/qinling-v11.bin` 由 GLO-30 数据重采样生成，`public/shared/pass-v14.bin` 使用该数据并按游戏关卡调整。相关地形渲染资源也使用了这些数据。参见 [Copernicus DEM 数据目录及许可入口](https://registry.opendata.aws/copernicus-dem/)。

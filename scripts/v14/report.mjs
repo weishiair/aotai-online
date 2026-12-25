@@ -62,7 +62,8 @@ try {
    await tab.click('#keepsake .modal-close');
    const after=await tab.evaluate(()=>['save','backup'].map(slot=>JSON.parse(localStorage.getItem('aotai-v14-'+slot+':trek')).payload.player));
    assert.equal(after[0].outcome,'home');assert.equal(after[1].outcome,'home');
-   assert.ok(after[0].progress.milestones.home.simSec>=after[0].progress.milestones.lake.simSec);
+   assert.ok(after[0].progress.milestones.summit.simSec>=after[0].progress.milestones.lake.simSec);
+   assert.ok(after[0].progress.milestones.home.simSec>=after[0].progress.milestones.summit.simSec);
    await tab.reload();
    await tab.waitForSelector('#reviewSave');
    assert.equal(await tab.isVisible('#continueBtn'),false);

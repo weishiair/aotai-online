@@ -1,10 +1,10 @@
 const key = 'aotai.frameLimit';
 const options = [30, 60, 90, 0]; // zero follows the browser
-const valid = value => options.includes(Number(value)) ? Number(value) : 0;
+const valid = value => options.find(fps => fps === value || String(fps) === value) ?? 60;
 
 // Anchor deadlines to the requested cadence, not to the last vsync.
 // Otherwise 60 on a 144 Hz panel falls to 48. Never replay missed frames.
-export function frameGate(initial = 0) {
+export function frameGate(initial = 60) {
   let limit = valid(initial), due = null;
   return {
     get limit() { return limit; },

@@ -6,6 +6,11 @@ import { FALL_SECONDS } from '/shared/movement.js';
 import { groundY } from './relief.js';
 import { makeTextSprite } from './sprites.js';
 
+// Terrain is compressed for traversal. Use the same human scale for
+// every in-world hiker, walking equipment, footprints and tent.
+export const HUMAN_SCALE = .5;
+export const HIKER_HEIGHT = 1.78 * HUMAN_SCALE;
+
 const archMaterial = new THREE.MeshStandardMaterial({color:0x22272e,roughness:.55,metalness:.3});
 
 // 从场景移除文字精灵后必须调用：释放 canvas 贴图与精灵材质，避免显存泄漏
@@ -22,8 +27,8 @@ const PLAYER_ARCH_GEO = new THREE.TorusGeometry(1.58, 0.038, 5, 16, Math.PI);
 PLAYER_ARCH_GEO.scale(1.06, 0.90, 1.0);
 
 
-const BUBBLE_Y = 4.55;
-const BUBBLE_Y_DOWNED = 6.05;
+const BUBBLE_Y = 1.62;
+const BUBBLE_Y_DOWNED = 1.98;
 
 export function setTent(hiker, on) {
   if (on && !hiker.tent) {
@@ -40,6 +45,7 @@ export function setTent(hiker, on) {
       arch.castShadow = true;
       g.add(arch);
     }
+    g.scale.setScalar(HUMAN_SCALE);
     g.userData.domeMat = domeMat;
     hiker.tent = g;
     hiker.root.add(g);
@@ -100,16 +106,16 @@ export function createHiker(color, name, loadout = 'balanced') {
   const root = new THREE.Group();
   const outfit = makeOutfit(color, loadout);
   root.add(outfit.body);
-  outfit.body.scale.setScalar(1.78/2.268);
+  outfit.body.scale.setScalar(HIKER_HEIGHT / 2.268);
   const tag = makeTextSprite({
     text: name, color: '#ffffff', bg: 'rgba(12,18,26,0.68)', border: color,
     width: 384, height: 84, font: '600 40px "PingFang SC", "Hiragino Sans GB", sans-serif', worldScale: 0.58,
   });
-  tag.position.y = 2.81;
+  tag.position.y = HIKER_HEIGHT + .24;
   root.add(tag);
   return {
     ...outfit, root, tag, name, color, loadout, phase: 0, stride: 0,
-    windPhase: Math.random()*Math.PI*2, bubble: null
+    windPhase: Math.random()*Math.PI*2, bubble: null, flight: 0, landing: 0, drive: 0
   };
 }
 
@@ -138,7 +144,7 @@ function plantPole(arm, hiker, swing, lift) {
   const unit=hiker.body.scale.y;
   const x = hand.x - Math.sin(root.rotation.y)*Math.sin(angle)*unit;
   const z = hand.z - Math.cos(root.rotation.y)*Math.sin(angle)*unit;
-  const length = (hand.y - (hiker.flatGround ? 0 : (hiker.surface || groundY)(x,z)) - lift) / Math.cos(angle);
+  const length = (hand.y - (hiker.flatGround ? 0 : (hiker.surface || groundY)(x,z)) - lift*unit) / Math.cos(angle);
   stick.scale.y = clamp(length / (1.166*unit), .81, 1.21);
 }
 
@@ -155,7 +161,7 @@ function fallPose(hiker, elapsed) {
   const angle = down * (Math.PI/2 + pitch) + roll;
   const hip = 1.035*body.scale.y;
   body.rotation.x = angle;
-  body.position.set(0, hip * (1-down) + down*(.43 + Math.abs(pitch)*.24 + tuck*.28) - hip*Math.cos(angle), -hip*Math.sin(angle));
+  body.position.set(0, hip * (1-down) + down*HUMAN_SCALE*(.43 + Math.abs(pitch)*.24 + tuck*.28) - hip*Math.cos(angle), -hip*Math.sin(angle));
   upper.rotation.set(.09 + tuck*.88, 0, 0);
   upper.position.y = 1.035;
   for (const leg of legs) {
@@ -168,6 +174,8 @@ function fallPose(hiker, elapsed) {
     arm.shoulder.rotation.set(-.13 - down*1.14 - tuck*.4,0,arm.side*(.24 + down*.49));
     arm.elbow.rotation.x = -.85 - tuck*.6;
   }
+  hiker.landing = hiker.flight = hiker.drive = 0;
+  hiker.wasAirborne = false;
   hiker.prone = true;
 }
 function resetPose(hiker) {
@@ -191,9 +199,23 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const {body, upper, root, bag, arms, legs, ribbon} = hiker;
   const moving = speed > .04 && !hiker.sliding;
   hiker.stride = damp(hiker.stride, moving ? 1 : 0, 12, dt);
-  const stride = hiker.stride;
-  const run = clamp((speed-6.8)/2.9,0,1);
-  if (moving && !airborne) hiker.phase += dt*clamp(speed*1.22+1.7,1.9,12.2);
+  const load = clamp(((hiker.massKg ?? (hiker.loadout==='heavy' ? 22 : 12)) - 9)/15,0,1);
+  const cautious = hiker.steady || hiker.assisted;
+  const tired = clamp((hiker.fatigue || 0)/100,0,1);
+  const reduced = hiker.reducedMotion ? .3 : 1;
+  // 飞行阶段收腿，落地先屈膝再回弹，身体偏移不传到相机或物理根节点。
+  if (hiker.wasAirborne && !airborne) hiker.landing = 1;
+  hiker.wasAirborne = airborne;
+  hiker.flight = damp(hiker.flight, airborne ? 1 : 0, airborne ? 22 : 24, dt);
+  hiker.landing = Math.max(0, hiker.landing - dt/(.28 + load*.09));
+  const air = hiker.flight;
+  const absorb = Math.sin(Math.PI*(1-hiker.landing)) * hiker.landing * (1-air);
+  const stride = hiker.stride * (1-air);
+  const running = hiker.sprinting ?? (speed>7);
+  hiker.drive = damp(hiker.drive, moving && running && !cautious && !airborne ? 1 : 0, 12, dt);
+  const run = hiker.drive;
+  const cadence = (cautious ? 5.25 : 6.45) + 2.35*run + .15*Math.min(speed,12) - .48*load;
+  if (!airborne) hiker.phase += dt*cadence*clamp(speed/2,0,1);
   const phase = hiker.phase;
   const swing = Math.cos(phase)*stride;
   const limp = hiker.injured ? Math.max(0, swing) : 0;
@@ -201,16 +223,21 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const gust = .28 + windMix*1.15 + stride*.5;
   hiker.windPhase += dt*(3 + gust*3);
   const wind = hiker.windPhase;
-  const lean = hiker.loadout === 'heavy' ? .098 : .054;
+  const lean = .042 + .104*load + .088*tired;
   const climb = clamp(slope,0,.85);
-  upper.rotation.x = damp(upper.rotation.x, lean + (hiker.fatigue||0)*.001 + stride*(.075 + climb*.24 + run*.075 - descent*.15) + windMix*.068, 9, dt);
-  upper.rotation.y = .115 * swing;
-  upper.rotation.z = (hiker.imbalance||0)*.28 + limp*.15 + .042 * Math.sin(phase) * stride;
-  upper.position.y = 1.035 + (.008+(hiker.fatigue||0)*.00015)*Math.sin(wind*.64)+(hiker.wet||0)*.009*Math.sin(wind*5);
-  body.position.x = -.034*Math.sin(phase)*stride;
-  body.position.y = -.018 - limp*.08 - (hiker.sliding ? .22 : 0) - (.065+run*.022) * Math.abs(swing);
-  bag.rotation.z = -.043*swing;
-  bag.rotation.x = -.044+.026*Math.sin(2*phase)*stride;
+  const dip = absorb * (.17 + .06*load) * reduced;
+  upper.rotation.x = damp(upper.rotation.x, lean + stride*(.06 + climb*.32 + run*.11 - descent*.14)
+    + windMix*.068 + dip + air*.09, 12, dt);
+  upper.rotation.y = (.10 + .032*run) * swing * reduced;
+  upper.rotation.z = (hiker.imbalance||0)*.28 + limp*.15 + .038*Math.sin(phase)*stride*reduced;
+  upper.position.y = 1.035 + ((.008+tired*.015)*Math.sin(wind*.64)+(hiker.wet||0)*.009*Math.sin(wind*5))*reduced;
+  body.position.x = -.038*Math.sin(phase)*stride*body.scale.y*reduced;
+  const hipOffset = -.018 - limp*.08 - (hiker.sliding ? .22 : 0) - dip
+    - (cautious ? .052 : 0)*stride - (.059+run*.025)*swing*swing;
+  body.position.y = hipOffset * body.scale.y;
+  // 背包滞后于躯干转动，重装摆幅更小。
+  bag.rotation.z = damp(bag.rotation.z, -(.064-.033*load)*swing*reduced, 9, dt);
+  bag.rotation.x = damp(bag.rotation.x, -.044 + .046*Math.sin(2*phase)*stride*reduced - dip*.7, 11, dt);
   ribbon.forEach((seg,i) => {
     seg.rotation.z = (i ? -.06 : -.38 - gust*.23) + Math.cos(wind*.79-i*.65)*.145;
     seg.rotation.x = (i ? .065 : .58 + gust*.29) + Math.sin(wind-i*.91)*.19;
@@ -219,25 +246,28 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const yaw = root.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
   for (const leg of legs) {
     const s = leg.side;
-    const reach = s * ((.09 * (1-stride)) + (.345+.048*run-.06*descent-.14*limp)*swing);
+    const span = (.34+.074*run-.062*load-.06*descent-.14*limp) * (cautious ? .69 : 1);
+    const reach = s * (.09*(1-hiker.stride)*(1-air) + span*swing + .245*air);
     const step = Math.max(0,-s*Math.sin(phase)) * stride;
-    const lateral = s*.168 + body.position.x;
+    const lateral = s*.168 + body.position.x/body.scale.y;
     const x = root.position.x + (sin*reach + cos*lateral)*body.scale.y;
     const z = root.position.z + (cos*reach - sin*lateral)*body.scale.y;
     const terrain = hiker.flatGround ? 0 : clamp(((hiker.surface || groundY)(x,z) - root.position.y)/body.scale.y,-.19,.25);
-    const lift = step*(.18 + .12*climb + .11*run);
-    const height = airborne ? .69 + s*.085 : .906 + body.position.y - terrain - lift;
+    const lift = step*(.16 + .17*climb + .096*run);
+    const height = (.906 + hipOffset - terrain - lift)*(1-air) + (.65 - s*.067)*air;
     const pitch = hiker.flatGround ? 0 : ((hiker.surface || groundY)(x+sin*.16,z+cos*.16) - (hiker.surface || groundY)(x-sin*.16,z-cos*.16))/.32;
     leg.hip.rotation.z = s*.044;
-    stepLeg(leg, reach, height, airborne ? .35 : clamp(-pitch,-.49,.49)+step*.34);
+    stepLeg(leg, reach, height, (clamp(-pitch,-.49,.49) + step*.32)*(1-air) + air*(.25-.18*s));
   }
   for (const arm of arms) {
     const s = arm.side;
     const drive = s*(.18*(1-stride) + swing);
-    arm.shoulder.rotation.z = (.176 + (hiker.imbalance||0)*.86)*s;
-    arm.shoulder.rotation.x = .22 + drive*.42 - upper.rotation.x;
-    arm.elbow.rotation.x = -.91 + drive*.17 - stride*(.07 + run*.25);
-    plantPole(arm,hiker,drive,Math.max(0,s*Math.sin(phase))*stride*.14);
+    const pole = hiker.hasPoles !== false;
+    arm.stick.visible = pole;
+    arm.shoulder.rotation.z = (.15 + (hiker.imbalance||0)*.86 + air*.46 + dip)*s;
+    arm.shoulder.rotation.x = (pole ? .22 : .08) + drive*(cautious ? .26 : .41) - upper.rotation.x - air*.26;
+    arm.elbow.rotation.x = (pole ? -.91 : -.24) + drive*.15 - stride*(.07 + run*.37) - air*.2;
+    if (pole) plantPole(arm,hiker,drive,Math.max(0,s*Math.sin(phase))*stride*.14 + air*.65);
   }
 }
 

@@ -11,20 +11,20 @@ export const descentFork = branches.find(b => b.id === 'slope').line;
 // Both alternates rejoin at the next required landmark, so either path counts.
 export const GATES = [
   'camp2900', 'ao', 'shrine', 'plane', 'saddle', 'west', 'scree', 'array',
-  'plateau', 'summit', 'lake', 'divide', 'shelter', 'forest', 'brook', 'exit',
+  'plateau', 'lake', 'summit', 'divide', 'shelter', 'forest', 'brook', 'exit',
 ];
 const required = new Set(GATES);
 export const STAGES = {
-  ascent: '入山', ridge: '越脊', summit: '冲顶', return: '下至大爷海',
+  ascent: '入山', ridge: '越脊', lake: '趋大爷海', summit: '冲顶拔仙台',
   descent: '高山下撤', forest: '下穿林带', exit: '出山', station: '值守站', home: '平安出山',
 };
 export function stageOf(passed) {
   if (passed.includes('exit')) return 'station';
   if (passed.includes('forest')) return 'exit';
   if (passed.includes('shelter')) return 'forest';
-  if (passed.includes('lake')) return 'descent';
-  if (passed.includes('summit')) return 'return';
-  if (passed.includes('plateau')) return 'summit';
+  if (passed.includes('summit')) return 'descent';
+  if (passed.includes('lake')) return 'summit';
+  if (passed.includes('plateau')) return 'lake';
   if (passed.includes('ao')) return 'ridge';
   return 'ascent';
 }
@@ -96,8 +96,8 @@ for (const [index, line] of trails.entries()) {
 export function project({ x, z }, stage, nearOnly = false) {
   const nearby = cells.get(Math.floor(x/16)*1000 + Math.floor(z/16));
   let best = Infinity, s = 0, branchId = null, px, pz;
-  const min = stage === 'return' ? byId.summit.s : ['descent','forest','exit','station','home'].includes(stage) ? byId.lake.s : 0;
-  const max = stage === 'return' ? byId.lake.s : ['ascent','ridge','summit'].includes(stage) ? byId.summit.s : ROUTE_LENGTH;
+  const min = stage === 'summit' ? byId.lake.s : ['descent','forest','exit','station','home'].includes(stage) ? byId.summit.s : 0;
+  const max = stage === 'summit' ? byId.summit.s : ['ascent','ridge','lake'].includes(stage) ? byId.lake.s : ROUTE_LENGTH;
   function scan(list) {
     for (const a of list) {
       if (a.s < min || a.end > max) continue;
@@ -124,6 +124,8 @@ export function bearingTarget(g, p) {
   if (distance(w,p) < 40) return { ...w };
   const step = Math.min(24, Math.abs(w.s - t.s)) * Math.sign(w.s - t.s);
   const next = t.s + (t.dist > 24 ? 0 : step);
-  const b = branches.find(b => b.id === t.branchId && next >= b.start && next <= b.end);
+  // Cutting the approach bend can put the nearest point just inside the
+  // forest fork. Follow blue flags once the hiker has entered that trail.
+  const b = branches.find(b => b.id === t.branchId && t.s > b.start + 3 && next >= b.start && next <= b.end);
   return { ...w, ...routePointByDist(next, b?.line) };
 }

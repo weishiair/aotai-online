@@ -1,4 +1,5 @@
-import { DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, LIMIT_X, LIMIT_Z } from './mountain.js';
+import { MOBILITY, canRush, roughFooting } from './mobility.js';
+import { DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, LIMIT_X, LIMIT_Z, branchPaceFactor } from './mountain.js';
 import { project } from './progress.js';
 import { modes } from './supplies.js';
 
@@ -18,6 +19,7 @@ export const footing = () => ({
   critical: false,
   riskCause: '',
   takeoff: 0,
+  crossing: false,
   recover: 0,
   grounded: true,
   vy: 0,
@@ -44,7 +46,7 @@ export function pace(a, storm) {
     const floor = a.mode === 'extreme' ? 0.45 : 0.58;
     return (
       d.pace * d.tier.speedMul *
-      (a.steady ? 0.68 : a.sprinting ? 1.45 : 1) *
+      (a.steady ? 0.68 : a.sprinting ? MOBILITY[a.mode].boost : 1) *
       Math.max(floor, conditions * mobility)
     );
   }
@@ -159,6 +161,8 @@ export function move(a, input, dt, h, surface, storm, collision) {
     !a.assisted &&
     (a.restrictions?.canSprint !== false) &&
     !a.carryingId &&
+    (!a.v13 || !challenging || (a.grounded && !a.crossing && !a.sliding &&
+      a.stamina >= MOBILITY[a.mode].stop && canRush(a.mode,grade,trail))) &&
     a.stamina > 0
   );
   const edge = Math.max(0, Math.min(1, (trail.dist - 0.55) / 3.65));
@@ -212,9 +216,12 @@ export function move(a, input, dt, h, surface, storm, collision) {
     }
   }
   const locked = a.fallLeft > 0 || (challenging && a.sliding);
+  const rough = challenging && a.v13 && !trail.branch && roughFooting(trail);
+  const terrainPace = slopeFactor(slope, a.mode) * branchPaceFactor(trail.branchId, a.mode) *
+    (rough ? (a.mode === 'extreme' ? .82 : .89) : 1);
   const speed = locked
     ? 0
-    : pace(a, storm) * (a.steady ? 1 : a.hazardEffects?.paceMul ?? 1) * slopeFactor(slope, a.mode) * Math.min(1, len) * (a.grounded ? 1 : 0.75);
+    : pace(a, storm) * (a.steady ? 1 : a.hazardEffects?.paceMul ?? 1) * terrainPace * Math.min(1, len) * (a.grounded ? 1 : 0.75);
   p.x += u * speed * dt;
   p.z += v * speed * dt;
   // Predict the same crosswind response between room snapshots. Bracing
@@ -268,10 +275,16 @@ export function move(a, input, dt, h, surface, storm, collision) {
   if (a.v13) {
     // v1.3 体力由 needs.js 按 simSec 固定步积分（含负重 tier.moveCostMul 与坡度/疾跑），此处不重复扣减或恢复。
     if (!a.grounded) {
-      a.vy -= 32 * dt;
-      p.y += a.vy * dt;
+      // 跨越使用短弧线。按解析位移积分，30/60/90 帧拥有相同的起落高度。
+      if (a.crossing) {
+        p.y += (a.vy - 8 * dt) * dt;
+        a.vy -= 16 * dt;
+      } else {
+        a.vy -= 32 * dt;
+        p.y += a.vy * dt;
+      }
       if (p.y <= y) {
-        p.y = y; a.grounded = true;
+        p.y = y; a.grounded = true; a.crossing = false;
         if (challenging) {
           const drop = a.takeoff - y;
           if (drop > 2.2) { if (!ropeCanSave(a)) fall(a, 1.1 + (drop - 2.2) * 0.32, gx, gz); }
@@ -281,7 +294,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
       }
     } else {
       p.y = y;
-      if (input.jump && a.restrictions?.canJump !== false && !locked && !a.injury && !a.lock && a.stamina >= 8 && !a.danger && !a.sliding && !a.recover) {
+      if (a.mode === 'roam' && input.jump && a.restrictions?.canJump !== false && !locked && !a.injury && !a.lock && a.stamina >= 8 && !a.danger && !a.sliding && !a.recover) {
         a.takeoff = y; a.grounded = false; a.vy = 9.5;
       }
     }

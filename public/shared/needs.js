@@ -1,5 +1,6 @@
 // v1.3 六项需求、湿冷、伤势与高反。所有系统用同一模拟时长积分，不写浏览器存储或 DOM。
 import { MODES, derive, recompute, hasWorking } from './catalog.js';
+import { MOBILITY } from './mobility.js';
 import { consume, drinkHalf } from './inventory.js';
 
 export const tempStageOf = (t) => (t >= 35.5 ? 0 : t >= 33.5 ? 1 : t >= 31 ? 2 : 3);
@@ -76,7 +77,14 @@ export function restrictions(p) {
     operationPenalty += [0, 0.08, 0.17, 0.27][alt];
   }
   if (p.assisted) paceMul *= 0.82;
-  if (p.needs.stamina < 20) canSprint = false;
+  const mode = p.mode || p.derived?.mode?.id || 'roam';
+  const rules = MOBILITY[mode];
+  if (p.needs.stamina < rules.stop || p.sprintRest || p.assisted || p.lock) canSprint = false;
+  if (mode !== 'roam') {
+    if (energy <= 5 || p.needs.tempStage >= 2 || alt >= 3 || p.derived?.massG > 20000) canSprint = false;
+    if (p.assisted || p.lock || energy <= 5 || p.needs.tempStage >= 2 || alt >= 3 ||
+        p.needs.stamina < rules.stop || (mode === 'extreme' && p.derived?.massG > 20000)) canJump = false;
+  }
   // 基础鞋磨损只降低抓地与步效，永不锁死移动；最低仍可缓慢行走。
   const shoe = clamp(p.shoeDurability ?? 100, 10, 100) / 100;
   paceMul *= 0.78 + 0.22 * shoe;
@@ -271,12 +279,17 @@ export function stepNeeds(p, dt, ctx) {
   n.tempStage = tempStageOf(n.temp);
 
   // 持续饥渴归零：先预警，后损血；缺水更快。
-  if (n.satiety <= 0.001) n.zeroSatietySec += dt; else n.zeroSatietySec = Math.max(0, n.zeroSatietySec - dt * 2);
-  if (n.hydration <= 0.001) n.zeroHydrationSec += dt; else n.zeroHydrationSec = Math.max(0, n.zeroHydrationSec - dt * 2);
+  const hungry = n.satiety <= 0.001;
+  const thirsty = n.hydration <= 0.001;
+  n.zeroSatietySec = hungry ? n.zeroSatietySec + dt : Math.max(0, n.zeroSatietySec - dt * 2);
+  n.zeroHydrationSec = thirsty ? n.zeroHydrationSec + dt : Math.max(0, n.zeroHydrationSec - dt * 2);
   let harm = 0;
-  // 修正量纲：缺水和饥饿归零后按秒明显扣血（零水约 8 分钟致命，零粮约 22 分钟致命）。
-  if (n.zeroSatietySec > 90) harm += 0.035 * dt;
-  if (n.zeroHydrationSec > 30) harm += 0.105 * dt;
+  // 补给立即止损，累计时间逐步消退后才能自然回血。
+  if (hungry && n.zeroSatietySec > 90) harm += 0.035 * dt;
+  if (thirsty && n.zeroHydrationSec > 30) {
+    const prolonged = mode.lethal && n.zeroHydrationSec > 180;
+    harm += (prolonged ? 0.14 : 0.105) * dt;
+  }
   if (n.temp < 33.5) harm += (33.5 - n.temp) * 0.075 * dt;
   if (ctx.freezing) harm += 0.008 * dt;
   if (harm > 0) n.health = clamp(n.health - harm, 0, 100);
@@ -294,14 +307,28 @@ export function stepNeeds(p, dt, ctx) {
   else if (!moving) staminaRate = 4.2 * rest.staminaRecoveryMul * (n.satiety < 25 ? 0.5 : 1) * (n.hydration < 25 ? 0.55 : 1);
   else {
     const slope = ctx.slope || 0;
-    // 平路正常步行接近收支平衡，陡坡/疾跑/负重/风雪快速消耗。
-    const climb = Math.max(0, slope - 0.08);
-    const baseRate = sprinting ? -3.2 : slope > 0.12 ? -climb * 4.2 : 0.34 - (ctx.storm || 0) * 0.12;
-    staminaRate = (baseRate * d.tier.moveCostMul) * (1 + (ctx.storm || 0) * 0.3) * (1 + altLevel * 0.1) - (carrying ? 0.9 : 0);
-    if (d.poles) staminaRate *= 0.92;
+    const storm = ctx.storm || 0;
+    const effort = d.tier.moveCostMul * (1 + storm * 0.3) * (1 + altLevel * 0.1);
+    if (sprinting || slope > 0.12) {
+      const uphill = Math.max(0, slope - .08);
+      const drain = sprinting ? MOBILITY[mode.id].drain + (mode.id === 'roam' ? 0 : 9*uphill) : uphill * 3;
+      staminaRate = -drain * effort * (d.poles ? 0.92 : 1);
+    } else {
+      // 负重、风雪和高反同时拖慢缓坡回体。登山杖只减轻消耗。
+      staminaRate = (0.34 - storm * 0.12) / effort;
+    }
+    if (carrying) staminaRate -= 0.9;
+  }
+  // 跨越、腾空与落地缓冲都不算原地休息。
+  if (mode.id !== 'roam' && (ctx.airborne || ctx.simSec <= (p.noRecoveryUntil ?? -1))) {
+    staminaRate = Math.min(0, staminaRate);
   }
   n.stamina = clamp(n.stamina + staminaRate * dt, 0, Math.max(1, cap));
-  if (n.stamina > cap) n.stamina = Math.max(cap, n.stamina - dt * 2.5);
+  const rules = MOBILITY[mode.id];
+  if (mode.id !== 'roam') {
+    if (n.stamina < rules.stop) p.sprintRest = true;
+    else if (n.stamina >= rules.resume) p.sprintRest = false;
+  }
   p.lock = n.stamina <= 0.01 || n.energy <= 0.01;
   if (n.stamina > 15 && n.energy > 5) p.lock = false;
   p.fatigue = 100 - n.energy;

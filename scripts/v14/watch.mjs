@@ -17,6 +17,21 @@ try{
  await b.waitForFunction(()=>game.run.invite);
  await b.evaluate(()=>game.action('accept',{inviteId:game.run.invite.id}));
  await a.waitForFunction(()=>game.run.team);
+ // The new ascent bends twice before the spectator distance threshold.
+ // Use the same drag input as the journey runner to stay on the trail.
+ await b.evaluate(async()=>{
+   const {project}=await import('/shared/progress.js');
+   const {routePointByDist}=await import('/shared/mountain.js');
+   window.steerTimer=setInterval(()=>{
+     const {pos,yaw}=game.state;
+     const target=routePointByDist(project(pos).s+5);
+     const delta=Math.atan2(target.x-pos.x,target.z-pos.z)-yaw;
+     const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+     const canvas=game.renderer.domElement;
+     for(const [type,x] of [['pointerdown',450],['pointermove',450-turn/.0045],['pointerup',450]])
+       canvas.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:320,pointerId:251,bubbles:true,pointerType:'mouse'}));
+   },100);
+ });
  await b.keyboard.down('Shift');await b.keyboard.down('w');
  await a.waitForTimeout(480);await shot(a,'depart');
  await a.waitForFunction(()=>[...game.remotes.values()][0].t.mv===2);
@@ -35,6 +50,7 @@ try{
    const h=[...game.remotes.values()][0].hiker;
    return h.root.position.distanceTo(game.state.pos)>244;
  },null,{timeout:37000});
+ await b.evaluate(()=>clearInterval(window.steerTimer));
  await b.keyboard.up('w');await b.keyboard.up('Shift');
  await a.keyboard.up('w');await a.waitForTimeout(850);
  validate();

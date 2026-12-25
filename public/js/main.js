@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {
   WAYPOINTS, ROUTE_LENGTH, ROUTE_KM, routePointByDist, worldYToAlt, WORLD_W, WORLD_D, ALT_SCALE, RIDGE_START, START_YAW, byId,
+  branches, branchPaceFactor,
 } from '/shared/mountain.js';
 import { initHeightField, heightAt, surfaceHeightAt } from '/shared/height.js';
 import { groundY } from './relief.js';
@@ -17,23 +18,25 @@ import { MotionBuffer } from './motion-buffer.js';
 import { Net } from './net.js';
 import * as ui from './hud-v13.js';
 import { travellers } from './travellers.js';
+import { aiVisibility, disposeAI } from './ai-visibility.js';
 import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
 import { RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, validateCart } from '/shared/catalog.js';
 import { nearestWaypoint, distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
+import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
 import { tempStageOf, restrictions, effectiveCap } from '/shared/needs.js';
-import { sampleV13, v13Day, v13Front, manualV13 } from '/shared/weather.js';
+import { sampleV13, mountainSky, frontCover, v13Day, v13Front, manualV13 } from '/shared/weather.js';
 import { evaluateCamp, taskDuration, sleepSimSeconds, tentForecast, terrainLabel } from '/shared/camp.js';
-import { STORIES, STORY_NODE_BY_ID, ENV_TRACES, STORY_NODES, narrativeNodes, nearNarrativeNode } from '/shared/sites.js';
+import { STORIES, STORY_NODE_BY_ID, nearNarrativeNode } from '/shared/sites.js';
 import { SaveStore } from '/shared/saves.js';
 import { initShop } from './shop.js';
 import { trailEffects } from './trail-effects.js';
 import { renderItinerary } from './atlas.js';
 import { createMapView } from './map-view.js';
 
-const { createHiker, animateHiker, showBubble, setDowned, disposeSprite } = playerApi;
+const { HIKER_HEIGHT, createHiker, animateHiker, showBubble, setDowned, disposeSprite } = playerApi;
 const setTent = playerApi.setTent || playerApi.setCamping;
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -44,7 +47,7 @@ await Promise.all([initHeightField(), loadAlpine()]);
 
 const world = initWorld($('app'));
 const { scene, camera, renderer } = world;
-const scenery = field(scene, camera);
+const scenery = field(scene, camera, world.collision.surface);
 const recovered = travellers(scene, disposeHiker, world.collision.surface);
 bindQuality(world);
 const diagnostics = bindHistory(world, RULES_VERSION, bindRenderBudget(world));
@@ -91,18 +94,17 @@ let savingDisabledReason = '';
 let resumeInfo = { token: null, playerId: null, mode: null };
 let spectatingId = null, spectatorTime = null, previousView = null;
 let legacyStory = null;
-let simplifyVictims = false;
 let climate = null;
 let markers = [];
 let guideOpenOnce = false;
 
 const state = {
   joined: false, offline: false, id: null, name: '', color: '#7fdcff', mode: 'trek', nav: true,
-  pos: new THREE.Vector3(), ry: START_YAW, yaw: START_YAW, pitch: 0.15, dist: 6.8,
+  pos: new THREE.Vector3(), ry: START_YAW, yaw: START_YAW, pitch: 0.235, dist: 6.4,
   stamina: 100, temp: 37, tempStage: 0, fatigue: 0, wet: 0, injury: 0, injuries: [],
   camping: false, insideTent: false, inTent: false, tentId: null, building: 0,
   downed: false, downCause: null, finished: false, finishSec: null, outcome: null,
-  joy: { x: 0, y: 0 }, touchJump: false, touchSprint: false, steady: false, sprinting: false,
+  joy: { x: 0, y: 0 }, jumpPressed: false, touchSprint: false, steady: false, sprinting: false,
   muted: false, headlampOn: false, weatherPhase: 'sunny', weatherRemainSec: 0, weatherRecvAt: 0, wind: 1,
   lastWp: WAYPOINTS[0], visited: new Set(), localCairns: [], disconnected: false,
   hazardEffects: null, restrictions: restrictions({ needs: { stamina: 100, energy: 100 }, injuries: [] }),
@@ -135,11 +137,9 @@ document.querySelectorAll('#loadoutCards .loadout-card').forEach((b) => b.addEve
 function syncSimplifyDefaultForMode(mode) {
   const el = $('simplifyVictims');
   if (el && !el.dataset.userTouched) el.checked = mode === 'roam';
-  simplifyVictims = el ? el.checked : mode === 'roam';
 }
 $('simplifyVictims')?.addEventListener('change', () => {
   $('simplifyVictims').dataset.userTouched = '1';
-  simplifyVictims = $('simplifyVictims').checked;
 });
 syncSimplifyDefaultForMode($('mode')?.value || 'trek');
 
@@ -196,6 +196,14 @@ function action(kind, extra = {}, { silent = false, force = false } = {}) {
 function syncDerivedToLocal() {
   if (!run) return;
   const n = run.needs || {};
+  if (localActor.mode !== state.mode || !$('btnJump').dataset.mode) {
+    const roam = state.mode === 'roam';
+    $('btnJump').dataset.mode = state.mode;
+    for (const [id, text] of [['btnJump',roam ? '跳' : '跨越'],['btnSprint',roam ? '疾跑' : '加速']]) {
+      $(id).textContent = text;
+      $(id).setAttribute('aria-label', text);
+    }
+  }
   localActor.mode = state.mode;
   localActor.v13 = true;
   localActor.derived = run.derived || derive(run.inventory || [], state.mode);
@@ -209,8 +217,9 @@ function syncDerivedToLocal() {
   localActor.needs = n;
   localActor.injury = (run.injuries || []).some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated) ? 1 : 0;
   localActor.lock = !!run.lock || n.stamina <= 0;
+  localActor.assisted = !!run.assisted;
   localActor.carryingId = run.carryingId || null;
-  localActor.restrictions = restrictions({ needs: n, injuries: run.injuries || [], altitude: run.altitude, assisted: !!run.assisted, carryingId: run.carryingId, shoeDurability: run.shoeDurability ?? 100 });
+  localActor.restrictions = run.restrictions || restrictions(run);
   localActor.shoeGripMul = localActor.restrictions.shoeGrip || 1;
   localActor.hazardEffects = run.hazardEffects || null;
   localActor.ropePartnerStable = !!run.ropePartner && isRopeMateStable(run.ropePartner);
@@ -234,7 +243,7 @@ function deliverLocal(_playerId, msg) { net.emit(msg.t, typeof structuredClone =
 function releaseInputs() {
   keys.clear();
   state.joy.x = state.joy.y = 0;
-  state.touchJump = state.touchSprint = false;
+  state.jumpPressed = state.touchSprint = false;
   touchJoyReset();
 }
 function resetMotionLocal() {
@@ -313,7 +322,7 @@ function accept(s, { initial = false } = {}) {
   if (state.tentId && !s.tentId && $('campDialog').open) $('campDialog').close();
   if (initial || enteringTent || drift > 6 || s.stage !== 'active' || s.down) {
     state.pos.set(pos, y, z);
-    localActor.vy = 0; localActor.grounded = true;
+    localActor.vy = 0; localActor.grounded = true; localActor.crossing = false;
   }
   const isSelfSnapshot = s.derived !== undefined || s.needs !== undefined || s.receipt !== undefined;
   const inTentByState = !!(s.tentId && (s.activity === 'inside' || s.activity === 'sleeping' || s.activity === 'busy' || s.mv === 3));
@@ -350,15 +359,29 @@ function accept(s, { initial = false } = {}) {
     maybeSaveNow('路线检查点');
 }
 function routeNotice(w, s) {
-  if (w.id === 'summit') return '登顶记录已盖章 · ' + formatStamp(s.progress.milestones.summit) + '。下至大爷海，给归途留出食水。';
   if (w.id === 'lake') {
+    const climb = ((byId.summit.s - w.s) * ALT_SCALE / 1000).toFixed(1);
+    return `大爷海已盖章 · ${formatStamp(s.progress.milestones.lake)}。可休整补水，前方约 ${climb} 公里冲顶拔仙台。`;
+  }
+  if (w.id === 'summit') {
     const remaining = ((ROUTE_LENGTH - w.s) * ALT_SCALE / 1000).toFixed(1);
-    return '高山段完成 · 还需下山 ' + remaining + ' 公里。干粮 ' + s.derived.food +
+    return '登顶拔仙台已盖章 · ' + formatStamp(s.progress.milestones.summit) + '。高山段完成，还需沿北坡下山 ' + remaining + ' 公里。干粮 ' + s.derived.food +
       ' 份，水 ' + (s.derived.waterServings / 2) + ' L，气 ' + s.derived.fuelUnits + ' 格。';
   }
-  if (w.id === 'plane') return '飞机梁 · 红旗上脊，蓝旗走白石支路。两路都通向低鞍营地。';
-  if (w.id === 'divide') return '归途垭口 · 红旗短坡有落石，切稳步防滑。蓝旗缓坡多走约 0.9 公里。';
-  if (w.id === 'forest') return '红杉林口 · 林中风小了。经木桥去值守站报平安。';
+  if (w.id === 'plane') {
+    const pace = branchPaceFactor('wind', state.mode);
+    const penalty = pace < 1 ? `，碎石上步速降至 ${Math.round(pace * 100)}%` : '';
+    return `飞机梁 · 红旗上脊，蓝旗走白石支路避风${penalty}。两路都通向 2800 营地。`;
+  }
+  if (w.id === 'highGate') return '大文公庙 · 离开拔仙台沿文公庙梁北下，前方即归途垭口。';
+  if (w.id === 'divide') {
+    const fork = branches.find(b => b.id === 'slope');
+    const extra = ((fork.length - (fork.end - fork.start)) * ALT_SCALE / 1000).toFixed(1);
+    return `归途垭口 · 红旗短坡有落石，切稳步防滑。蓝旗缓坡多走约 ${extra} 公里，均汇至放羊寺。`;
+  }
+  if (w.id === 'shelter') return '放羊寺 · 缓台可扎营休整。下行经明星寺（明心寺）与平安寺。';
+  if (w.id === 'mingxing') return '明星寺（明心寺） · 依崖石窟小庙，继续下行至平安寺观云山梁。';
+  if (w.id === 'forest') return '平安寺 · 过观云山梁即入林谷，风小了。经林间驿地与木桥去值守站报平安。';
   if (w.id === 'exit') return '值守站到了。可先接应同伴，报平安后个人行程结束。';
 }
 
@@ -391,6 +414,9 @@ function applyWeatherState(w) {
   const phase = w.phase || 'sunny';
   const target = phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
   world.weather.target = target;
+  // Thicken the cloud layer before the warning. Keep the simulation's
+  // warning and whiteout timers authoritative for both offline and online.
+  world.weather.frontCloud = frontCover(phase, w.remainSec);
   state.weatherPhase = phase; state.weatherRemainSec = w.remainSec ?? 0; state.weatherRecvAt = performance.now();
   const manual = $('weatherBtn'), show = state.offline || allowManualWeather;
   const storm = phase === 'storm';
@@ -510,7 +536,17 @@ net.on('result', (m) => {
   handleActionSuccess(pAction, m);
 });
 
+let incidentTimer;
 function handleActionSuccess(k, m) {
+  // 只消费当前局仍在等待的那一次回执。重发回执不重复起跳。
+  if (k === 'jump' && run === m.state && m.jumpSpeed > 0 && localActor.grounded &&
+      !localActor.sliding && !localActor.fallLeft && !state.insideTent && !state.downed) {
+    localActor.takeoff = state.pos.y;
+    localActor.grounded = false;
+    localActor.crossing = true;
+    localActor.vy = m.jumpSpeed;
+    localActor.sprinting = false;
+  }
   if (k === 'recoverPosition' && run === m.state) {
     resetMotionLocal();
     state.pos.set(run.x,run.y,run.z);
@@ -527,9 +563,20 @@ function handleActionSuccess(k, m) {
   if (k === 'previewCamp' && m.preview && $('campDialog').open && !run.tentId &&
       m.requestId === previewRequest) renderCampPreview(m.preview);
   if (m.node && k === 'investigate') {
-    ui.toast(`已记入线索手记：${m.node.title}`, 4800);
-    ui.chat({ system: true, text: `【线索 · ${STORIES[m.node.story]?.title || '环境痕迹'}】${m.node.text || m.node.label}` });
-    moment(`调查发现「${m.node.title}」`);
+    const record = STORY_NODE_BY_ID[m.node.id];
+    if (record?.source) {
+      const panel = $('incidentNote');
+      panel.querySelector('strong').textContent = '山难纪事 · ' + record.title;
+      panel.querySelector('p').textContent = record.text;
+      panel.querySelector('small').textContent = record.source + ' · 已存入线索手记';
+      panel.hidden = false;
+      clearTimeout(incidentTimer);
+      incidentTimer = setTimeout(() => { panel.hidden = true; }, 16000);
+    } else {
+      ui.toast(`已记入线索手记：${m.node.title || m.node.label || "环境痕迹"}`, 4800);
+      ui.chat({ system: true, text: `【线索 · ${STORIES[m.node.story]?.title || '环境痕迹'}】${m.node.text || m.node.label}` });
+    }
+    moment(`调查发现「${m.node.title || m.node.label || "环境痕迹"}」`);
     audioSys?.playCue?.('clue');
   }
   if (state.offline && run?.stage === 'active' && [
@@ -544,6 +591,7 @@ function handleActionSuccess(k, m) {
 }
 
 function handleResetToShop(snapState) {
+  $('incidentNote').hidden = true;
   run = snapState || null;
   diary = { events: [], sky: new Set(), trail: [], end: null };
   state.joined = false;
@@ -737,6 +785,8 @@ function removeRemote(id) {
 }
 function disposeHiker(h) {
   if (!h) return;
+  disposeAI(h);
+  h.headlamp?.material.dispose();
   if (h.bubble) { disposeSprite(h.bubble.sprite); h.bubble = null; }
   if (h.tag) disposeSprite(h.tag);
   if (h.downedMarker) { const mk = h.downedMarker.sprite || h.downedMarker; h.root.remove(mk); disposeSprite(mk); h.downedMarker = null; }
@@ -749,6 +799,7 @@ function disposeHiker(h) {
 function ensureTentSprites() {}
 function buildTentMesh(t) {
   const g = new THREE.Group();
+  g.scale.setScalar(playerApi.HUMAN_SCALE);
   const col = t.tentId === 'alpineTent' ? 0xd96b2b : 0x3e7f8f;
   const geo = new THREE.SphereGeometry(1.55, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52);
   geo.scale(1.05, 0.88, 1.3);
@@ -911,7 +962,6 @@ function startOffline(mode, cart = null) {
   closeAllSessions();
   state.offline = true; state.mode = MODES[mode] ? mode : 'trek';
   state.id = 1; state.name = $('joinName').value.trim() || '独行客'; state.color = '#ef542d';
-  simplifyVictims = $('simplifyVictims').checked || state.mode === 'roam';
 
   if (resume) {
     const r = saves.load(state.mode);
@@ -1193,7 +1243,7 @@ function renderTentPanel() {
   setCampTitle(t, '帐内');
   const w = s.weather || {};
   const trend = s.needs?.change ?? 0;
-  $('tentWeather').textContent = `帐外：${w.phase === 'storm' ? '白毛风' : w.phase === 'warning' ? '变天预警' : '晴/阴'} · 第 ${s.day?.dayNumber ?? 1} 天`;
+  $('tentWeather').textContent = `帐外：${w.phase === 'storm' ? '白毛风' : w.phase === 'warning' ? '变天预警' : world.weather.label} · 第 ${s.day?.dayNumber ?? 1} 天`;
   $('tentInsideTemp').textContent = trend > 0 ? '↑ 回暖' : trend < 0 ? '↓ 降温' : '→ 平稳';
   $('tentDurability').textContent = `${Math.round(t.durability ?? 100)} / 100${(t.durability ?? 100) < 30 ? '（撕裂风险！）' : ''}`;
   if (s.front) {
@@ -1438,7 +1488,7 @@ bindClick('weatherBtn', () => {
     const wantStorm = state.weatherPhase !== 'storm';
     solo.front = manualV13(solo.front, solo.simSec, wantStorm, { x: soloPlayer.x });
     climate = solo.front; applyWeatherState(solo.weatherAt(soloPlayer));
-    ui.toast(wantStorm ? '离线演示：切换为白毛风' : '离线演示：切换为晴天');
+    ui.toast(wantStorm ? '离线演示：切换为白毛风' : '离线演示：风雪结束');
     maybeSaveNow('天气切换');
   } else if (allowManualWeather) net.send({ t: 'weather', on: state.weatherPhase !== 'storm' });
 });
@@ -1580,8 +1630,10 @@ $('journal')?.addEventListener('click', (e) => {
     const points = WAYPOINTS.filter(w => ['camp', 'peak', 'lake', 'exit'].includes(w.kind));
     const nowSim = run?.simSec || 0;
     const txt = points.map((w) => {
-      const s = sampleV13(climate || v13Front(1, state.mode), nowSim + 120, w);
-      return `${w.name}：${s.phase === 'storm' ? '白毛风' : s.phase === 'warning' ? '预警' : '晴'}（约剩 ${s.remainSec} 秒）`;
+      const front = climate || v13Front(1, state.mode);
+      const s = sampleV13(front, nowSim + 120, w);
+      const sky = mountainSky(front.seed, nowSim + 120, {...w, y:heightAt(w.x,w.z)}, frontCover(s.phase,s.remainSec));
+      return `${w.name}：${s.phase === 'storm' ? '白毛风' : s.phase === 'warning' ? '预警' : sky.label}（锋面阶段约剩 ${s.remainSec} 秒）`;
     }).join('\n');
     $('outlook').hidden = false; $('outlook').textContent = '120 秒后各地天气（按当前锋面推算，剩余时间从预报时刻起算）\n' + txt;
   } else if (b.dataset.jact === 'wait') {
@@ -1639,6 +1691,7 @@ function closeAllSessions() {
   state.joined = state.offline = state.disconnected = false;
   state.steady = false;
   $('steadyBtn')?.setAttribute('aria-pressed', 'false');
+  $('incidentNote').hidden = true;
   run = soloPlayer = solo = climate = pendingOnlineCart = null;
   pending.clear();
   reqSeq = 1;
@@ -1689,6 +1742,13 @@ function anyOverlayBlocking() {
     document.activeElement === $('chatInput');
 }
 
+function canShareFood(node) {
+  if (!legacyStory || legacyStory.done || legacyStory.walking || !run?.derived?.food ||
+      !['npc', 'light'].includes(legacyStory.kind)) return false;
+  const range = distance(legacyStory, state.pos);
+  return range < 14 && (!node || node.investigated || range <= node.distance);
+}
+
 // Use the same priority order for the prompt, F and the touch button.
 function interactionTarget() {
   if (!run || state.downed || state.finished || state.disconnected || run.evac) return null;
@@ -1706,9 +1766,9 @@ function interactionTarget() {
   const drop = (run.allDrops || []).find(d => d.ownerId === state.id && d.runId === run.runId && distance(d,state.pos) < 8);
   if (drop) return { k:'pickup', label:'拾回 ' + (ITEMS[drop.itemId]?.name || '放下的物品'), args:{ dropId:drop.id } };
   const node = findNearbyNarrative();
+  if (canShareFood(node))
+    return { k:'legacyInteract', label:titles[legacyStory.kind], args:{ storyId:legacyStory.id } };
   if (node && !node.investigated) return { k:'investigate', label:'调查 · ' + node.title, args:{ nodeId:node.id } };
-  if (legacyStory && !legacyStory.done && !legacyStory.walking && legacyStory.kind !== 'sun' && distance(legacyStory,state.pos) < 14)
-    return { k:'legacyInteract', label:titles[legacyStory.kind] || '帮助同行者', args:{ storyId:legacyStory.id } };
   const ws = run.waterSources?.find(w => distance(w,state.pos) <= 38 && !w.dry && w.remainingHalf > 0);
   const free = run.derived?.bottles * 2 - run.derived?.waterServings;
   if (ws && (ws.kind === 'snow' || free > 0)) {
@@ -1741,13 +1801,9 @@ function findNearbyDowned() {
   return best;
 }
 function findNearbyNarrative() {
-  let best = null, bd = 14;
-  for (const n of [...STORY_NODES, ...ENV_TRACES]) {
-    const d = Math.hypot(n.x - state.pos.x, n.z - state.pos.z);
-    if (d < bd) { bd = d; best = n; }
-  }
+  const best = nearNarrativeNode(state.pos);
   if (!best) return null;
-  return { id: best.id, title: best.title || best.label, investigated: (run?.journal?.clues || []).includes(best.id), distance: bd };
+  return { id: best.id, title: best.title || best.label, investigated: (run?.journal?.clues || []).includes(best.id), distance: distance(best, state.pos) };
 }
 
 function toggleSteady() {
@@ -1810,7 +1866,9 @@ addEventListener('keydown', (e) => {
   if (k === 'p') { setPanorama(!document.body.classList.contains('panorama')); return; }
   if (e.key === 'Enter') { e.preventDefault(); ui.openChat(); return; }
   if (['w', 'a', 's', 'd', 'shift', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-    keys.add(k); e.preventDefault();
+    if (k === ' ' && state.mode !== 'roam') state.jumpPressed = true;
+    else keys.add(k);
+    e.preventDefault();
   }
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -1860,7 +1918,7 @@ function initTouchControls() {
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) { base?.addEventListener(ev, endJoy); addEventListener(ev, endJoy); }
 
   const jumpBtn = $('btnJump');
-  jumpBtn?.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; state.touchJump = true; e.preventDefault(); });
+  jumpBtn?.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; state.jumpPressed = true; e.preventDefault(); });
   const sprintBtn = $('btnSprint');
   let sprintId = null;
   sprintBtn?.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' || sprintId !== null) return; sprintId = e.pointerId; state.touchSprint = true; e.preventDefault(); });
@@ -1879,7 +1937,7 @@ cv.addEventListener('pointermove', (e) => {
 });
 const endDrag = (e) => { if (e.pointerId === dragId) dragId = null; };
 for (const ev of ['pointerup', 'pointercancel']) { cv.addEventListener(ev, endDrag); addEventListener(ev, endDrag); }
-cv.addEventListener('wheel', (e) => { if (!state.joined) return; e.preventDefault(); state.dist = clamp(state.dist * (e.deltaY > 0 ? 1.1 : 0.9), 3.25, 42); }, { passive: false });
+cv.addEventListener('wheel', (e) => { if (!state.joined) return; e.preventDefault(); state.dist = clamp(state.dist * (e.deltaY > 0 ? 1.1 : 0.9), 1.85, 42); }, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 function setPanorama(hidden) { document.body.classList.toggle('panorama', hidden); world.setPanorama(hidden); }
 
@@ -1917,60 +1975,52 @@ function updateAudioLocal(dt,focus,watched) {
 }
 
 // ---------------- 相机与更新 ----------------
-let gradeAngle = 0, campView = 0;
-const _camTarget = new THREE.Vector3(), shoulder = new THREE.Vector3();
+let campView = 0;
+const shoulder = new THREE.Vector3();
+const boomEnd = new THREE.Vector3();
+let boomLength = 0, cameraLift = 0;
+
 function updateCamera(dt) {
-  let targetPos = state.pos;
-  if (state.spectating && spectatingId != null) {
-    const r = remotes.get(spectatingId);
-    if (r) {
-      targetPos = r.hiker.root.position;
-      state.yaw=lerpAngle(state.yaw,r.hiker.root.rotation.y,1-Math.exp(-dt*8));
-    }
+  const watched = state.spectating && remotes.get(spectatingId);
+  const target = watched ? watched.hiker.root.position : state.pos;
+  const snap = shoulder.distanceTo(target) > 24 || !boomLength;
+  if (watched) {
+    state.yaw = lerpAngle(state.yaw, watched.hiker.root.rotation.y, 1 - Math.exp(-dt * 3));
   }
-  const [fx, fz] = [Math.sin(state.yaw), Math.cos(state.yaw)];
-  const ahead = groundY(targetPos.x + fx * 13, targetPos.z + fz * 13), behind = groundY(targetPos.x - fx * 6, targetPos.z - fz * 6);
-  const slope = Math.atan2(ahead - behind, 19);
-  const snap = camera.position.distanceTo(targetPos) > state.dist + 25;
-  gradeAngle += (slope - gradeAngle) * (snap ? 1 : 1 - Math.exp(-dt * 4));
-  campView = THREE.MathUtils.damp(campView, state.insideTent ? 1 : 0, 5, dt);
+  // Follow translation directly. Filtering the camera's world position while
+  // aiming at the unfiltered actor used to swing the horizon on every turn.
+  const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
+  campView = THREE.MathUtils.damp(campView, state.insideTent ? 1 : 0, 4, dt);
   const radius = state.dist + campView * 2.8;
-  const pitch = clamp(state.pitch + campView * 0.27 - gradeAngle * 0.68, -0.56, 1.23);
-  const sx = targetPos.x, sy = targetPos.y + 1.28, sz = targetPos.z;
-  const idealX = sx - fx * radius * Math.cos(pitch), idealY = sy + radius * Math.sin(pitch), idealZ = sz - fz * radius * Math.cos(pitch);
-  let cx = idealX, cy = idealY, cz = idealZ;
-  const steps = [0.2, 0.36, 0.52, 0.68, 0.84, 1.0];
-  for (let iter = 0; iter < 3; iter++) {
-    let lift = 0;
-    for (const t of steps) {
-      const dx = sx + (idealX - sx) * t, dz = sz + (idealZ - sz) * t;
-      const deficit = groundY(dx, dz) + 1.1 - (sy + (cy - sy) * t);
-      if (deficit > 0) lift = Math.max(lift, deficit / Math.max(t, 0.18));
-    }
-    if (lift <= 0.02) break; cy += Math.min(lift, 28);
+  const pitch = clamp(state.pitch + campView * .27, -.25, 1.23);
+  const horizontal = radius * Math.cos(pitch);
+  const vertical = radius * Math.sin(pitch);
+  const eye = target.y + HIKER_HEIGHT * .8 + campView * .6;
+  const y = snap ? eye : THREE.MathUtils.damp(shoulder.y, eye, 9, dt);
+  shoulder.set(target.x, clamp(y, eye - .35, eye + .45), target.z);
+
+  // Hold the requested pitch over small bumps. Lift only for clearance,
+  // then ease back down without following individual footfalls.
+  let lift = 0;
+  for (let step = 1; step <= 8; step++) {
+    const t = step / 8;
+    const x = target.x - fx * horizontal * t, z = target.z - fz * horizontal * t;
+    const floor = groundY(x, z) + .22 + .36 * t;
+    lift = Math.max(lift, (floor - shoulder.y) / t - vertical);
   }
-  cy = Math.max(cy, groundY(cx, cz) + 1.15);
-  _camTarget.set(cx, cy, cz);
-  camera.position.lerp(_camTarget, snap ? 1 : 1 - Math.exp(-dt * 14));
-  camera.position.y = Math.max(camera.position.y, groundY(camera.position.x, camera.position.z) + 0.85);
-  shoulder.set(sx, sy, sz);
-  world.collision.clipCamera(shoulder, camera.position);
-  const viewDist = Math.min(state.dist, camera.position.distanceTo(shoulder));
-  self.root.visible = !state.spectating && !state.insideTent && viewDist > (self.root.visible ? 0.78 : 1.02);
-  if (state.spectating) {
-    const r = remotes.get(spectatingId);
-    if (r) { camera.lookAt(r.hiker.root.position.x, r.hiker.root.position.y + 1.3, r.hiker.root.position.z); return; }
-  }
-  const walking = !reduceMotion.matches && !localActor.fallLeft && !state.downed && !state.insideTent && localActor.grounded && localActor.speed > 0.04;
-  const bob = walking && self.phase !== undefined ? Math.sin(self.phase * 2) * 0.05 : 0;
-  const cold = !reduceMotion.matches && state.tempStage >= 2 ? Math.sin(performance.now() * 0.021) * 0.025 : 0;
-  const side = Math.min(camera.aspect, 1) * viewDist * 0.11, portrait = camera.aspect < 0.9;
-  const close = THREE.MathUtils.smoothstep(viewDist, 3.25, 7.6);
-  const smallScreen=portrait ? (1-THREE.MathUtils.smoothstep(innerHeight,555,700)) : 0;
-  const rise = THREE.MathUtils.lerp(-0.26, viewDist * (portrait ? -.01-.077*smallScreen : 0.095), close) - campView * (portrait ? 0.64 : 0.38);
-  const f = Math.min(1, viewDist / 2);
-  camera.lookAt(targetPos.x - fz * side + cold * 0.5, sy + (rise + bob + cold) * f, targetPos.z + fx * side);
-  if (self.tag) self.tag.visible = camera.position.distanceTo(self.root.position) > 26;
+  cameraLift = snap ? lift : Math.max(lift, THREE.MathUtils.damp(cameraLift, lift, 2.6, dt));
+  boomEnd.set(target.x - fx * horizontal, shoulder.y + vertical + cameraLift, target.z - fz * horizontal);
+  world.collision.clipCamera(shoulder, boomEnd);
+  const clear = shoulder.distanceTo(boomEnd);
+  boomLength = snap ? clear : Math.min(clear, THREE.MathUtils.damp(boomLength, clear, 4, dt));
+  camera.position.lerpVectors(shoulder, boomEnd, boomLength / Math.max(.001, clear));
+  self.root.visible = !watched && !state.spectating && !state.insideTent && boomLength > .6;
+  // A fixed optical offset keeps the player low in the frame. No lateral
+  // shoulder swing, gait bob, cold shake or slope-driven automatic tilting.
+  const framing = camera.aspect < .9 ? .095 : .145;
+  const rise = framing * THREE.MathUtils.smoothstep(boomLength, 1.6, 4.8) * (1 - campView);
+  camera.rotation.set(-Math.atan2(vertical + cameraLift, horizontal) + rise, state.yaw + Math.PI, 0, 'YXZ');
+  if (self.tag) self.tag.visible = boomLength > 26;
 }
 
 function updateHeadlamp(dt) {
@@ -1982,7 +2032,7 @@ function updateHeadlamp(dt) {
   if (!on && headlamp.intensity < .25) { headlamp.intensity=0; return; }
   const pos = watched ? watched.hiker.root.position : state.pos;
   const headYaw = watched ? watched.hiker.root.rotation.y : state.ry, fx = Math.sin(headYaw), fz = Math.cos(headYaw);
-  headlamp.position.set(pos.x + fx * 0.4, pos.y + 1.75, pos.z + fz * 0.4);
+  headlamp.position.set(pos.x + fx * .19, pos.y + HIKER_HEIGHT * .96, pos.z + fz * .19);
   const tx = headlamp.position.x + fx * 16, tz = headlamp.position.z + fz * 16;
   headlamp.target.position.set(tx, clamp(groundY(tx, tz) + 0.35, pos.y - 6, pos.y + 9), tz);
   headlamp.target.updateMatrixWorld();
@@ -2004,14 +2054,15 @@ function updateRemotes(dt, now) {
     }
     const d2 = (h.root.position.x-center.x)**2 + (h.root.position.z-center.z)**2;
     const isDown = !!tp.down || tp.stage === 'down' || tp.mv === 4;
-    h.root.visible = (lookAt===r || d2 < (h.root.visible ? 230*230 : 205*205)) &&
+    if (r.isBot) aiVisibility(h, Math.sqrt(d2));
+    else h.root.visible = (lookAt===r || d2 < (h.root.visible ? 230*230 : 205*205)) &&
       !['shopping','expired','ended'].includes(tp.stage);
     if (h.tag && h.root.visible) {
       const range=camera.position.distanceTo(h.root.position);
       const pixel=2*range/(innerHeight*camera.projectionMatrix.elements[5]);
       const w=Math.min(6.2,pixel*(innerWidth<640?82:112));
-      h.tag.visible=r!==lookAt && !isDown && range>1 && d2<100*100;
-      h.tag.scale.set(w,w*84/384,1); h.tag.position.y=2.13;
+      h.tag.visible=!r.isBot && r!==lookAt && !isDown && range>1 && d2<100*100;
+      h.tag.scale.set(w,w*84/384,1); h.tag.position.y=HIKER_HEIGHT+.24;
     }
     const tentOwnerNear = (run?.allTents || []).find((t) => t.occupants?.some((oid) => String(oid) === String(tp.id)) && (tp.activity === 'inside' || tp.activity === 'sleeping' || tp.mv === 3));
     if (h.body) h.body.visible = !tentOwnerNear;
@@ -2024,16 +2075,28 @@ function updateRemotes(dt, now) {
     const speed = Math.hypot(h.root.position.x - r.lastX, h.root.position.z - r.lastZ) / Math.max(dt, 1e-4);
     r.lastX = h.root.position.x; r.lastZ = h.root.position.z;
     h.fallLeft = tp.fallLeft || 0; h.sliding = !!tp.sliding; h.injured = !!tp.injured;
+    h.steady = !!tp.steady;
+    h.sprinting = tp.mv === 2;
+    h.hasPoles = tp.tool !== 'none';
     h.fatigue = tp.fatigue || 0; h.reducedMotion = reduceMotion.matches;
     r.speed=Math.min(speed,20);
-    animateHiker(h, dt, r.speed, 0, Math.max(world.weather.mix,world.weather.crosswind));
+    animateHiker(h, dt, r.speed, tp.slope || 0, Math.max(world.weather.mix,world.weather.crosswind), !!tp.airborne);
   }
 }
 
 let lastNet = 0, lastHud = 0, lastDownUi = 0, lastInteractHint = '';
+const viewDirection = new THREE.Vector3();
+function encounterView() {
+  const { x, y, z } = camera.position;
+  const dir = camera.getWorldDirection(viewDirection);
+  // Enclose the viewport corners, including on a portrait display.
+  const projection = camera.projectionMatrix.elements;
+  const half = Math.atan(Math.hypot(1 / projection[0], 1 / projection[5]));
+  return [x, y, z, dir.x, dir.y, dir.z, half];
+}
 function sendPosNow() {
   if (!run?.runId || run.tentId || state.offline || state.disconnected || state.finished || state.downed || state.spectating) return;
-  net.send({ t: 'pos', runId: run.runId, x: +state.pos.x.toFixed(2), y: +state.pos.y.toFixed(2), z: +state.pos.z.toFixed(2), ry: +state.ry.toFixed(3), mv: state.insideTent ? 3 : localActor.sprinting ? 2 : 1, sprint: localActor.sprinting, steady: state.steady, sliding: !!localActor.sliding, slope: localActor.lastSlope || 0, sampleMs: Math.round(performance.now()) });
+  net.send({ t: 'pos', runId: run.runId, view: encounterView(), x: +state.pos.x.toFixed(2), y: +state.pos.y.toFixed(2), z: +state.pos.z.toFixed(2), ry: +state.ry.toFixed(3), mv: state.insideTent ? 3 : localActor.sprinting ? 2 : 1, sprint: localActor.sprinting, steady: state.steady, sliding: !!localActor.sliding, airborne: !localActor.grounded, slope: localActor.lastSlope || 0, sampleMs: Math.round(performance.now()) });
 }
 
 let lastSoloPosMs = 0;
@@ -2050,13 +2113,14 @@ function updateLocal(dt) {
     // 节流至 ~45ms 同步本地玩家最新坐标与权威位置（对齐服务端 28ms 限频，避免 60fps 每帧无效调用）
     if (soloPlayer.stage === 'active' && !soloPlayer.down && !soloPlayer.tentId && nowWall - lastSoloPosMs >= 45) {
       lastSoloPosMs = nowWall;
-      solo.pos(soloPlayer, { runId: soloPlayer.runId, x: state.pos.x, z: state.pos.z, y: state.pos.y, ry: state.ry, mv: state.insideTent ? 3 : 1, sprint: localActor.sprinting, steady: state.steady, sliding:localActor.sliding, slope: localActor.lastSlope || 0 }, nowWall);
+      solo.pos(soloPlayer, { runId: soloPlayer.runId, view: encounterView(), x: state.pos.x, z: state.pos.z, y: state.pos.y, ry: state.ry, mv: state.insideTent ? 3 : 1, sprint: localActor.sprinting, steady: state.steady, sliding:localActor.sliding, airborne: !localActor.grounded, slope: localActor.lastSlope || 0 }, nowWall);
     }
   }
 
   // 背包在身、移动由本地预测；权威状态在身体/背包/位置上校验并回执同步
   if (run.stage !== 'active' || state.downed || run.task && run.task.kind !== 'build' || run.down || run.evac || run.pit) {
     localActor.speed = 0;
+    state.jumpPressed = false;
     if (self) { self.root.position.copy(state.pos); animateHiker(self, dt, 0); }
     if (run.task?.kind === 'build') {
       localActor.building = run.task.remainingSec;
@@ -2074,7 +2138,14 @@ function updateLocal(dt) {
     if (keys.has('d') || keys.has('arrowright')) ix++;
     if (keys.has('a') || keys.has('arrowleft')) ix--;
   }
-  const jump = keys.has(' ') || state.touchJump; state.touchJump = false;
+  const jump = keys.has(' ') || state.jumpPressed;
+  state.jumpPressed = false;
+  if (jump && state.mode !== 'roam' && !state.insideTent && !run.task && localActor.grounded &&
+      !localActor.sliding && !localActor.fallLeft && !localActor.danger && !localActor.recover &&
+      ![...pending.values()].some(r => r.packet.action === 'jump')) {
+    if (state.steady) ui.toast('稳步时不能跨越，先退出稳步模式', 1400);
+    else action('jump');
+  }
   const [fx, fz] = [Math.sin(state.yaw), Math.cos(state.yaw)];
   const x = fx * iz - fz * ix, z = fz * iz + fx * ix;
   if (state.insideTent && (Math.abs(ix) > 0.05 || Math.abs(iz) > 0.05)
@@ -2105,6 +2176,11 @@ function updateLocal(dt) {
   self.root.position.copy(state.pos);
   self.root.rotation.y = state.ry;
   self.shell?.color?.setScalar(1 - state.wet * 0.34);
+  self.steady = state.steady;
+  self.assisted = localActor.assisted;
+  self.sprinting = localActor.sprinting;
+  self.hasPoles = !!localActor.derived?.poles;
+  self.massKg = (run.massG || 0)/1000;
   self.fatigue = state.fatigue; self.wet = reduceMotion.matches ? 0 : state.wet;
   self.imbalance = reduceMotion.matches ? 0 : localActor.danger;
   self.injured = state.injuries.some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated);
@@ -2182,8 +2258,12 @@ function updateHUDFrame(dt, now) {
     if (s.tentId) adv.push(`帐内 · 帐篷耐久 ${Math.round(s.tent?.durability || 100)} · 打开背包/扎营面板管理`);
     else if (s.task?.kind === 'build') adv.push(`正在搭建帐篷 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒），移动将取消`);
     if (s.needs?.warnings?.length) adv.unshift(s.needs.warnings.slice(0, 3).map((w) => w.label).join(' / '));
+    if (s.sprintRest && state.mode !== 'roam' && (keys.has('shift') || state.touchSprint))
+      adv.push(`体力恢复到 ${MOBILITY[state.mode].resume} 后可加速`);
     if (s.altitude?.level) adv.push(`高反 ${s.altitude.level} 级：减缓攀升或回撤`);
-    if (legacyStory && !legacyStory.done && !legacyStory.walking && distance(legacyStory, state.pos) < 25) adv.push(`${titles[legacyStory.kind] || '同行信号'} · 靠近按 F`);
+    if (!targetAction && legacyStory && !legacyStory.done && !legacyStory.walking &&
+        ['npc', 'light'].includes(legacyStory.kind) && distance(legacyStory, state.pos) < 25)
+      adv.push(s.derived?.food ? '附近有徒步者在求助' : '没有可分给徒步者的压缩食品');
     if (state.offline && savingDisabledReason) adv.unshift('存储不可用，关闭后进度会丢失');
     else if (!adv.length && !state.finished && s.activitySec < 23 && s.stats?.distanceUnits < 30)
       adv.push(matchMedia('(pointer: coarse)').matches
@@ -2344,7 +2424,7 @@ function tick(frameTime) {
       diary.trail.push([+state.pos.x.toFixed(1), +state.pos.z.toFixed(1)]);
       if (diary.trail.length > 1800) diary.trail.splice(0, 300);
     }
-    const ph = state.weatherPhase; diary.sky.add(ph === 'storm' ? '风雪' : ph === 'warning' ? '起雾' : '晴');
+    const ph = state.weatherPhase; diary.sky.add(ph === 'storm' ? '风雪' : ph === 'warning' ? '预警' : world.weather.label);
     if (climate) {
       applyWeatherState(sampleV13(climate,storySec,state.pos));
     }
@@ -2352,21 +2432,26 @@ function tick(frameTime) {
   }
   if (state.offline && solo && run) run.simSec = solo.simSec;
 
-  const roomNow = state.offline && solo ? solo.wallNow() : Date.now();
-  recovered.update(state, roomNow, dt, camera);
-  scenery.update(state, legacyStory, remotes, frameTime / 1000, dt, storySec);
-  updateCamera(dt); updateHeadlamp(dt);
   const modeTime = MODES[state.mode];
-  world.syncDayTime(modeTime.startTod + storySec / modeTime.dayLen, modeTime.dayLen);
+  const {isNight, timeOfDay} = v13Day(modeTime, storySec, modeTime.startTod);
+  const departingLight = recovered.update(state, storySec, dt, camera, isNight);
+  scenery.update(state, legacyStory, remotes, frameTime / 1000, dt, storySec, departingLight, isNight);
+  updateCamera(dt); updateHeadlamp(dt);
+  world.syncDayTime(timeOfDay, modeTime.dayLen);
+  world.weather.mode = state.mode;
+  world.weather.simSec = storySec;
+  world.weather.seed = climate?.seed ?? 0;
   const watched = state.spectating && remotes.get(spectatingId);
   const focus=watched?watched.hiker.root.position:state.pos;
   if (watched && climate) applyWeatherState(sampleV13(climate,storySec,focus));
   if (narrative) {
     try {
+      const sharing = !state.spectating && legacyStory && distance(legacyStory, state.pos) < 14 &&
+        (legacyStory.done ? storySec - legacyStory.recovery?.startSim < 5 : canShareFood(findNearbyNarrative()));
       narrative.update({
         pos:focus, journal:run.journal, headlampOn:watched?watched.t.lampOn:state.headlampOn,
         weatherPhase:state.weatherPhase, simSec:storySec, simplifyVictims:$('simplifyVictims').checked,
-        reducedMotion:reduceMotion.matches, mode:state.mode
+        reducedMotion:reduceMotion.matches, mode:state.mode, hidePrompt:sharing || !$('incidentNote').hidden
       },camera,dt);
     } catch (e) { if (!narrative._err) { narrative._err=true; console.warn(e); } }
   }

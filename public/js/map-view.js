@@ -5,12 +5,12 @@
 // 导出：createMapView(options) -> MapView；mapDistance / worldToMap / mapToWorld / fitView /
 //       edgePoint / spreadLabels / spreadMarkers / compassLabel / bearingDeg 等纯函数。
 import {
-  ROUTE_SAMPLES, WAYPOINTS, ROUTE_LENGTH, ALT_SCALE, RIDGE_START, RIDGE_END, WORLD_W, WORLD_D, byId,
+  ROUTE_SAMPLES, WAYPOINTS, SCENIC_LANDMARKS, ROUTE_LENGTH, ALT_SCALE, RIDGE_START, RIDGE_END, WORLD_W, WORLD_D, byId,
 } from '../shared/mountain.js';
 import { laneCorners, rockLane, pitRadius } from '../shared/hazard-shape.js';
 import { reliefTile } from './atlas.js';
 import { fork, descentFork, marks } from '../shared/progress.js';
-import { WATER_SOURCES, STORY_NODES, ENV_TRACES, HAZARD_REGIONS } from '../shared/sites.js';
+import { WATER_SOURCES, CLUE_NODES, ENV_TRACES, HAZARD_REGIONS } from '../shared/sites.js';
 
 // ───────────────────────────── 常量 ─────────────────────────────
 
@@ -47,7 +47,7 @@ function computeMapBounds() {
   for (const line of [fork,descentFork]) for (const p of line) add(p[0], p[2]);
   for (const w of WAYPOINTS) add(w.x, w.z);
   for (const w of WATER_SOURCES) add(w.x, w.z);
-  for (const n of STORY_NODES) add(n.x, n.z);
+  for (const n of CLUE_NODES) add(n.x, n.z);
   for (const t of ENV_TRACES) add(t.x, t.z);
   for (const h of HAZARD_REGIONS) { add(h.x - h.radius, h.z - h.radius); add(h.x + h.radius, h.z + h.radius); }
   if (!Number.isFinite(minX)) { minX = -2700; maxX = 2000; minZ = 0; maxZ = 900; }
@@ -1748,8 +1748,8 @@ export class MapView {
     g.strokeStyle = '#ffc98f'; g.lineWidth = 3.2; g.stroke();
     this._routePath(g, toMap, ROUTE_SAMPLES);
     g.strokeStyle = 'rgba(255,245,225,0.62)'; g.lineWidth = 1; g.stroke();
-    // The final descent is a separate leg. Solid teal contrasts with dashed forks.
-    this._routePath(g,toMap,ROUTE_SAMPLES.slice(ROUTE_SAMPLES.findIndex(p=>p[3]>=byId.lake.s)));
+    // The final descent after 拔仙台 is a separate leg. Solid teal contrasts with dashed forks.
+    this._routePath(g,toMap,ROUTE_SAMPLES.slice(ROUTE_SAMPLES.findIndex(p=>p[3]>=byId.summit.s)));
     g.strokeStyle='#83e3cd';g.lineWidth=3.3;g.stroke();
     // 起点 / 终点刻度
     const a = toMap(ROUTE_SAMPLES[0][0], ROUTE_SAMPLES[0][2]);
@@ -1877,7 +1877,7 @@ export class MapView {
     const known = new Set();
     for (const key of ['clues', 'reported', 'memorialized']) if (Array.isArray(j[key])) for (const id of j[key]) known.add(String(id));
     // 已发现的叙事线索：金色星标 + 标题；未发现的不显示。
-    for (const n of STORY_NODES) {
+    for (const n of CLUE_NODES) {
       if (!known.has(String(n.id))) continue;
       const p = toMap(n.x, n.z);
       if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
@@ -1960,10 +1960,24 @@ export class MapView {
   }
 
   _paintWaypoints(g, toMap, w, h, labelItems, ctx) {
+    const NORTH_TEMPLES = new Set(['highGate', 'shelter', 'mingxing', 'forest']);
+    const paintTempleGlyph = (px, py, isCamp) => {
+      // Distinct upturned-eave temple silhouette so all 4 north-slope temples read clearly on map
+      g.beginPath();
+      g.moveTo(px - 7.2, py - 1.2);
+      g.quadraticCurveTo(px, py - 6.8, px + 7.2, py - 1.2);
+      g.lineTo(px + 4.8, py - 1.2);
+      g.lineTo(px + 4.8, py + 4.8);
+      g.lineTo(px - 4.8, py + 4.8);
+      g.lineTo(px - 4.8, py - 1.2);
+      g.closePath();
+      g.fillStyle = isCamp ? '#ffd59a' : '#bfe8d8'; g.fill();
+      g.lineWidth = 1.3; g.strokeStyle = '#06131f'; g.stroke();
+    };
     for (const wp of WAYPOINT_INFO) {
       const scale=this._view.scale;
-      const key=['village','ao','scree','summit','lake','exit'].includes(wp.id);
-      const mid=key || ['camp','peak'].includes(wp.kind) || ['divide','brook','forest'].includes(wp.id);
+      const key=['village','ao','scree','lake','summit','exit'].includes(wp.id);
+      const mid=key || ['camp','peak'].includes(wp.kind) || ['highGate','divide','mingxing','brook','forest'].includes(wp.id);
       const p = toMap(wp.x, wp.z);
       if (ctx.nextId!==wp.id && ((scale<.095&&!key)||(scale<.22&&!mid))) continue;
       if (p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
@@ -1977,6 +1991,8 @@ export class MapView {
       if (wp.kind === 'exit') {
         g.beginPath(); g.moveTo(p.x-7,p.y); g.lineTo(p.x,p.y-7); g.lineTo(p.x+7,p.y); g.lineTo(p.x+5,p.y+6); g.lineTo(p.x-5,p.y+6); g.closePath();
         g.fillStyle='#ffda8d'; g.fill();g.strokeStyle='#241d13';g.lineWidth=1.2;g.stroke();
+      } else if (NORTH_TEMPLES.has(wp.id)) {
+        paintTempleGlyph(p.x, p.y, wp.kind === 'camp');
       } else if (wp.kind === 'camp') {
         g.beginPath(); g.moveTo(p.x - 6, p.y + 5); g.lineTo(p.x, p.y - 6); g.lineTo(p.x + 6, p.y + 5); g.closePath();
         g.fillStyle = 'rgba(255,212,157,0.22)'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = '#ffd49d'; g.stroke();
@@ -1996,18 +2012,42 @@ export class MapView {
       }
       g.restore();
       const major = mid || target;
-      const caption = wp.name + (scale>.46 && major ? '  '+WAYPOINTS[wp.index].alt+' m' : '');
-      const side = ['lake','divide','shelter','forest','brook','summit','camp2900'].includes(wp.id) && scale<.44;
-      const startSide = wp.id==='camp2900';
-      const sign = startSide ? 1 : -1;
+      const baseName = wp.alias && scale > .46 ? `${wp.name}（${wp.alias}）` : wp.name;
+      const caption = baseName + (scale>.46 && major ? '  '+WAYPOINTS[wp.index].alt+' m' : '');
+      const side = ['lake','highGate','divide','shelter','mingxing','forest','brook','summit','camp2900'].includes(wp.id) && scale<.44;
+      const rightSide = ['camp2900','highGate','shelter','mingxing'].includes(wp.id);
+      const sign = rightSide ? 1 : -1;
       labelItems.push({
         id: `wp:${wp.index}`, text: target ? '下一站 · ' + caption : caption,
-        x: p.x+(side?16*sign:0), y:p.y-(side?1:18), align:side?(startSide?'left':'right'):'center',
-        priority: target ? 78 : wp.kind === 'exit' ? 57 : wp.kind === 'peak' || wp.kind === 'lake' ? 40 : wp.kind === 'camp' ? 38 : wp.kind === 'start' ? 36 : 27,
+        x: p.x+(side?16*sign:0), y:p.y-(side?1:18), align:side?(rightSide?'left':'right'):'center',
+        priority: target ? 78 : wp.kind === 'exit' ? 57 : wp.kind === 'peak' || wp.kind === 'lake' ? 40 : wp.kind === 'camp' ? 38 : NORTH_TEMPLES.has(wp.id) ? 37 : wp.kind === 'start' ? 36 : 27,
         fontSize: major ? 12 : 11, fontWeight: major ? 650 : 500,
-        color: wp.kind === 'lake' ? '#bfeaff' : wp.kind === 'peak' ? '#ffffff' : wp.kind === 'camp' ? '#ffe2b8' : '#c9d9e6',
+        color: wp.kind === 'lake' ? '#bfeaff' : wp.kind === 'peak' ? '#ffffff' : wp.kind === 'camp' ? '#ffe2b8' : NORTH_TEMPLES.has(wp.id) ? '#d9f5ea' : '#c9d9e6',
         kind: 'waypoint', pill: target || wp.id==='exit', anchor: { x: p.x, y: p.y }, leader: true,
         border: target?'#ffcf7b':'#79c2ac', data: { kind: wp.kind },
+      });
+    }
+    // 辅助地形点在放大后显示，不参与通关顺序。
+    for (const sc of SCENIC_LANDMARKS) {
+      const scale = this._view.scale;
+      if (scale < .22) continue;
+      const p = toMap(sc.x, sc.z);
+      if (p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
+      g.save();
+      g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 5; g.shadowOffsetY = 1;
+      g.fillStyle = '#a6d8cc';
+      g.beginPath();
+      g.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+      const caption = (sc.alias && scale > .46 ? `${sc.name}（${sc.alias}）` : sc.name) + (scale > .46 ? '  ' + sc.alt + ' m' : '');
+      const side = scale < .44;
+      labelItems.push({
+        id: `scenic:${sc.id}`, text: caption,
+        x: p.x + (side ? 16 : 0), y: p.y - (side ? 1 : 18), align: side ? 'left' : 'center',
+        priority: 37, fontSize: 12, fontWeight: 650, color: '#d9f5ea',
+        kind: 'waypoint', pill: false, anchor: { x: p.x, y: p.y }, leader: true,
+        border: '#79c2ac', data: { kind: sc.kind },
       });
     }
     if (this._view.scale < .14) return;

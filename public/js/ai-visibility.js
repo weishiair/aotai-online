@@ -1,5 +1,32 @@
-import { MathUtils } from 'three';
+import { MathUtils, Vector3 } from 'three';
 import { AI_RANGE } from '/shared/encounters.js';
+import { HIKER_HEIGHT } from './player.js';
+
+const screen = new Vector3();
+export function placeHikerBubble(h, camera, pixels) {
+  const sprite = h.bubble.sprite;
+  const position = h.root.position;
+  const depth = -screen.copy(position).applyMatrix4(camera.matrixWorldInverse).z;
+  if (depth <= 0) return;
+  const unit = 2 * depth / (innerHeight * camera.projectionMatrix.elements[5]);
+  const width = Math.min(5.6, unit * pixels), height = width * 88 / 640;
+  sprite.scale.set(width, height, 1);
+  sprite.position.y = HIKER_HEIGHT + .24;
+  screen.copy(position).add(sprite.position).project(camera);
+  const x = (1 + screen.x) * innerWidth / 2, y = (1 - screen.y) * innerHeight / 2;
+  const hud = document.getElementById('centerHud').getBoundingClientRect();
+  // On steep climbs put the caption below the boots, clear of the compass.
+  // Leave a small dead band so it does not keep switching at the boundary.
+  const below = y > 0 && hud.height > 0 && x + pixels / 2 > hud.left && x - pixels / 2 < hud.right &&
+    y - height / unit < hud.bottom + (sprite.center.y ? 16 : 4);
+  sprite.material.depthTest = !below;
+  sprite.center.y = 0;
+  if (below) {
+    const feet = (1 - screen.copy(position).project(camera).y) * innerHeight / 2;
+    sprite.position.y = 0;
+    sprite.center.y = 1 + Math.max(8, hud.bottom + 6 - feet) * unit / height;
+  }
+}
 
 // The outfit and tent hardware normally share materials with real players.
 // Give only AI meshes a private set. Alpha hashing preserves opaque depth

@@ -1,3 +1,5 @@
+import { mountainSky } from '/shared/weather.js';
+import { HIKER_HEIGHT } from './player.js';
 import { rockCollision } from './rock-collision.js';
 import {lakeReflection} from './reflection.js';
 // 场景搭建：渲染器 / 天空 / 光照阴影 / 云 / 风雪 / 天气过渡
@@ -100,12 +102,14 @@ export function initWorld(container) {
       sZen: { value: new THREE.Color(0x4c5661) }, sMid: { value: new THREE.Color(0x77828d) }, sHor: { value: new THREE.Color(0xb6c0c9) },
       uSunColor: { value: new THREE.Color(0xffd9a0) },
       uCloudColor: { value: new THREE.Color(0xf4f7fa) },
+      uHaze: { value: new THREE.Color() },
+      uMist: { value: 0 }, uOvercast: { value: 0 },
       sunDir: { value: SUN_DIR }, uStorm: { value: 0 }, uTime: { value: 0 }, uDaylight: { value: 1 },
     },
     vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      uniform vec3 cZen, cMid, cHor, sZen, sMid, sHor, uSunColor, uCloudColor, sunDir;
-      uniform float uStorm, uTime, uDaylight;
+      uniform vec3 uHaze, cZen, cMid, cHor, sZen, sMid, sHor, uSunColor, uCloudColor, sunDir;
+      uniform float uStorm, uTime, uDaylight, uMist, uOvercast;
       varying vec3 vP;
       float shash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float snoise(vec2 p) {
@@ -127,6 +131,7 @@ export function initWorld(container) {
         float h = max(dir.y, 0.0);
         vec3 zen = mix(cZen, sZen, uStorm), mid = mix(cMid, sMid, uStorm), hor = mix(cHor, sHor, uStorm);
         vec3 col = h > 0.24 ? mix(mid, zen, smoothstep(0.24, 0.86, h)) : mix(hor, mid, smoothstep(0.0, 0.24, h));
+        col=mix(col,mix(hor*.72,mid*.64,h),uOvercast*.76);
         // 地平线以下柔和过渡
         col = mix(col, hor * 0.94, smoothstep(0.0, 0.06, -dir.y));
 
@@ -148,12 +153,21 @@ export function initWorld(container) {
           float wisps = sfbm(cuv * vec2(27.,12.) + drift*2.);
           cum += (wisps-.5)*.23;
           float cloudMask = smoothstep(0.46, 0.72, cum) * 0.94 + smoothstep(0.54, 0.82, cir) * 0.36;
+          {
+            float cloudBase=.49-.225*uOvercast;
+            cloudMask=smoothstep(cloudBase,cloudBase+.17,cum+.12*(cir-.48))+.25*cloudMask;
+          }
           cloudMask = clamp(cloudMask, 0.0, 1.0);
           float skyFade = smoothstep(0.02, 0.22, dir.y) * (1.0 - smoothstep(0.84, 0.99, dir.y));
           // 云顶受光暖色 + 云底冷蓝阴影 + 向阳金边
           vec3 cloudShade = mix(mid * 0.75, uCloudColor, 0.55);
           vec3 cloudRim = mix(uCloudColor, uSunColor * 1.15, pow(sd, 3.5) * 0.75 * dayGlow);
           vec3 cCol = vec3(.95,.43,.16)*amber + mix(cloudShade, cloudRim, smoothstep(0.35, 0.80, cum * 0.7 + pow(sd, 2.0) * 0.35));
+          {
+            float depth=smoothstep(.36,.69,cum+.15*uOvercast);
+            vec3 underside=mix(mid*.66,uCloudColor*.54,.58);
+            cCol=mix(cCol,underside,depth*(.21+.72*uOvercast));
+          }
           float vis = (0.18 + 0.82 * dayGlow) * (1.0 - uStorm * 0.65);
           col = mix(col, cCol, cloudMask * skyFade * 0.91 * vis);
         }
@@ -168,11 +182,22 @@ export function initWorld(container) {
           float haze = 1. - smoothstep(-.08,.11,dir.y);
           vec3 farTint = mix(mid*.68,hor, .36 + .43*haze) + vec3(.37,.19,.07)*amber;
           vec3 nearTint = mix(mid*.38,hor, .24 + .61*haze) + vec3(.19,.085,.035)*amber;
+          {
+            float folds=snoise(az*68.+vec2(1.,-1.)*dir.y*34.);
+            float hazeBand=1.-smoothstep(-.075,.062,dir.y);
+            nearTint=mix(mid*.63,uHaze,.38+.16*folds+.39*hazeBand);
+            farTint=mix(mid*.92,uHaze,.62+.08*folds+.26*hazeBand);
+          }
           col = mix(col, farTint, (1.-smoothstep(ridge-.042,ridge-.037,dir.y))*(1.-uStorm));
           col = mix(col, nearTint, (1.-smoothstep(spur-.064,spur-.061,dir.y))*(1.-uStorm));
         }
+        if(dir.y<.16){
+          // Faded foothills merge into the same haze as the distant DEM.
+          float rimFog=1.-smoothstep(-.10,.045,dir.y);
+          col=mix(col,uHaze,rimFog*.87);
+        }
         // 日轮、夜间月轮与沿银河倾角分布的弥散星云。
-        col += vec3(1.,.91,.7) * smoothstep(.99968,.99979,sd) * dayGlow * (1.-uStorm);
+        col += vec3(1.,.91,.7) * smoothstep(.99968,.99979,sd) * dayGlow * (1.-uStorm)*(1.-uOvercast);
         float moon = max(0., dot(dir, -sunDir));
         float band = dot(dir, normalize(vec3(.26,.8,.54)));
         float dust = 0.;
@@ -185,7 +210,8 @@ export function initWorld(container) {
         }
         col += (vec3(.48,.67,1.) * (smoothstep(.99945,.99962,moon) + .16*pow(moon,150.))
              + mix(vec3(.053,.074,.155),vec3(.12,.086,.12),dust*.65) * dust*dust * exp(-band*band*52.) * smoothstep(.015,.23,dir.y))
-             * (1.-smoothstep(-.20,.0,sunDir.y)) * (1.-uStorm);
+             * (1.-smoothstep(-.20,.0,sunDir.y)) * (1.-uStorm) * (1.-uOvercast);
+        col=mix(col,uHaze,uMist*.95);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -301,8 +327,8 @@ export function initWorld(container) {
         #include <clipping_planes_fragment>
         vec3 line = -(mat3(viewMatrix) * uSight);
         float t = dot(line,vViewPosition)/max(.001,dot(line,line));
-        if (t < .94 && (length(vViewPosition) < 1.6 ||
-            length(vViewPosition - t*line) < mix(1.85,1.08,t))) discard;
+        if (t > 0. && t < .94 && (length(vViewPosition) < .72 ||
+            length(vViewPosition - t*line) < mix(.89,.44,t))) discard;
       `);
     };
   }
@@ -459,7 +485,7 @@ export function initWorld(container) {
   // ---------------- 天气状态 ----------------
   // target 由 main.js 按三段式天气写入：0（sunny）/ 0.35（warning 薄雾起风）/ 1（storm 白毛风）。
   // 下方 update() 中的 mix 以 dt/3 的速率线性逼近 target，对 [0, 1] 内任意目标值都适用，无需新增机制。
-  const weather = { mix:0, target:0, whiteout:0, thunder:0, crosswind:0 };
+  const weather = { mode:'trek', simSec:0, seed:0, label:'晴', frontCloud:0, mix:0, target:0, whiteout:0, thunder:0, crosswind:0 };
   const cStormFog = new THREE.Color(STORM.fog);
   const cStormSun = new THREE.Color(STORM.sunC);
   let fxTime = 0; // 篝火/火星/湖面/云海共享的动画时间（秒）
@@ -479,8 +505,12 @@ export function initWorld(container) {
     for (const site of districts)
       site.visible = site.userData.center.distanceToSquared(focus) < (site.userData.drawRadius * presets[quality].range) ** 2;
     sight.value.copy(feet).sub(focus);
-    sight.value.y += 1.15;
+    sight.value.y += HIKER_HEIGHT * .65;
+    const roaming=weather.mode==='roam';
+    markers.setMode(weather.mode);
+    cairns.userData.setMode(weather.mode);
     for (const cell of detail) {
+      if(cell.userData.roamOnly && !roaming) { cell.visible=false; continue; }
       const bounds = cell.boundingSphere;
       cell.visible = bounds.center.distanceToSquared(focus) < (bounds.radius + (cell.userData.range || 160)*presets[quality].range) ** 2;
     }
@@ -509,7 +539,13 @@ export function initWorld(container) {
     const daylight = Math.min(dayUp, dayDown);
     dayInfo.nightMix = 1 - daylight;
     lightSettlements(dayInfo.nightMix,fxTime);
-    lightAlpine(quality,fxTime,sunDir,daylight,m,dayColors);
+    // Use the shared simulation clock so sleeping, rejoining and spectating
+    // keep the same cloud phase. These passing clouds carry no hazard.
+    const skyTime=weather.simSec;
+    const air = mountainSky(weather.seed,skyTime,feet,Math.max(weather.frontCloud,front));
+    const {overcast,fog} = air;
+    weather.label = air.label;
+    lightAlpine(quality,skyTime,sunDir,daylight,m,dayColors,roaming,air);
     lightDir.copy(sunDir);
     if (sunDir.y < 0.10 && daylight > 0.15) {
       lightDir.y = 0.12; // 黄昏：仍用西边低角度暖光，保留长山脊投影
@@ -535,15 +571,22 @@ export function initWorld(container) {
 
     const openness = smooth01(-0.13, 0.25, sunDir.y);
     hemi.color.lerp(twilight, (1 - openness) * 0.65);
-    hemi.intensity += .89 - .68 * daylight;
+    hemi.intensity += .71 - .50 * daylight;
     bounce.intensity = (0.29 + 0.46 * openness) * (1 - m * 0.32);
     bounce.color.set(0x9ac5f8).lerp(dayColors.cloud, openness * 0.68);
     camera.getWorldDirection(bounce.position).multiplyScalar(-18).add(focus);
     bounce.position.y = focus.y + 12;
     bounce.position.z -= 8;
     bounce.target.position.copy(focus);
-    renderer.toneMappingExposure += 0.22 * (1 - daylight);
-
+    const night = 1 - daylight;
+    renderer.toneMappingExposure += .15 * night;
+    const bank = overcast * (1-m);
+    sun.intensity *= (1-.64*bank)*(1-.88*fog);
+    hemi.intensity *= 1 + (.12*daylight-.18*night)*bank;
+    // 夜间主要压低中远景对比，头灯和近处交互不变。局地白化仍可覆盖普通山雾。
+    scene.fog.density *= 1-.31*(1-m)*daylight;
+    scene.fog.density += (.00031*bank + .00054*night + .014*fog*fog)*(1-m);
+    scene.fog.color.lerp(nightStormFog,Math.min(1,bank*.42+fog*.5));
     // 天空穹顶颜色/太阳位置——昼夜与暴风雪全联动
     skyMat.uniforms.cZen.value.copy(dayColors.zen);
     skyMat.uniforms.cMid.value.copy(dayColors.mid);
@@ -555,7 +598,11 @@ export function initWorld(container) {
     skyMat.uniforms.sunDir.value.copy(sunDir);
     skyMat.uniforms.uSunColor.value.copy(dayColors.sun);
     skyMat.uniforms.uCloudColor.value.copy(dayColors.cloud);
-    skyMat.uniforms.uTime.value = fxTime;
+    skyMat.uniforms.uTime.value = skyTime*2.1;
+    skyMat.uniforms.uMist.value = fog;
+    skyMat.uniforms.uOvercast.value = overcast;
+    skyMat.uniforms.uHaze.value.copy(scene.fog.color);
+    skyMat.uniforms.uSunColor.value.multiplyScalar(1-.84*overcast);
     skyMat.uniforms.uDaylight.value = daylight;
 
     // 同步风吹高山草浪的光照、风力与雾效
@@ -579,7 +626,7 @@ export function initWorld(container) {
     sun.position.set(sx + lightDir.x * 520, focus.y + lightDir.y * 520, sz + lightDir.z * 520);
     sky.position.copy(focus);
     stars.position.copy(focus);
-    const starOpacity = smooth01(0.74, 0.99, dayInfo.nightMix) * (1 - m * 0.94);
+    const starOpacity = smooth01(0.74, 0.99, dayInfo.nightMix) * (1 - m * 0.94) * (1 - .98*overcast);
     starMat.opacity = starOpacity;
     stars.visible = starOpacity > 0.02;
 
@@ -611,7 +658,7 @@ export function initWorld(container) {
     }
     for (const f of fireFlames) {
       const p = Math.sin(fxTime * 10 + f.phase);
-      f.mesh.scale.set(1 + p * 0.05, 1 + p * 0.12, 1 + p * 0.05);
+      f.mesh.scale.set(1 + p * 0.05, 1 + p * 0.12, 1 + p * 0.05).multiplyScalar(.46);
       f.mesh.rotation.z = (f.baseRz != null ? f.baseRz : 0.06) + Math.sin(fxTime * 7 + f.phase) * 0.06;
       f.mesh.position.y = f.baseY + p * 0.045;
     }

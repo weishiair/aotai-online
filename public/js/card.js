@@ -1,4 +1,4 @@
-// 山行纪念卡 v1.4.0：保留 keep(data) / preview() 接口与既有 DOM 结构。
+// 山行纪念卡 v1.4.1：保留 keep(data) / preview() 接口与既有 DOM 结构。
 // 卡片只展示白名单摘要字段：绝不写入恢复凭据、runId/单据编号、私人聊天或逐件库存序列。
 import { formatStamp } from '../shared/progress.js';
 import { ROUTE_SAMPLES, WAYPOINTS, byId, branches } from '../shared/mountain.js';
@@ -275,8 +275,8 @@ export function formatPostcardData(raw = {}, hideNames = true) {
 
   return {
     modeName,
-    version: 'v1.4.0',
-    seals: [['summit','登顶'],['lake','到湖'],['home','出山']].map(([id,name])=>name+' '+formatStamp((data.milestones||result.milestones)?.[id])),
+    version: 'v1.4.1',
+    seals: [['lake','到湖'],['summit','登顶'],['home','出山']].map(([id,name])=>name+' '+formatStamp((data.milestones||result.milestones)?.[id])),
     walkedKm: num(data.walkedKm),
     teamStatus: sanitizeText(str(data.teamStatus)||'',16),
     title: sanitizeText(title, 22),
@@ -431,7 +431,7 @@ function draw() {
     text(`${vm.companionsLine}   |   ${vm.partnerEndText.replace(/^伙伴结局：/, '')}`, 60, 1102, 21, white, 400);
     text(vm.rescueSummary + (vm.visitedLine ? `   ·   ${vm.visitedLine}` : ''), 60, 1134, 20, soft, 400);
 
-    // 底部 v1.4.0 标识与声明
+    // 底部 v1.4.1 标识与声明
     ctx.strokeStyle = 'rgba(255, 207, 142, 0.3)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -458,7 +458,7 @@ function draw() {
       ctx.fillText('鳌太线 v1.4 山行纪念', 64, 120);
       ctx.fillStyle = '#f9f6ef';
       ctx.font = `500 30px ${FONT}`;
-      ctx.fillText('v1.4.0 · 平安走出山，比走得快更重要', 64, 210, 830);
+      ctx.fillText('v1.4.1 · 平安走出山，比走得快更重要', 64, 210, 830);
       const link = $('download');
       if (link) link.href = canvas.toDataURL('image/png');
     } catch { /* ignore */ }

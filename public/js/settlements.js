@@ -2,7 +2,7 @@
 // frame. Each site shares a small number of instanced draws, including at night.
 import * as THREE from 'three';
 import { byId, headingAt } from '/shared/mountain.js';
-import { BRIDGE, terrainHeightAt, heightAt } from '/shared/height.js';
+import { BRIDGE, terrainHeightAt, heightAt, LAKE_SITES, lakePoint } from '/shared/height.js';
 
 const plank = 0x815437, beam = 0x4c342a, stone = 0x706863, tile = 0x39454c;
 const clay = 0xa84228, brass = 0xdc993c, white = 0xe2d4ba;
@@ -265,9 +265,9 @@ function gate(a,v,word) {
 }
 function village(root) {
   const a=site(root,byId.village);
-  const {box,house,ground,fence,post,sign}=a;
+  const {box,put,house,ground,fence,post,sign}=a;
   for(const [side,dist,yaw,w,d,h,color] of [
-    [-10,14,1.76,10,5.7,3.6,0xdbceaf],[11,17,-1.74,8,5.3,3.45,white],
+    [-10.45,15,Math.PI/2,10,5.7,3.6,0xe2e1d6],[11,17,-1.74,8,5.3,3.45,white],
     [-12,28,1.62,9,6,3.37,0xbbab90],[13,31,-1.98,10,5.5,3.3,0xc6b08b],
     [19,4,-1.1,8,5,3.73,white],[-21,6,2.1,8,5,3.2,0xd6c5a9],
     [25,18,-1.76,10,5,4.22,0xc6b08b],[-26,23,2.1,9,5,3.96,white],
@@ -287,6 +287,53 @@ function village(root) {
   const y=ground(4.5,14.8);
   post(4.5,y-.23,14.8,2.95,.14);box(4.5,y+1.94,14.8,2.25,1.22,.16,plank,-.16);
   sign(4.48,y+1.94,14.7,2.11,1.1,'上 山 口','沿红旗前行  ·  药棚营地',Math.PI-.16);
+  // Rural red tractor & slatted wooden trailer parked off-trail by village gate (ref 27_塘口村)
+  {
+    const tu=-5.35,tv=19.2,ty=ground(tu,tv),yaw=.12,cs=Math.cos(yaw),sn=Math.sin(yaw);
+    const pt=(i,j)=>[tu+cs*i+sn*j,tv-sn*i+cs*j];
+    const tb=(i,h,j,W,H,D,col,rx=0,rz=0)=>{const [U,V]=pt(i,j);box(U,ty+h,V,W,H,D,col,yaw,rx,rz);};
+    const tw=(i,h,j,r,thick,col)=>{const [U,V]=pt(i,j);put(roundGeo,walls,U,ty+h,V,r*2,thick,r*2,col,yaw,0,Math.PI/2);};
+    // White tiled facade, narrow green glazing and a recessed porch (27).
+    const wallY=ground(-10.45,15);
+    box(-7.45,wallY+1.69,15,.19,3.42,8.5,0xe2e1d6);
+    for(let i=0;i<7;i++){
+      const v=11.65+i*1.1;
+      box(-7.33,wallY+2.78,v,.08,.9,1.02,0x54837a);
+      box(-7.26,wallY+2.78,v-.53,.11,.96,.05,white);
+    }
+    box(-7.16,wallY+2.21,15,.61,.11,8.6,tile);
+    box(-7.31,wallY+.89,16.8,.12,1.85,1.65,beam);
+    for(const v of [15.7,17.9])a.lantern(-6.94,wallY+1.88,v);
+    // Tractor hood, chassis, seat, steering column & four wheels
+    tb(0,.78,.95,.76,.56,1.35,0xb82b1e);
+    tb(0,.46,.55,.84,.26,1.72,0x2b3136);
+    tb(0,.88,-.18,.48,.16,.44,0x25282c);
+    tb(0,1.16,.18,.12,.48,.12,0x25282c,-.28);
+    tb(0,1.38,.12,.38,.05,.38,0x1d2024,-.28);
+    tb(.22,1.22,1.25,.09,.56,.09,0x222428);
+    for(const s of [-1,1]){
+      tw(s*.56,.52,-.12,.52,.26,0x1f2225);tw(s*.56,.52,-.12,.26,.28,0xd6b84c);
+      tw(s*.46,.32,1.26,.32,.18,0x1f2225);tw(s*.46,.32,1.26,.15,.20,0xd6b84c);
+    }
+    for (const side of [-1,1]) {
+      tb(side*.56,1.06,-.12,.34,.06,1.01,0xb12c21);
+      tb(side*.23,.87,1.64,.14,.14,.06,0xf3dbaf);
+    }
+    for (let i=0;i<6;i++) tb(0,.59+i*.064,1.634,.41,.024,.03,0x332f2b);
+    // Coupled slatted wooden flatbed trailer behind tractor
+    tb(0,.46,-1.1,.14,.10,1.15,0x33393e);
+    tb(0,.68,-2.35,1.38,.16,2.15,0x465247);
+    for(const s of [-1,1]){
+      tw(s*.76,.40,-2.35,.40,.22,0x1f2225);tw(s*.76,.40,-2.35,.19,.24,0x999d95);
+      tb(s*.68,1.02,-2.35,.08,.56,2.15,0x556455);
+      for(let k=-2;k<=2;k++)tb(s*.71,1.36,-2.35+k*.48,.07,.82,.07,plank);
+      tb(s*.71,1.66,-2.35,.07,.09,2.12,plank);
+      tb(s*.71,1.36,-2.35,.07,.08,2.12,plank);
+    }
+    tb(0,1.02,-1.30,1.38,.56,.08,0x556455);
+    tb(0,1.02,-3.40,1.38,.56,.08,0x556455);
+    a.solid(tu,ty+.9,tv-.75,1.6,1.8,4.6,yaw);
+  }
   a.finish();
 }
 function station(root) {
@@ -334,6 +381,27 @@ function station(root) {
   for(let i=0;i<3;i++)box(-5.5,sy+7.95+.53*i,8,2.48-i*.47,.068,.082,stone);
   box(-5.5,sy+9.53,8,.156,.17,.156,0xff563d,0,0,0,true);
   for(let i=0;i<8;i++)box(0,ground(0,.4+i*.51)+.035,.4+i*.51,2.06+.04*Math.cos(i),.115,.5,i%2?0x806e57:0x897f6e);
+  // Mountain-foot river-cobble low garden wall & granite stone mill (ref 46_羊皮沟 mountain-foot atmosphere)
+  {
+    const mu=-7.6,mv=2.5,my=ground(mu,mv);
+    const cobble=new THREE.DodecahedronGeometry(.5,0);
+    for(let i=0;i<16;i++){
+      const u=-12.8+i*.52,v=6.4+Math.sin(i*.4)*.15,gy=ground(u,v);
+      for(let r=0;r<3;r++)
+        a.put(cobble,walls,u+(r%2?.15:0),gy+.16+r*.28,v,.52,.36,.44,[0x6e6a63,0x847e73,0x5f5c56][((i+r)%3)],i*.7,r*.4,.2);
+    }
+    // Open timber arbor behind the mill and the row of hanging lanterns (46).
+    for (const u of [-11,-5]) post(u,ground(u,5.65),5.65,2.86,.16,beam);
+    box(-8,my+2.8,5.65,7.1,.25,1.6,tile);
+    for(let i=0;i<5;i++) lantern(-10.5+i*1.22,my+2.36,5.15);
+    // Traditional Qinling granite stone mill (石碾)
+    a.put(roundGeo,walls,mu,my+.28,mv,1.45,.58,1.45,0x7c7870);
+    a.put(roundGeo,walls,mu,my+.68,mv,2.24,.28,2.24,0xa9a59c);
+    a.put(roundGeo,walls,mu+.22,my+1.06,mv,.64,.72,.64,0xb4b0a6,0,0,Math.PI/2);
+    box(mu+.22,my+1.06,mv,1.72,.08,.11,beam,.25);
+    box(mu-.15,my+.96,mv,.09,.48,.09,beam);
+    a.solid(mu,my+.6,mv,2.3,1.3,2.3);
+  }
   a.finish();
 }
 function bridge(root) {
@@ -367,6 +435,16 @@ function bridge(root) {
       put(cobble,walls,u,ground(u,v)+.27,v,r,r,1.15*r,gravel[j%6],j*.2,j*.9,j*.17);
     }
   }
+  // Broken banks below the forest: larger blocks at the bends break up
+  // the straight channel, outside the walking deck and its approaches.
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 68; j++) {
+      const u = side * (5 + seed(j + 57)*22);
+      const v = Math.sin(j*4.1) * (4 + seed(j)*5) + 1.65*Math.sin(u*.33);
+      const size = .78 + 1.66*seed(j*7 + side);
+      put(cobble, walls, u, ground(u,v), v, size*1.32, size, size*.91, gravel[j%6], j*.55, j*.31, j*.23);
+    }
+  }
   // The terrain cuts through the edges. Flow comes from a moving surface
   // pattern on one plane, so the stream does not need a second scene pass.
   const water=new THREE.MeshStandardMaterial({roughness:.38});
@@ -383,8 +461,8 @@ function bridge(root) {
         float wave=sin(x*2.2+z*9.3)+.52*sin(x*.95+z*15.)+.29*cos(x*4.33-z*18.+uBrookTime*1.7);
         float eddy=.51+.11*wave+.13*sin(z*3.+v.x*.64)+.12*abs(v.y);
         float foam=smoothstep(1.21,1.43,wave)*smoothstep(.54,1.,eddy);
-        vec3 bed=mix(vec3(.009,.051,.067),vec3(.091,.318,.314),smoothstep(.28,1.44,eddy));
-        diffuseColor.rgb=mix(bed,vec3(.61,.82,.81),foam*.7)*(1.-.52*(1.-smoothstep(1.8,3.,abs(v.x))));
+        vec3 bed=mix(vec3(.018,.043,.039),vec3(.114,.174,.142),smoothstep(.28,1.44,eddy));
+        diffuseColor.rgb=mix(bed,vec3(.61,.82,.81),foam*.43)*(1.-.52*(1.-smoothstep(1.8,3.,abs(v.x))));
       `);
   };
   const creek=new THREE.Mesh(new THREE.PlaneGeometry(60,14),water);
@@ -481,8 +559,48 @@ function terraces(root) {
   a.finish();
 }
 function mountainShelter(root) {
-  const a=site(root,byId.lake),{house}=a;
-  house(-14,25,2.81,6.5,4,2.55,0x7d807b);
+  const wp = byId.lake;
+  const a = site(root, wp, 0), {box, put, ground, solid} = a;
+  const roofs = [0x58b5ec, 0xb29889, 0x54564b];
+  LAKE_SITES.forEach(({x,z,yaw,w,d,cos,sin}, index) => {
+    const u = x - wp.x, v = z - wp.z, base = ground(u,v);
+    const h = index === 0 ? 1.29 : 1.12;
+    const wall = index === 0 ? 0xe2e1d7 : index === 1 ? 0xb5b2a7 : 0x777970;
+    const block = (i,y,j,width,height,depth,color,rx=0) =>
+      box(u+cos*i+sin*j,base+y,v-sin*i+cos*j,width,height,depth,color,yaw,rx);
+    block(0,-.17,0,w+.18,.54,d+.18,0x585754);
+    block(0,h/2,0,w,h,d,wall);
+    const rise = .41, run = d/2+.14, pitch = Math.atan2(rise,run), len = Math.hypot(rise,run);
+    put(gableGeo,walls,u,base+h-.02,v,d,rise,w,wall,yaw+Math.PI/2);
+    for (const k of [-1,1]) {
+      block(0,h+rise/2,k*run/2,w+.33,.065,len+.06,roofs[index],k*pitch);
+      // Standing seams run down each metal roof.
+      if (index < 2) for (let i=-w/2; i<w/2; i+=.32)
+        block(i,h+rise/2+.035,k*run/2,.018,.018,len,roofs[index],k*pitch);
+    }
+    block(0,h+rise+.028,0,w+.37,.07,.11,roofs[index]);
+    const front = d/2;
+    block(0,.54,front+.023,.61,1.08,.055,0x554c40);
+    block(0,.52,front+.055,.48,.96,.035,0x2c3031);
+    block(0,.055,front+.19,.72,.13,.42,0x868278);
+    for (let i=1; i<w/2-.25; i+=1.27) for (const side of [-1,1]) {
+      block(i*side,.72,front+.024,.68,.54,.056,0x454741);
+      block(i*side,.72,front+.055,.58,.44,.028,0x2d404a);
+      block(i*side,.72,front+.078,.03,.44,.025,wall);
+      block(i*side,.44,front+.065,.76,.055,.145,wall);
+    }
+    solid(u,base+h/2,v,w+.12,h+.64,d+.12,yaw);
+  });
+  // Short arc of dry-stacked stones at the station landing.
+  let prev = lakePoint(.27,.62);
+  for (let i=1; i<=58; i++) {
+    const next = lakePoint(.27+i*.017,.62+.034*Math.sin(i));
+    const u=(prev.x+next.x)/2-wp.x, v=(prev.z+next.z)/2-wp.z;
+    const dx=next.x-prev.x, dz=next.z-prev.z;
+    box(u,ground(u,v)+.03,v,Math.hypot(dx,dz)*.98,.28+.042*Math.sin(i*1.7),.24,
+      i%2?0x97958c:0x838277,Math.atan2(-dz,dx),.08*Math.sin(i));
+    prev=next;
+  }
   a.finish();
 }
 export function buildSettlements(root) {

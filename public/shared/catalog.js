@@ -1,6 +1,6 @@
 // v1.3 生产目录：唯一价格、质量、模式与负重规则来源（纯规则，无 DOM / 存储依赖）。
 export const PROTOCOL = 3;
-export const RULES_VERSION = '1.4.0';
+export const RULES_VERSION = '1.4.1';
 export const SAVE_VERSION = 2;
 export const BASE_MASS_G = 1800;
 export const LIMIT_G = 25000;
@@ -11,14 +11,14 @@ export const MODES = {
   roam: {
     id: 'roam', name: '风景漫游', budgetYuan: 10000, dayLen: 600, pace: 19.0,
     cold: 0.72, fatigue: 0.78, stock: 2, downSec: 8, lethal: false,
-    weather: { clear: 0.7, warning: 22, storm: 0.22 }, startTod: START_TOD,
+    weather: { clear: 0.25, warning: 22, storm: 0.06 }, startTod: START_TOD,
     navDefault: true, campSupplies: { camp2900: 2, saddle: 2, east: 2, rest: 2 }, altitudeRisk: 0.6,
   },
   trek: {
     id: 'trek', name: '沉浸穿越', budgetYuan: 5000, dayLen: 1080, pace: 5.3,
     cold: 1, fatigue: 1, stock: 2, downSec: 90, lethal: true,
     weather: { clear: 0.66, warning: 35, storm: 0.32 }, startTod: START_TOD,
-    navDefault: true, campSupplies: { camp2900: 1, west: 1, shelter: 1 }, altitudeRisk: 1,
+    navDefault: false, campSupplies: { camp2900: 1, west: 1, shelter: 1 }, altitudeRisk: 1,
   },
   extreme: {
     id: 'extreme', name: '极境挑战', budgetYuan: 3000, dayLen: 1080, pace: 3.95,

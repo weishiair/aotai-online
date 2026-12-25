@@ -101,12 +101,12 @@ function compare(choice){
 const rows=['wind','meet','continue'].map(compare);
 assert.ok(rows[1].durability>rows[0].durability);
 assert.ok(rows[2].remainingToSaddleM<rows[0].remainingToSaddleM);
-const labels={wind:'原地强搭',meet:'折返白石支路会合',continue:'稳步赶往低鞍营地'};
+const labels={wind:'原地强搭',meet:'折返白石支路会合',continue:'稳步赶往 2800 营地'};
 const lines=[
   'F01 · 岔口决策对照 · 固定种子 263，预警剩 15 秒，同样装备和初始状态，分别模拟 210 秒',
   '甲携带高山帐篷，乙携带炉具。空余里程按主线投影折算，仅代表游戏场景。',
   '',
-  '| 决定 | 体温 | 精力 | 水分 | 帐篷耐久 | 同帐 | 共用燃气 | 离低鞍营地 |',
+  '| 决定 | 体温 | 精力 | 水分 | 帐篷耐久 | 同帐 | 共用燃气 | 离 2800 营地 |',
   '|---|---:|---:|---:|---:|---|---:|---:|',
   ...rows.map(r=>'| '+[labels[r.choice],r.temp+'°C',r.energy,r.hydration,r.durability,r.shared?'是':'否',r.sharedFuel+' 格',r.remainingToSaddleM+' m'].join(' | ')+' |'),
   '',

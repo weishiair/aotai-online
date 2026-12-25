@@ -98,6 +98,10 @@ const env = {
   uSkyLight: { value: 1 },
   uCloudTime: { value: 0 },
   uTempest: { value: 0 },
+  uRoam: { value: 0 },
+  uOvercast: { value: 0 },
+  uLayer: { value: 100 },
+  uMoisture: { value: 0 },
   uSteps: { value: 6 },
   uDetail: { value: 2 },
 };
@@ -107,12 +111,16 @@ export async function loadAlpine() {
     table('strata', 512, 512, true),
   ]);
 }
-export function lightAlpine(quality, time, sun, day, storm, colors) {
+export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air) {
   env.uSunPath.value.copy(sun);
   env.uVapor.value.copy(colors.cloud);
   env.uTint.value.copy(colors.sun);
   env.uSkyLight.value = day;
   env.uTempest.value = storm;
+  env.uRoam.value = roaming ? 1 : 0;
+  env.uOvercast.value = air.overcast;
+  env.uLayer.value = air.layer;
+  env.uMoisture.value = air.moisture;
   env.uCloudTime.value = time;
   env.uSteps.value = presets[quality].steps;
   env.uDetail.value = quality;
@@ -123,7 +131,7 @@ export function lightAlpine(quality, time, sun, day, storm, colors) {
 const air = `
  uniform sampler2D uHorizon, uField;
  uniform vec3 uSunPath, uVapor, uTint;
- uniform float uSkyLight, uCloudTime, uTempest, uDetail;
+ uniform float uSkyLight, uCloudTime, uTempest, uDetail, uRoam, uOvercast, uLayer, uMoisture;
  uniform int uSteps;
  varying vec3 vAlpine;
  float cloudCover(vec3 p){
@@ -151,6 +159,26 @@ const air = `
    vec3 scatter=mix(vec3(.106,.157,.26),vec3(.475,.635,.798),uSkyLight);
    scatter+=vec3(.42,.156,.045)*gold*pow(forwardSun,3.);
    color=mix(color,scatter,depth*.8*(1.-uTempest));
+   // Fast quality still samples the cloud top. Only occlude terrain
+   // below the bank, so ridges beyond the valley can break through it.
+   if(dist>30. && cameraPosition.y>57.){
+     float along=clamp((cameraPosition.y-uLayer)/max(.04,-ray.y),26.,dist);
+     vec3 q=cameraPosition+ray*along;
+     vec2 uv=(q.xz-uCloudTime*vec2(2.1,.62))*.00162;
+     vec2 broad=texture2D(uField,uv).rg;
+     float detail=texture2D(uField,uv*3.37+broad*.18).g;
+     float shape=.56*broad.x+.24*broad.y+.2*detail;
+     float top=uLayer+98.*(shape-.5);
+     float depthInCloud=1.-smoothstep(top-29.,top+15.,p.y);
+     float bank=smoothstep(.36,.61,shape+.13*uMoisture+.06*clamp(q.z*.002,-1.,1.))
+         *depthInCloud*smoothstep(36.,148.,dist)*smoothstep(57.,137.,cameraPosition.y)
+         *smoothstep(-22.,8.,cameraPosition.y-uLayer)*(.32+.68*uMoisture);
+     vec3 vapor=mix(scatter*.76,uVapor,.31+.67*smoothstep(.29,.68,shape));
+     vapor+=gold*vec3(.32,.117,.038)*forwardSun*detail;
+     color=mix(color,vapor,bank*.97*(1.-uTempest)*(.26+.74*uSkyLight));
+     float blue=smoothstep(38.,500.,dist)*(.09+.21*uOvercast);
+     color=mix(color,scatter,blue*(1.-uTempest)*uSkyLight);
+   }
    if(uSteps==0 || dist<46.)return color;
    float fogSum=0.,shaft=0.;
    float endD=min(dist,1720.);
@@ -164,9 +192,9 @@ const air = `
      vec2 vap=texture2D(uField,uv,-1.).rg;
      float fine=texture2D(uField,uv*2.64+q.y*.0022+drift*.00073).g;
      float billow=vap.r*.68+vap.g*.14+fine*.18;
-     float top=78.+144.*(billow-.45)+10.*gold;
+     float top=uLayer-32.+144.*(billow-.45)+10.*gold;
      float veil=1.-smoothstep(top-45.,top+29.,q.y);
-     float ribbon=(1.-smoothstep(2.,18.,abs(q.y-143.+(vap.g-.5)*63.)))*smoothstep(.44,.65,billow);
+     float ribbon=(1.-smoothstep(2.,18.,abs(q.y-uLayer+(vap.g-.5)*63.)))*smoothstep(.44,.65,billow);
      float moisture=veil*smoothstep(.355,.685,billow)+ribbon*.37;
      fogSum+=moisture;
      if(beam>.018)shaft+=(1.-cloudCover(q))*(.42+moisture);
@@ -205,6 +233,11 @@ export function weatherSurface(shader, terrain = false) {
    float sunlight=horizonLight(ridgeLight);
    float fadeSky=uSkyLight*(1.-uTempest);
    float sunlightMask=(1.-.43*cover)*mix(.43,1.,sunlight);
+   {
+     float passing=smoothstep(.15,.91,cover+.6*uOvercast);
+     sunlightMask*=1.-.48*passing;
+     reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(.79,.87,1.),passing*fadeSky);
+   }
    reflectedLight.directDiffuse*=mix(vec3(1.),mix(vec3(.68,.8,1.),vec3(1.),sunlight)*sunlightMask,fadeSky);
    reflectedLight.indirectDiffuse*=1.-ridgeLight.b*(.35+.18*step(1.5,uDetail));
    float alpineGlow=(1.-smoothstep(.04,.4,uSunPath.y))*smoothstep(-.08,.1,uSunPath.y);

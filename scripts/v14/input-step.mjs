@@ -18,13 +18,15 @@ export function walker(p) {
 
 export function steer(room,p,aim,dt,act,{steady=false,sprint=false}={}) {
   const a=walker(p), n=p.needs, wx=room.weatherAt(p);
+  const limits=restrictions(p);
   const dx=aim.x-p.x, dz=aim.z-p.z, len=Math.hypot(dx,dz)||1;
   Object.assign(a.pos,{x:p.x,y:p.y,z:p.z});
   Object.assign(a,{
     mode:room.mode,derived:p.derived,tool:p.derived.poles?'poles':'none',
     stamina:n.stamina, fatigue:100-n.energy, tempStage:n.tempStage, wet:n.wet, needs:n, injuries:p.injuries,
     injury:p.injuries.some(i=>['sprain','fracture'].includes(i.type)&&!i.treated)?1:0,steady,
-    restrictions:restrictions(p),hazardEffects:p.hazardEffects,assisted:p.assisted,carryingId:p.carryingId,
+    restrictions:limits,shoeGripMul:limits.shoeGrip,lock:p.lock || n.stamina <= 0,
+    hazardEffects:p.hazardEffects,assisted:p.assisted,carryingId:p.carryingId,
   });
   const substeps=Math.ceil(dt/.05);
   const input={x:dx/len,z:dz/len,sprint:sprint&&!steady&&n.stamina>35};

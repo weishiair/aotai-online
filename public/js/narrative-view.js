@@ -1,9 +1,11 @@
 // v1.3 静态叙事与环境痕迹渲染。
-// 只由固定锚点（sites.js STORY_NODES / ENV_TRACES）和稳定 ID 驱动；贴地按 surface(x,z) 计算，
+// 只由固定锚点（sites.js CLUE_NODES / ENV_TRACES）和稳定 ID 驱动；贴地按 surface(x,z) 计算，
 // 不随风雪、队友求救、他人调查或读档清除。纯模块：不访问 window，不加载外部模型或贴图。
 import * as THREE from 'three';
+import { makeOutfit } from './outfit.js';
+import { HUMAN_SCALE, HIKER_HEIGHT } from './player.js';
 import { groundY } from './relief.js';
-import { STORY_NODES, ENV_TRACES, STORIES } from '../shared/sites.js';
+import { CLUE_NODES, ENV_TRACES, STORIES } from '../shared/sites.js';
 import { ALT_SCALE, routePointByDist } from '../shared/mountain.js';
 
 export const INTERACT_RANGE = 14; // 与 room.js narrativeAction 一致（场景单位）
@@ -31,7 +33,7 @@ export function isFigureNodeKind(kind) {
   return FIGURE_KINDS.has(kind);
 }
 
-// 纯数据函数：给定 STORY_NODES / ENV_TRACES 中的一项与 simplifyVictims 开关，返回展示视图。
+// 纯数据函数：给定 CLUE_NODES / ENV_TRACES 中的一项与 simplifyVictims 开关，返回展示视图。
 // 保证 text/title/id/x/z/story 不变，简化只替换外观标记（humanFigure=false），不产生奖励或清除线索。
 export function describeNarrativeNode(node, simplifyVictims = false) {
   if (!node || typeof node !== 'object') return null;
@@ -63,9 +65,9 @@ let cachedDefs = null;
 function allAnchorDefs() {
   if (cachedDefs) return cachedDefs;
   cachedDefs = [
-    ...STORY_NODES.map((n) => ({ ...n, isTrace: false, label: n.title })),
+    ...CLUE_NODES.map((n) => ({ ...n, isTrace: false, label: n.title })),
     ...ENV_TRACES.map((t) => ({
-      ...t, story: null, order: 0, title: t.label, label: t.label, text: t.label, isTrace: true,
+      ...t, order: 0, isTrace: true,
     })),
   ];
   return cachedDefs;
@@ -85,10 +87,7 @@ function createSharedAssets() {
     rockDark: std(0x4c525b),
     stoneLight: std(0x7d838b),
     stoneWarm: std(0x726b63),
-    print: std(0x5b6878, { roughness: 1 }),
-    coatSlate: std(0x394959),
-    coatUmber: std(0x5b4c43),
-    pants: std(0x2f363f),
+    print: std(0x362d26, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     boot: std(0x2b2724),
     glove: std(0x8a4f38),
     gloveCuff: std(0x4e3a30),
@@ -117,7 +116,14 @@ function createSharedAssets() {
   G.cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 7);
   G.cyl6 = new THREE.CylinderGeometry(0.5, 0.5, 1, 6);
   G.cone = new THREE.ConeGeometry(0.5, 1, 6);
-  G.rock = new THREE.DodecahedronGeometry(1, 0);
+  G.rock = new THREE.DodecahedronGeometry(1, 1);
+  const pos = G.rock.attributes.position;
+  for (let i=0; i<pos.count; i++) {
+    const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
+    const rough = 1 + .09*Math.sin(12*x+7*y-5*z) + .05*Math.sin(12*z+7*y);
+    pos.setXYZ(i, x*rough, Math.min(.79,y*rough+x*.16), z*rough);
+  }
+  G.rock.computeVertexNormals();
   G.stone = new THREE.DodecahedronGeometry(1, 0).scale(1, 0.52, 0.82);
   G.head = new THREE.IcosahedronGeometry(0.5, 1);
   G.mound = new THREE.SphereGeometry(1, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.5);
@@ -128,8 +134,11 @@ function createSharedAssets() {
   G.tentPanelSlump = makeQuadGeo([
     [-1.45, 0, -1.55], [1.45, 0, -1.55], [1.35, 0.95, -1.25], [-1.35, 1.12, -1.2],
   ]);
-  // 脚印/鞋印薄板（略呈鞋底矩形，嵌入式不悬浮）
-  G.footprint = new THREE.BoxGeometry(0.19, 0.05, 0.36);
+  // Separate tread and heel. Each step is aligned to its own patch of ground.
+  G.footprint = mergeBufferGeos([
+    new THREE.CylinderGeometry(.5,.5,1,10).scale(.093,.006,.12).translate(0,0,-.04),
+    new THREE.CylinderGeometry(.5,.5,1,8).scale(.078,.006,.061).translate(0,0,.067),
+  ]);
 
   return { M, G };
 }
@@ -242,7 +251,7 @@ function buildCairnGroup(G, M, scale = 1, stoneCount = 6, seedOffset = 0) {
     addMesh(g, G.stone, i % 3 === 0 ? M.stoneWarm : i % 2 ? M.rock : M.stoneLight,
       Math.sin(i * 1.9 + seedOffset) * 0.035 * scale, y + h * 0.42, Math.cos(i * 1.7 + seedOffset) * 0.03 * scale,
       w, h, w * 0.88, 0.03 * Math.sin(i + seedOffset), i * 0.85 + seedOffset, 0.02 * Math.cos(i));
-    y += h * 0.78;
+    y += h * 0.72;
   }
   return g;
 }
@@ -264,67 +273,55 @@ function placeGroupOnSlope(group, surface, x, z, yaw = 0, halfLen = 0.8, maxTilt
   return y;
 }
 
-// 倒地/侧卧/蜷伏人物原型（沿 +Z 头向、局部 y=0 贴雪面，绝不站立）
-// pose: 'curl'（侧卧蜷伏） | 'recline'（岩缝后半躺） | 'sit'（坐姿背靠、面向 +Z）
-function buildRestingFigure(G, M, pose = 'curl', palette = 'slate') {
-  const g = new THREE.Group();
-  const coat = palette === 'umber' ? M.coatUmber : M.coatSlate;
-  const body = new THREE.Group();
-  g.add(body);
-  const snowCaps = [];
-  const snowCap = (parent, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
-    const m = addMesh(parent, G.mound, M.snow, x, y, z, sx, sy, sz, rx, ry, rz);
-    snowCaps.push({ mesh: m, baseY: sy, baseYPos: y });
-    return m;
-  };
-
-  if (pose === 'sit') {
-    // 坐姿：髋部在 z=0 贴地，上身略后仰，腿朝 +Z 伸曲
-    addMesh(body, G.rock, M.rockDark, 0, 0.28, -0.34, 0.55, 0.38, 0.34, 0.12, 0.3, 0); // 背靠石
-    addMesh(body, G.box, coat, 0, 0.44, -0.08, 0.42, 0.56, 0.27, -0.2, 0, 0); // 躯干
-    addMesh(body, G.head, coat, 0, 0.82, -0.03, 0.27, 0.29, 0.27, 0.22, 0, 0); // 兜帽头（微垂）
-    addMesh(body, G.box, M.pants, -0.13, 0.17, 0.3, 0.17, 0.19, 0.62, 0.08, 0.12, 0);
-    addMesh(body, G.box, M.pants, 0.14, 0.17, 0.27, 0.17, 0.19, 0.58, -0.05, -0.16, 0);
-    addBox(body, M.boot, -0.16, 0.11, 0.62, 0.17, 0.15, 0.23, 0.1, 0.14, 0);
-    addBox(body, M.boot, 0.17, 0.11, 0.58, 0.17, 0.15, 0.23, 0.1, -0.18, 0);
-    addBox(body, coat, -0.24, 0.42, 0.14, 0.12, 0.13, 0.45, 0.35, 0.18, 0.1); // 手臂搭膝
-    addBox(body, coat, 0.24, 0.41, 0.12, 0.12, 0.13, 0.42, 0.3, -0.2, -0.1);
-    snowCap(body, 0, 0.66, -0.06, 0.24, 0.06, 0.15);
-    snowCap(body, -0.13, 0.24, 0.26, 0.1, 0.04, 0.24);
-  } else if (pose === 'recline') {
-    // 半躺蜷在岩缝：头偏 -X，双膝收起
-    addMesh(body, G.box, coat, 0, 0.21, -0.1, 0.42, 0.3, 0.72, 0.12, 0.18, 0);
-    addMesh(body, G.head, coat, -0.05, 0.24, -0.54, 0.27, 0.26, 0.27);
-    addBox(body, M.pants, -0.13, 0.2, 0.36, 0.17, 0.19, 0.52, -0.5, -0.12, 0);
-    addBox(body, M.pants, 0.13, 0.18, 0.33, 0.17, 0.19, 0.5, -0.35, 0.18, 0);
-    addBox(body, M.boot, -0.16, 0.12, 0.64, 0.16, 0.15, 0.22);
-    addBox(body, M.boot, 0.17, 0.11, 0.6, 0.16, 0.15, 0.22);
-    addBox(body, coat, -0.25, 0.24, 0.02, 0.12, 0.13, 0.44, 0.25, 0.32, 0.1);
-    snowCap(body, 0, 0.35, -0.1, 0.24, 0.05, 0.3, 0.12, 0.18, 0);
-  } else {
-    // 'curl'：侧卧蜷伏在背风石边，身体沿局部 X 横卧，膝向胸前收起，绝不站立
-    addMesh(body, G.box, coat, 0, 0.21, 0, 0.74, 0.3, 0.36, 0, 0, 0.04);
-    addMesh(body, G.head, coat, -0.5, 0.2, 0.05, 0.28, 0.27, 0.28, 0.2, 0.4, 0);
-    // 大腿前屈 + 小腿回蜷（形成侧卧蜷曲轮廓）
-    addBox(body, M.pants, 0.38, 0.18, 0.16, 0.42, 0.19, 0.18, 0, -0.55, -0.05);
-    addBox(body, M.pants, 0.52, 0.15, 0.36, 0.34, 0.17, 0.16, 0, 0.75, 0);
-    addBox(body, M.pants, 0.42, 0.13, 0.26, 0.4, 0.18, 0.17, 0, -0.4, 0.02);
-    addBox(body, M.boot, 0.64, 0.12, 0.18, 0.2, 0.15, 0.16, 0, 0.7, 0);
-    addBox(body, M.boot, 0.62, 0.11, 0.37, 0.2, 0.15, 0.16, 0, 0.5, 0);
-    // 枕臂弯曲搭在脸侧雪地
-    addBox(body, coat, -0.46, 0.12, 0.24, 0.36, 0.13, 0.14, 0, -0.5, 0);
-    // 背包压在身后雪里
-    addBox(body, M.pack, -0.05, 0.22, -0.31, 0.46, 0.36, 0.24, 0.2, 0.1, -0.12);
-    // 积雪覆盖层（随天气增厚）
-    snowCap(body, -0.02, 0.34, -0.01, 0.4, 0.075, 0.2, 0, 0.05, 0);
-    snowCap(body, 0.45, 0.25, 0.19, 0.22, 0.05, 0.13, 0, -0.5, 0);
-    snowCap(body, -0.5, 0.31, 0.05, 0.14, 0.035, 0.14);
+// 与行者共用关节、服装与身高。以髋部为支点摆姿，再按最低接触点落地。
+function buildRestingFigure(G, M, pose) {
+  const group = new THREE.Group(), pivot = new THREE.Group();
+  group.add(pivot);
+  const curl = pose === 'curl', sit = pose === 'sit';
+  const {body, upper, headGroup, headlamp, bag, arms, legs} =
+    makeOutfit(curl ? 0x425465 : sit ? 0x5d6453 : 0x785144, 'light');
+  group.name = 'resting-' + pose;
+  pivot.add(body);
+  const scale = HIKER_HEIGHT / HUMAN_SCALE / 2.268;
+  body.scale.setScalar(scale);
+  body.position.y = -1.035 * scale;
+  headlamp.removeFromParent();
+  headlamp.material.dispose();
+  if (!curl) bag.removeFromParent();
+  if (curl) pivot.rotation.z = Math.PI / 2;
+  upper.rotation.set(curl ? .28 : sit ? .41 : -1.32, sit ? -.13 : .06, sit ? -.16 : 0);
+  headGroup.rotation.set(sit ? .58 : .36, curl ? .22 : -.32, curl ? -.22 : .18);
+  for (const {hip,knee,ankle,side} of legs) {
+    const bent = side > 0;
+    hip.rotation.set(curl ? (bent ? -1.14 : -.73) : bent ? -2.12 : -1.71,
+      curl ? 0 : side * .17, curl ? -.11 : side * .07);
+    knee.rotation.x = curl ? (bent ? 1.48 : 1.17) : bent ? 1.03 : .29;
+    ankle.rotation.set(.14, side * .13, side * .11);
   }
-  // 身下压出的浅雪垫（仅贴地薄垫，不掩埋腿部）
-  const nest = addMesh(g, G.mound, M.snowShade, 0.05, -0.1, 0.04,
-    pose === 'curl' ? 0.86 : 0.55, 0.07, pose === 'curl' ? 0.46 : 0.78);
-  nest.renderOrder = -1;
-  return { group: g, body, snowCaps, nest };
+  for (const {shoulder,elbow,stick,side} of arms) {
+    stick.removeFromParent();
+    shoulder.rotation.set(curl ? -1.27 : sit ? -.85 : -.2, -side * .22,
+      curl ? (side > 0 ? -.58 : .06) : side * (sit ? .06 : .34));
+    elbow.rotation.set(curl ? -1.29 : sit ? -.68 : side > 0 ? -.97 : -.21, 0, -side*.26);
+  }
+  if (!curl && !sit) {
+    // 缝在袖口的反光条随前臂转动。
+    for (const {elbow} of arms) addMesh(elbow,G.cyl,M.reflective,0,-.21,0,.214,.052,.222);
+  }
+  pivot.position.y = -new THREE.Box3().setFromObject(pivot, true).min.y - .018;
+  pivot.updateMatrixWorld(true);
+  const snowCaps = [];
+  // 从朝上的衣料表面取落雪点，避免雪片随肢体翻转或悬空。
+  for (const joint of [headGroup, arms[0].shoulder, legs[0].hip, legs[1].hip]) {
+    const mesh = joint.children.find(child => child.isMesh);
+    if (!mesh) continue;
+    const box = new THREE.Box3().setFromObject(mesh, true);
+    const pt = box.getCenter(new THREE.Vector3());
+    const cap = addMesh(group, G.mound, M.snow, pt.x, box.max.y-.048, pt.z,
+      (box.max.x-box.min.x)*.41,.065,(box.max.z-box.min.z)*.4);
+    snowCaps.push({mesh:cap, baseY:cap.scale.y, baseYPos:cap.position.y});
+  }
+  return {group, snowCaps};
 }
 
 // 旧背包（可独立放在 simplify 或坐姿节点旁）
@@ -397,7 +394,6 @@ export function initNarrative(scene, surface = groundY) {
     const y0 = surfaceFn(def.x, def.z);
     const snowCaps = [];
     const flutter = [];
-    let lampLight = null;
     let lampGlint = null;
 
     switch (def.kind) {
@@ -427,16 +423,17 @@ export function initNarrative(scene, surface = groundY) {
         placeGroupOnSlope(anchor, surfaceFn, def.x, def.z, yaw, 1.0);
         meshIn(near, G.rock, M.rockDark, -1.7, 0.32, -1.15, 0.95, 0.72, 0.85, 0.12, 0.6, 0.08);
         meshIn(near, G.rock, M.rock, -2.45, 0.2, -0.85, 0.55, 0.42, 0.5, 0.1, 1.3, 0);
-        const fig = buildRestingFigure(G, M, 'curl', 'slate');
+        const fig = buildRestingFigure(G, M, 'curl');
         figures.add(fig.group);
         fig.group.position.set(0.15, 0.01, 0.1);
-        fig.group.scale.setScalar(1.14);
         snowCaps.push(...fig.snowCaps);
         // 旧手套：拳套 + 拇指 + 袖口（放在人物前侧雪地，清晰可见）
         const glove = new THREE.Group();
-        box(glove, M.glove, 0, 0.05, 0, 0.19, 0.09, 0.27);
-        box(glove, M.glove, -0.1, 0.045, -0.03, 0.07, 0.07, 0.12, 0, -0.35, 0);
-        box(glove, M.gloveCuff, 0, 0.055, -0.16, 0.21, 0.1, 0.08);
+        meshIn(glove, G.head, M.glove, 0, .046, 0, .15, .082, .205);
+        for (let i=0;i<4;i++)
+          meshIn(glove, G.head, M.glove, (i-1.5)*.032, .043, .093, .041, .052, .13-.013*Math.abs(i-1));
+        meshIn(glove, G.head, M.glove, -.075, .042, .038, .056, .056, .11, 0, -.55);
+        meshIn(glove, G.cyl, M.gloveCuff, 0, .046, -.087, .132, .078, .086, Math.PI/2);
         glove.position.set(-0.55, 0, 0.85);
         glove.rotation.y = 0.6;
         near.add(glove);
@@ -490,27 +487,13 @@ export function initNarrative(scene, surface = groundY) {
         meshIn(near, G.rock, M.rock, 3.2, 0.35, -0.4, 0.8, 0.85, 0.85, -0.06, -0.5, 0.08);
         meshIn(near, G.rock, M.rockDark, 0, -0.05, -3.6, 1.6, 0.36, 0.55, 0.05, 0.05, 0);
         // 人物半躺蜷在岩缝前缘，面向来路 +Z
-        const fig = buildRestingFigure(G, M, 'recline', 'umber');
+        const fig = buildRestingFigure(G, M, 'recline');
         figures.add(fig.group);
-        fig.group.position.set(0, 0.04, 0.2);
-        fig.group.scale.setScalar(1.2);
+        fig.group.position.set(0, 0, 0.2);
         snowCaps.push(...fig.snowCaps);
-        // 反光带：缠在肩胸与头侧背包外侧的反光条，正对来路方向，头灯照到时明显发亮
-        box(figures, M.reflective, 0.01, 0.35, 0.14, 0.48, 0.08, 0.06, 0.12, 0.18, 0);
-        box(figures, M.reflective, 0.04, 0.26, 0.24, 0.46, 0.065, 0.05, 0.12, 0.18, 0);
-        box(figures, M.reflective, 0.02, 0.29, -0.28, 0.3, 0.055, 0.05, 0.05, 0.1, 0);
         // 相片另一半（岩缝前雪地）
         box(near, M.photoFrame, 0.95, 0.04, 1.45, 0.28, 0.025, 0.22, 0, -0.45, 0);
         box(detailClose, M.paper, 0.95, 0.06, 1.45, 0.22, 0.01, 0.16, 0, -0.45, 0);
-        // 微弱冷光
-        lampLight = new THREE.PointLight(0x9fdcff, 0, 20, 2);
-        lampLight.position.set(0.1, 1.1, 1.2);
-        // The anchor is culled independently. Keep the light in the scene so
-        // approaching this landmark doesn't recompile all the lit materials.
-        anchor.updateMatrix();
-        lampLight.position.applyMatrix4(anchor.matrix);
-        root.add(lampLight);
-        lampGlint = meshIn(near, G.head, M.glint, 0.26, 0.4, 0.82, 0.085, 0.065, 0.085);
         // 简化替代：纪念石堆与背包
         simplified.add(buildCairnGroup(G, M, 0.9, 6, 2));
         simplified.children.at(-1).position.set(0, 0, 0.55);
@@ -553,10 +536,9 @@ export function initNarrative(scene, surface = groundY) {
 
       case 'figureSit': {
         placeGroupOnSlope(anchor, surfaceFn, def.x, def.z, yaw, 0.9);
-        const fig = buildRestingFigure(G, M, 'sit', 'slate');
+        const fig = buildRestingFigure(G, M, 'sit');
         figures.add(fig.group);
         fig.group.position.set(0, 0.01, 0);
-        fig.group.scale.setScalar(1.12);
         snowCaps.push(...fig.snowCaps);
         // 旧背包放在坐姿人物侧后方，不挡住身体与伸出的双腿；侧袋插着车票
         const pack = buildBackpack(G, M);
@@ -580,47 +562,76 @@ export function initNarrative(scene, surface = groundY) {
         near.add(cairn);
         // 顶石下压着的布条
         const ribbon = new THREE.Group();
-        ribbon.position.set(0.05, 1.42, 0.18);
-        box(ribbon, M.clothFaded, 0.08, -0.16, 0, 0.46, 0.12, 0.018, 0, 0, -0.35);
+        ribbon.position.set(.1, 1.38, .35);
+        box(ribbon, M.clothFaded, 0, 0, 0, .16, .026, .39);
+        box(ribbon, M.clothFaded, .04, -.22, .245, .16, .48, .026, -.26, 0, .19);
+        box(ribbon, M.clothFaded, .055, -.57, .357, .14, .29, .023, -.44, 0, -.19);
         near.add(ribbon);
         flutter.push({ obj: ribbon, baseZ: 0, amp: 0.06, speed: 2.4, phase: idx + 1 });
         meshIn(near, G.rock, M.rockDark, -1.3, 0.5, -0.85, 1.15, 1.0, 1.1, 0.1, 0.4, 0);
         meshIn(near, G.stone, M.stoneWarm, 0.9, 0.1, 0.4, 0.38, 0.32, 0.34, 0, 1.1, 0);
         addMound(near, G, M, -0.2, 0.2, 0.9, 0.18, 0.85);
-        box(detailClose, M.paper, 0.02, 1.47, 0.19, 0.22, 0.02, 0.14, 0, 0.2, 0);
+        if (def.source && typeof document !== 'undefined') {
+          // 纪事年份写在独立铭牌上，避免使用姓名或把场景标成实际事故点。
+          const plaque = document.createElement('canvas');
+          plaque.width = 384; plaque.height = 192;
+          const ctx = plaque.getContext('2d');
+          ctx.fillStyle = '#323b3f';
+          ctx.fillRect(0,0,384,192);
+          ctx.strokeStyle = ctx.fillStyle = '#e2d1aa';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(9,9,366,174);
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 58px serif';
+          ctx.fillText('山 难 纪 事',192,84);
+          ctx.font = '54px serif';
+          ctx.fillText(def.text.slice(0,4),192,153);
+          const texture = new THREE.CanvasTexture(plaque);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          const metal = new THREE.MeshStandardMaterial({map:texture,roughness:.72});
+          disposables.add(texture);
+          disposables.add(metal);
+          box(near, metal, -.1,.42,.74,.81,.41,.05,-.29);
+        } else {
+          box(detailClose, M.paper, 0.02, 1.47, 0.19, 0.22, 0.02, 0.14, 0, 0.2, 0);
+        }
         buildFarLump(far, 1.2, 1.55, 1.1);
       }
         break;
 
-      case 'brokenFootprints': {
-        placeGroupOnSlope(anchor, surfaceFn, def.x, def.z, yaw, 2.2);
-        // 一串中断的旧脚印：InstancedMesh 单次绘制，后半段被雪填平后中断
-        const count = 18;
-        const inst = new THREE.InstancedMesh(localBox, M.print, count);
-        inst.receiveShadow = true;
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < count; i++) {
-          const t = i * 0.52 - 4.2;
-          const side = i % 2 ? 0.17 : -0.17;
-          const drift = Math.sin(i * 0.16) * 0.55;
-          const lx = drift + side, lz = t;
-          const wx = def.x + lx * Math.cos(yaw) + lz * Math.sin(yaw);
-          const wz = def.z - lx * Math.sin(yaw) + lz * Math.cos(yaw);
-          const ly = surfaceFn(wx, wz) - y0;
-          dummy.position.set(lx, ly + 0.012, lz);
-          dummy.rotation.set(0, side * 0.22, 0);
-          const sink = i > 11 ? Math.max(0.25, 1 - (i - 11) * 0.1) : 1;
-          dummy.scale.set(sink, 0.45, sink);
-          dummy.updateMatrix();
-          inst.setMatrixAt(i, dummy.matrix);
+      case 'brokenFootprints':
+      case 'droppedBoot': {
+        const boot = def.kind === 'droppedBoot';
+        const count = boot ? 10 : 18;
+        const inst = new THREE.InstancedMesh(G.footprint, M.print, count);
+        const step = new THREE.Object3D();
+        // Matrices carry the whole slope rotation. The parent translates only.
+        anchor.position.set(def.x, y0, def.z);
+        for (let i=0; i<count; i++) {
+          const side = i%2 ? 1 : -1;
+          const across = side*.085 + Math.sin(i*.36)*.21;
+          const along = ((count-1)*.5-i)*.34;
+          const x = def.x + across*Math.cos(yaw) + along*Math.sin(yaw);
+          const z = def.z - across*Math.sin(yaw) + along*Math.cos(yaw);
+          placeGroupOnSlope(step, surfaceFn, x, z, yaw-side*.11, .074, 1.15);
+          step.position.sub(anchor.position);
+          step.position.y += .009;
+          const wear = boot ? 1 : 1-.55*THREE.MathUtils.smoothstep(i,10,17);
+          step.scale.set(wear,1,wear);
+          step.updateMatrix();
+          inst.setMatrixAt(i,step.matrix);
         }
-        inst.instanceMatrix.needsUpdate = true;
         near.add(inst);
-        // 中断末端雪坎（脚印止于此处）
-        addMound(near, G, M, Math.sin(0.1) * 0.5, -4.7, 1.1, 0.32, 0.75, M.snowShade);
-        buildFarPrintLine(far);
-      }
+        if (boot) {
+          step.position.y += .035;
+          step.scale.setScalar(HUMAN_SCALE);
+          box(step,M.boot,0,.04,0,.2,.16,.36,-.28,.4,.08);
+          box(step,M.boot,0,.15,.085,.18,.19,.18);
+          addMound(step,G,M,.09,.15,.24,.11,.22);
+          near.add(step);
+        }
         break;
+      }
 
       case 'droppedGlove': {
         placeGroupOnSlope(anchor, surfaceFn, def.x, def.z, yaw, 0.5);
@@ -682,43 +693,21 @@ export function initNarrative(scene, surface = groundY) {
       }
         break;
 
-      case 'droppedBoot': {
-        placeGroupOnSlope(anchor, surfaceFn, def.x, def.z, yaw, 1.8);
-        const count = 10;
-        const inst = new THREE.InstancedMesh(localBox, M.print, count);
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < count; i++) {
-          const side = i % 2 ? 0.19 : -0.19;
-          const lx = side + Math.sin(i * 0.5) * 0.08, lz = -i * 0.56 + 2.4;
-          const wx = def.x + lx * Math.cos(yaw) + lz * Math.sin(yaw);
-          const wz = def.z - lx * Math.sin(yaw) + lz * Math.cos(yaw);
-          dummy.position.set(lx, surfaceFn(wx, wz) - y0 + 0.01, lz);
-          dummy.rotation.set(0, 0.12 * side * 5, 0);
-          dummy.scale.set(1.18, 0.5, 1.3);
-          dummy.updateMatrix();
-          inst.setMatrixAt(i, dummy.matrix);
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        near.add(inst);
-        // 最后一枚鞋印旁雪里半埋的一只旧鞋（呼应“雪里的旧鞋印”）
-        box(near, M.boot, 0.62, 0.08, -3.05, 0.2, 0.16, 0.36, -0.28, 0.4, 0.08);
-        addMound(near, G, M, 0.63, -3.12, 0.3, 0.13, 0.26);
-        buildFarPrintLine(far);
-      }
-        break;
-
       default:
         buildFarLump(far, 0.6, 0.5, 0.6);
     }
 
     // 确保 near/simplified/figures 内的 UNIT_BOX 引用安全（共享单位盒不在 dispose 列表即可；
-    // 对 figures 内由 buildRestingFigure 创建的 Mesh 统一重绑定到 localBox）
+    // 背包使用的单位盒在这里重绑定到 localBox）
     for (const grp of [near]) {
       grp.traverse((o) => { if (o.isMesh && o.geometry === UNIT_BOX) o.geometry = localBox; });
     }
 
     // simplified 只在 simplifyVictims 开启且有人物时替换；非人物节点 simplified 留空。
     const hasFigure = isFigureNodeKind(def.kind);
+    if (def.kind !== 'brokenFootprints' && def.kind !== 'droppedBoot') {
+      anchor.scale.setScalar(HUMAN_SCALE);
+    }
     near.visible = false;
     far.visible = false;
     figures.visible = true;
@@ -726,7 +715,7 @@ export function initNarrative(scene, surface = groundY) {
 
     return {
       def, anchor, near, far, detailClose, figures, simplified, hasFigure,
-      snowCaps, flutter, lampLight, lampGlint, y0, yaw,
+      snowCaps, flutter, lampGlint, y0, yaw,
       appliedSimplify: null, visibleLevel: 0, dist: Infinity,
     };
   }
@@ -762,14 +751,6 @@ export function initNarrative(scene, surface = groundY) {
     c.scale.set(1.7, 2.1, 1.7);
     parent.add(c);
   }
-  function buildFarPrintLine(parent) {
-    const m = new THREE.Mesh(BOX(), M.snowShade);
-    m.geometry = localBox;
-    m.position.set(0, -0.02, -0.5);
-    m.scale.set(0.65, 0.04, 6.5);
-    parent.add(m);
-  }
-
   // ---------------- 近距离调查提示 sprite（全场景复用 1 个） ----------------
   let promptSprite = null;
   let promptKey = '';
@@ -808,13 +789,6 @@ export function initNarrative(scene, surface = groundY) {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
-  }
-
-  function statusKeyOf(id, journal) {
-    const clues = asList(journal?.clues);
-    const reported = asList(journal?.reported);
-    const memorialized = asList(journal?.memorialized);
-    return `${id}|${clues.has(id) ? 1 : 0}${reported.has(id) ? 1 : 0}${memorialized.has(id) ? 1 : 0}`;
   }
 
   // 缓存 Set 转换（避免每帧为 3 个数组建 3 个 Set，仅在引用变化时重建）
@@ -971,7 +945,6 @@ export function initNarrative(scene, surface = groundY) {
       // 超出远轮廓距离：整组隐藏，0 draw calls
       if (hd > FAR_SILHOUETTE_RANGE) {
         if (e.anchor.visible) e.anchor.visible = false;
-        if (e.lampLight) e.lampLight.intensity=0;
         continue;
       }
       e.anchor.visible = true;
@@ -992,32 +965,20 @@ export function initNarrative(scene, surface = groundY) {
         }
         // 积雪覆盖：snowCaps 随雪势轻微增厚，覆盖人物/帐篷局部而不淹没轮廓
         for (const sc of e.snowCaps) {
-          sc.mesh.scale.y = sc.baseY * (0.75 + snowSmooth * 1.35);
+          sc.mesh.visible = snowSmooth > .05;
+          sc.mesh.scale.y = sc.baseY * (.24 + snowSmooth * 1.35);
           sc.mesh.position.y = sc.baseYPos + snowSmooth * 0.03;
         }
         // 微风拂动旧布条（reducedMotion 时保持静止；静态几何不受风清除）
         for (const f of e.flutter) {
           f.obj.rotation.z = reducedMotion ? f.baseZ : f.baseZ + Math.sin(simSec * f.speed + f.phase) * f.amp * (0.5 + stormTarget * 0.8);
         }
-        // lampShell 极微弱断续灯芯微光；figureLamp 头灯反光带与微弱冷光
-        if (e.lampGlint) {
-          if (e.def.kind === 'lampShell') {
-            e.lampGlint.visible = close && ((Math.floor(simSec * 1.7) % 7) < 2);
-          } else {
-            e.lampGlint.visible = true;
-          }
-        }
-        if (e.lampLight) {
-          const nightBoost = state.nightMix != null ? state.nightMix : (headlampOn ? 1 : 0.35);
-          const flicker = reducedMotion ? 1 : 0.86 + 0.14 * Math.sin(simSec * 5.3);
-          e.lampLight.intensity = hd < 42 ? (headlampOn ? 2.6 : 1.15) * nightBoost * flicker * Math.max(0, 1 - hd / 46) : 0;
-        }
+        if (e.lampGlint) e.lampGlint.visible = close && ((Math.floor(simSec * 1.7) % 7) < 2);
         // 反光带在头灯开启且近距离时增强（共享材质，全场景只有这一条反光带材质）
         if (e.def.kind === 'figureLamp') {
           M.reflective.emissiveIntensity = headlampOn ? 1.35 : 0.28 + 0.2 * (1 - Math.min(1, hd / 80));
         }
-      } else if (e.lampLight) {
-        e.lampLight.intensity = 0;
+
       }
 
       // 近距离可调查提示（优先最近且已面对或极近；不做全图高亮）
@@ -1027,7 +988,7 @@ export function initNarrative(scene, surface = groundY) {
       }
     }
 
-    updatePrompt(nearestPrompt, nearestPromptD, camera, journal, clues, simplifyFlag);
+    updatePrompt(state.hidePrompt ? null : nearestPrompt, nearestPromptD, camera, journal, clues, simplifyFlag);
   }
 
   function updatePrompt(e, nearestPromptD, camera, journal, clues, simplifyFlag) {
@@ -1056,20 +1017,20 @@ export function initNarrative(scene, surface = groundY) {
     const rList = asList(journal.reported), mList = asList(journal.memorialized);
     if (rList.has(e.def.id)) tags.push('已上报');
     if (mList.has(e.def.id)) tags.push('已纪念');
-    const sub = tags.length ? tags.join(' · ') : `F 调查 · ${Math.round(nearestPromptD * ALT_SCALE)}m`;
-    const key = statusKeyOf(e.def.id, journal) + '|' + (investigated ? sub : `F 调查 · ${nearestPromptD < 8 ? '近' : '中'}`);
+    const sub = tags.length ? tags.join(' · ') : `F 调查 · ${nearestPromptD < 3 ? "身旁" : "附近"}`;
+    const key = e.def.id + '|' + sub;
     if (key !== promptKey) {
       promptKey = key;
-      const tex = drawPromptTexture(e.def.title, sub);
+      const tex = drawPromptTexture((e.def.source ? '山难纪事 · ' : '') + e.def.title, sub);
       if (tex) {
         sp.material.map?.dispose();
         sp.material.map = tex;
         sp.material.needsUpdate = true;
       }
     }
-    sp.position.set(e.def.x, Math.max(e.y0, surfaceFn(e.def.x, e.def.z)) + 1.95, e.def.z);
+    sp.position.set(e.def.x, Math.max(e.y0, surfaceFn(e.def.x, e.def.z)) + 1.12, e.def.z);
     const camD = camera ? camera.position.distanceTo(sp.position) : 10;
-    const h = Math.max(0.88, Math.min(2.0, camD * 0.115));
+    const h = Math.min(1.4, camD * .064);
     sp.scale.set(h * (640 / 148), h, 1);
     sp.visible = true;
   }

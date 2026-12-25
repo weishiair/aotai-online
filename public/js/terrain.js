@@ -1,5 +1,6 @@
 import { buildSettlements } from './settlements.js';
 import {weatherSurface} from './alpine.js';
+import { STORY_NODES } from '/shared/sites.js';
 import {project} from '/shared/progress.js';
 // 地形与地貌建模（v0.6 精修版）：真实 DEM 高度场 + 多尺度花岗岩纹理
 // 地标专属建模（白起庙石台 / 鳌山导航架 / 药王庙巨石龛 / 雷公庙遗址 / 万仙阵尼玛堆 /
@@ -8,12 +9,11 @@ import {project} from '/shared/progress.js';
 import * as THREE from 'three';
 import { landscape } from './tiles.js';
 import { groundY, waterY } from './relief.js';
-import { heightAt, shoreRadius, LAKE_CENTER } from '/shared/height.js';
-import { WAYPOINTS, ROUTE_SAMPLES, WORLD_W, WORLD_D, ALT_SCALE, byId, branches, trails, ROUTE_LENGTH, routePointByDist } from '/shared/mountain.js';
+import { heightAt, shoreRadius, lakePoint, lakeShoreDistance, LAKE_CENTER, SUMMIT_FRAME, summitLocal } from '/shared/height.js';
+import { WAYPOINTS, SCENIC_LANDMARKS, ROUTE_SAMPLES, WORLD_W, WORLD_D, ALT_SCALE, byId, byScenicId, branches, trails, ROUTE_LENGTH, headingAt, routePointByDist } from '/shared/mountain.js';
 import { tentFabric } from './fabric.js';
 import { makeTextSprite } from './sprites.js';
 
-const LAKE_WP = WAYPOINTS.find(w => w.kind === 'lake');
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -48,9 +48,16 @@ function fbm(x, y, oct = 4) {
   for (let i = 0; i < oct; i++) { s += amp * vnoise(x * freq, y * freq); norm += amp; amp *= 0.5; freq *= 2.03; }
   return (s / norm) * 2 - 1;
 }
+// Shared 九重石海 downslope scree-band wave (matches mountainMaterial GLSL orientation & phase exactly)
+function screeBandVal(x, z) {
+  const u = (0.82 * x + 0.57 * z) * 0.038;
+  const v = (-0.57 * x + 0.82 * z) * 0.038;
+  const warp = 1.65 * Math.sin(x * 0.0085 + z * 0.0052) + 0.95 * Math.cos(x * 0.0048 - z * 0.011);
+  return Math.sin(v * 1.65 + warp) + 0.52 * Math.sin(v * 3.15 - u * 0.72 + warp * 0.65);
+}
 // One texel spans the same distance in both axes. Include both variants
 // and allow a clear rim so ClampToEdge cannot paint the whole mountainside.
-const maskW = 4096, maskH = 2048;
+const maskW = 8192, maskH = 4096;
 const bounds = trails.flat().reduce((a,[x,,z]) =>
   [Math.min(a[0],x),Math.min(a[1],z),Math.max(a[2],x),Math.max(a[3],z)],
   [Infinity,Infinity,-Infinity,-Infinity]);
@@ -62,7 +69,7 @@ function trailMask() {
   for(const line of trails)for(let i=1;i<line.length;i++){
     const [x,,z]=line[i-1],[bx,,bz]=line[i];
     const dx = bx - x, dz = bz - z;
-    const r = 2.1 + 0.3 * Math.sin(i * 0.86);
+    const r = 1.02 + .14 * Math.sin(i * .86);
     const left = Math.floor((Math.min(x, bx) - xOrigin - r) / px);
     const top = Math.floor((Math.min(z, bz) - zOrigin - r) / px);
     for (let row = top; row * px < Math.max(z, bz) - zOrigin + r; row++) {
@@ -71,7 +78,7 @@ function trailMask() {
         const t = THREE.MathUtils.clamp((u * dx + v * dz) / (dx * dx + dz * dz || 1), 0, 1);
         const d = Math.hypot(u - dx * t, v - dz * t);
         const j = row * width + col;
-        data[j] = Math.max(data[j], 255 * (1 - smoothstep(0.42, r, d)));
+        data[j] = Math.max(data[j], 255 * (1 - smoothstep(.16, r, d)));
       }
     }
   }
@@ -92,6 +99,12 @@ function mountainMaterial() {
   const mask = trailMask();
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.94 });
   mat.userData.feet = new THREE.Vector3();
+  const pPlane = byId.plane, pPyr = byId.pyramid, pScree = byId.scree, pPlat = byId.plateau, pSum = byId.summit;
+  const bStart = routePointByDist(pPlane.s + 145), bEnd = routePointByDist(pPlane.s + 515);
+  const {rib2, rib3} = byScenicId;
+  const pyrBack = routePointByDist(pPyr.s - 40), pyrFwd = routePointByDist(pPyr.s + 40);
+  const pFx = pyrFwd.x - pyrBack.x, pFz = pyrFwd.z - pyrBack.z;
+  const f1 = (n) => Number(n).toFixed(1);
   mat.onBeforeCompile = shader => {
     shader.uniforms.uStone = { value: stone };
     shader.uniforms.uPath = { value: mask };
@@ -134,7 +147,7 @@ function mountainMaterial() {
       float crack=1.-smoothstep(.017,.13,seams.b);
       float line=1.-smoothstep(.05,.25,gravel.b);
       float moss=smoothstep(.43,.61,spots+.12*(valley.a-.5))*(1.-smoothstep(3070.,3520.,localAlt));
-      float trail=smoothstep(.12,.79,path+(gravel.g-.5)*.30+(strata.g-.5)*.22);
+      float trail=uRoam*smoothstep(.12,.79,path+(gravel.g-.5)*.30+(strata.g-.5)*.22);
       vec3 woods=mix(vec3(.017,.045,.032),vec3(.12,.177,.064),smoothstep(.29,.72,spots));
       vec3 meadow=mix(vec3(.115,.123,.038),vec3(.45,.244,.052),smoothstep(.23,.68,region.g*.57+strata.r*.43));
       vec3 soil=mix(woods,meadow,smoothstep(2390.,3110.,localAlt));
@@ -144,26 +157,223 @@ function mountainMaterial() {
       granite*=1.-crack*(.17+.26*nearDetail);
       soil=mix(soil,granite,cliffMix);
       float driftSnow=(region.g-.5)*115.+(seams.r-.5)*230.+(gravel.r-.5)*46.;
-      float scree=1.-smoothstep(92.,275.,length((ground-vec2(547.,1031.))*vec2(.79,1.)));
-      float meadowShelf=1.-smoothstep(89.,251.,length(ground-vec2(1350.,870.)));
+      // Preserve original global scree/meadowShelf snowline terms outside the 3 target zones
+      float scree=1.-smoothstep(92.,275.,length((ground-vec2(${f1(pScree.x)},${f1(pScree.z)}))*vec2(.79,1.)));
+      float meadowShelf=1.-smoothstep(89.,251.,length(ground-vec2(${f1(pPlat.x)},${f1(pPlat.z)})));
+      // Localized surface masks for 飞机梁 / 梁一-梁二 / 金字塔 / 九重石海 (strictly 0 everywhere else)
+      vec2 planeD=(ground-vec2(${f1(pPlane.x)},${f1(pPlane.z)}))/vec2(175.,140.);
+      float planeMask=(1.-smoothstep(.45,1.08,length(planeD)))*smoothstep(3140.,3260.,altitude);
+      // Segment from 梁一 to 梁二
+      vec2 bA=vec2(${f1(bStart.x)},${f1(bStart.z)}), bB=vec2(${f1(bEnd.x)},${f1(bEnd.z)});
+      vec2 bAB=bB-bA; float bLen=length(bAB); vec2 bDir=bAB/bLen;
+      vec2 bRel=ground-bA; float bT=clamp(dot(bRel,bDir)/bLen,0.,1.);
+      vec2 bPerp=bRel-bDir*(bT*bLen);
+      // Right-hand side (+z/south) = dot with (-bDir.y, bDir.x)
+      float bSide=dot(bPerp,vec2(-bDir.y,bDir.x));
+      float bDist=abs(bSide);
+      float bladeMask=smoothstep(0.,.18,bT)*(1.-smoothstep(.82,1.,bT))*(1.-smoothstep(55.,135.,bDist))*(1.-planeMask*.75);
+      float bladeCliff=bladeMask*(1.-smoothstep(-8.,4.,bSide));
+      float bladeScree=bladeMask*smoothstep(-4.,10.,bSide);
+      // 金字塔 cone centered dynamically on byId.pyramid
+      vec2 pRel=ground-vec2(${f1(pPyr.x)},${f1(pPyr.z)});
+      vec2 pFwd=normalize(vec2(${f1(pFx)},${f1(pFz)})), pRight=vec2(-pFwd.y,pFwd.x);
+      float pAlong=dot(pRel,pFwd), pAcross=dot(pRel,pRight);
+      float pEll=length(vec2(pAlong/158.,pAcross/(pAcross>0.?205.:112.)));
+      float pyrMask=(1.-smoothstep(.48,1.06,pEll))*smoothstep(2935.,3055.,altitude);
+      float pyrChute=pyrMask*smoothstep(-6.,14.,pAcross);
+      float pyrShoulder=pyrMask*(1.-smoothstep(-14.,8.,pAcross));
+      // 九重石海 massif centered dynamically on byId.scree; keep grassy approach saddle warm brown/olive
+      vec2 sRel=ground-vec2(${f1(pScree.x + 11)},${f1(pScree.z + 7)});
+      float sEll=length(sRel/vec2(172.,150.));
+      float sApproach=smoothstep(${f1(pScree.x - 110)},${f1(pScree.x - 68)},ground.x);
+      float screeMassMask=(1.-smoothstep(.52,1.05,sEll))*sApproach*smoothstep(3130.,3220.,altitude);
+      trail *= 1. - .92*screeMassMask;
+      float screeApron=(1.-smoothstep(.65,1.10,sEll))*smoothstep(${f1(pScree.x - 132)},${f1(pScree.x - 86)},ground.x)*(1.-smoothstep(${f1(pScree.x - 68)},${f1(pScree.x - 22)},ground.x))*smoothstep(3105.,3200.,altitude);
+      // Discontinuous downslope scree bands interwoven with darker vegetation streaks (exact match with JS screeBandVal)
+      float sfU=(.82*ground.x+.57*ground.y)*.038;
+      float sfV=(-.57*ground.x+.82*ground.y)*.038;
+      float sfWarp=1.65*sin(ground.x*.0085+ground.y*.0052)+.95*cos(ground.x*.0048-ground.y*.011);
+      float sWave=sin(sfV*1.65+sfWarp)+.52*sin(sfV*3.15-sfU*.72+sfWarp*.65);
+      float sBand=smoothstep(-.05,.38,sWave+(strata.r-.5)*.35);
+      float snowSuppress=max(max(planeMask*.92,bladeMask*.85),max(pyrMask*.92,screeMassMask*.94));
       float snow=smoothstep(3330.,3560.,altitude-156.*scree-136.*meadowShelf-146.*face.z+driftSnow+90.*(valley.a-.5))
-           *(1.-smoothstep(.115,.33,cliff+(seams.g-.5)*.2));
+           *(1.-smoothstep(.115,.33,cliff+(seams.g-.5)*.2))*(1.-snowSuppress);
       vec3 ice=mix(vec3(.55,.67,.812),vec3(.93,.937,.927),smoothstep(.2,.68,seams.g*.4+region.g*.6));
       soil=mix(soil,meadow,meadowShelf*.59*(1.-cliff));
-      soil=mix(soil,ice,snow);
+      // 1) 飞机梁主体: broad rounded whaleback dome, weathered light-gray granite scree bands + olive alpine grass patches
+      float pDomeBand=smoothstep(.30,.66,region.r*.58+strata.g*.42+.18*sin(ground.x*.045-ground.y*.03));
+      vec3 planeGrass=mix(vec3(.115,.15,.055),vec3(.20,.19,.078),region.g);
+      vec3 planeScree=mix(vec3(.235,.248,.268),vec3(.385,.395,.412),smoothstep(.22,.80,seams.a*.52+gravel.r*.48));
+      planeScree*=mix(1.,.72+.44*gravel.a,nearDetail);
+      soil=mix(soil,mix(planeGrass,planeScree,pDomeBand),planeMask*(1.-trail*.65));
+      // 1b) 梁一/梁二: dark fractured cliff on left, uniform sweeping gray granite scree slope on right
+      vec3 bladeDark=mix(vec3(.085,.098,.115),vec3(.20,.21,.23),smoothstep(.2,.8,seams.a*.6+region.r*.4))*(1.-crack*.40);
+      float chuteStreak=sin((ground.x*.09-ground.y*.06)+region.r*2.1)*.045;
+      vec3 bladeLight=mix(vec3(.24,.252,.27),vec3(.385,.395,.415),smoothstep(.2,.82,gravel.a*.5+mineral*.5)+chuteStreak);
+      bladeLight*=mix(1.,.82+.32*gravel.r,nearDetail);
+      soil=mix(soil,bladeDark,bladeCliff*.86*(1.-trail*.75));
+      soil=mix(soil,bladeLight,bladeScree*.88*(1.-trail*.75));
+      // 2) 金字塔: long straight dark-gray scree chute (+side) & coarse lighter granite shoulder (-side)
+      float pChuteLine=sin(pAlong*.14+pAcross*.02+strata.g*1.8)*.055+sin(pAlong*.31-strata.r*2.2)*.025;
+      vec3 pyrDarkScree=mix(vec3(.125,.132,.148),vec3(.255,.26,.278),smoothstep(.18,.82,gravel.r*.52+mineral*.48)+pChuteLine);
+      pyrDarkScree*=1.-crack*.18*nearDetail;
+      vec3 pyrLightRock=mix(vec3(.24,.252,.268),vec3(.42,.418,.41),smoothstep(.2,.8,seams.a*.6+region.r*.4))*(1.-crack*.34);
+      pyrLightRock=mix(pyrLightRock,vec3(.14,.15,.065),smoothstep(.64,.84,region.g)*.35);
+      soil=mix(soil,pyrDarkScree,pyrChute*.92*(1.-trail*.65));
+      soil=mix(soil,pyrLightRock,pyrShoulder*.84*(1.-trail*.7));
+      // 3) 九重石海: downslope light-gray granite scree bands sharply interwoven with dark shrub/turf streaks
+      vec3 shLightScree=mix(vec3(.30,.31,.325),vec3(.46,.455,.45),smoothstep(.16,.84,seams.a*.45+gravel.a*.35+mineral*.2));
+      shLightScree*=mix(1.,.68+.52*gravel.r,nearDetail)*(1.-crack*.26*nearDetail);
+      vec3 shDarkVeg=mix(vec3(.075,.072,.038),vec3(.15,.118,.052),smoothstep(.25,.75,region.g*.6+strata.g*.4));
+      soil=mix(soil,mix(shDarkVeg,shLightScree,sBand),screeMassMask*.94*(1.-trail*.6));
+      // Darker dwarf-shrub belt marking the foot of 九重石海 meeting the grassy saddle
+      soil=mix(soil,mix(vec3(.095,.078,.038),vec3(.19,.138,.058),region.g),screeApron*.68*(1.-trail*.8));
+      // 4) 北坡西线生态垂直带（严格限定拔仙台/文公庙梁之后北坡，保留原有 snow/天气参数不变以兼容后续季节功能）
+      float nsLakeFade=smoothstep(95.,140.,length(ground-vec2(${f1(LAKE_CENTER.x)},${f1(LAKE_CENTER.z)})))
+        *smoothstep(75.,120.,length(ground-vec2(${f1(pSum.x)},${f1(pSum.z)})));
+      float nsMask=(1.-smoothstep(380.,465.,ground.y))*smoothstep(500.,680.,ground.x)*nsLakeFade;
+      if(nsMask>.001){
+        float nsAlt=altitude+(region.g-.5)*140.+(strata.r-.5)*95.;
+        float nsBare=smoothstep(3220.,3440.,nsAlt);
+        float nsLarch=smoothstep(2860.,3020.,nsAlt)*(1.-smoothstep(3220.,3370.,nsAlt));
+        float nsMossConifer=smoothstep(2480.,2660.,nsAlt)*(1.-smoothstep(2890.,3030.,nsAlt));
+        float nsMixed=1.-smoothstep(2380.,2620.,nsAlt);
+        // Bare alpine granite scree + russet alpine heather/turf (大文公庙/归途垭口)
+        vec3 nsAlpine=mix(vec3(.165,.118,.062),vec3(.285,.292,.302),smoothstep(.26,.74,seams.a*.5+region.r*.5));
+        // Golden-amber Taibai larch & russet shrub belt on opposing valley walls (放羊寺/归途下坡)
+        vec3 nsGolden=mix(vec3(.235,.138,.036),vec3(.465,.248,.052),smoothstep(.20,.78,region.g*.55+strata.g*.45));
+        // Deep mossy green rock & conifer needle floor (明星寺/平安寺/冷杉林)
+        vec3 nsMoss=mix(vec3(.048,.092,.042),vec3(.138,.182,.062),smoothstep(.22,.76,spots));
+        // Lush damp mixed broadleaf-conifer valley & verdant mountain-foot slopes (林间驿地/溪谷/值守站)
+        vec3 nsValley=mix(vec3(.036,.082,.044),vec3(.168,.196,.068),smoothstep(.20,.78,region.r*.5+strata.r*.5));
+        vec3 nsGround=nsValley*nsMixed+nsMoss*nsMossConifer+nsGolden*nsLarch+nsAlpine*nsBare;
+        float nsSum=max(.001,nsMixed+nsMossConifer+nsLarch+nsBare);
+        nsGround/=nsSum;
+        // Blend cliff granite cleanly on steep canyon/grotto faces so rock walls stay crisp
+        nsGround=mix(nsGround,granite,cliffMix*.78);
+        soil=mix(soil,nsGround,nsMask*.82*(1.-trail*.65));
+      }
+      // Exposed ridges are broken granite and alpine turf, with isolated
+      // snow pockets. Weather still adds fresh snow over this substrate.
+      float crown=1.-smoothstep(52.,146.,length(ground-vec2(${f1(pSum.x)},${f1(pSum.z)})));
+      float ridge=smoothstep(3030.,3270.,altitude)*(1.-smoothstep(3370.,3520.,altitude));
+      float turf=smoothstep(.31,.68,region.r*.45+seams.a*.3+gravel.a*.25);
+      vec3 heather=mix(vec3(.078,.11,.032),vec3(.255,.29,.10),spots);
+      soil=mix(soil,mix(heather,granite,turf),ridge*.72*(1.-cliffMix));
+      soil=mix(soil,mix(heather,granite,smoothstep(.22,.69,turf+cliffMix*.52)),crown*.92);
+      // Retain scattered old snow in shaded hollows. Only a storm blankets the ridge.
+      // Refs 04 and 06a. Low alpine turf broken by downslope scree chutes.
+      // Vary the bands along the ridge, so they continue across LOD boundaries.
+      vec2 sector=(ground-vec2(-1070.,842.))/vec2(624.,426.);
+      float traverse=(1.-smoothstep(.83,1.11,length(sector)))*smoothstep(2780.,3100.,altitude);
+      float run=dot(ground,vec2(.125,.054))+.8*sin(ground.y*.08)+.62*region.g;
+      float chute=sin(run)+.41*sin(run*2.72+strata.r*1.86);
+      float breakUp=chute*.24+(seams.r-.48)*.68+(gravel.g-.5)*.43;
+      float blocks=smoothstep(.09,.31,breakUp+.26*cliff+.075*trail);
+      vec3 sod=mix(vec3(.022,.045,.018),vec3(.132,.161,.05),smoothstep(.26,.68,spots));
+      vec3 screeTone=mix(vec3(.12,.122,.123),vec3(.36,.346,.30),seams.g);
+      vec3 broken=mix(sod,screeTone,blocks)*(.65+.58*gravel.r);
+      soil=mix(soil,broken,traverse);
+      soil=mix(soil,mix(sod,screeTone,smoothstep(-.09,.29,breakUp+.24*cliff)),crown*.57);
+      snow*=mix(.18 + .48*smoothstep(.58,.82,spots),1.,uTempest)*(1.-.87*crown);
+      float upland=smoothstep(2610.,2870.,altitude)*(1.-smoothstep(3320.,3610.,altitude));
+      // Keep the pale scree runs in 04/06a visible through the meadow layer.
+      float meadowCover=upland*.74*(1.-cliffMix*.72)*(1.-.84*traverse);
+      soil=mix(soil,mix(heather,granite,smoothstep(.36,.69,turf)),meadowCover);
+      if(uRoam<.5) soil=mix(soil,ice,snow);
+      if(uRoam>.5) {
+        // At distance the geometry thins out. Retain the canopy pattern and
+        // dark gullies in world space, fading into scrub and granite higher up.
+        float basin=valley.a-.5;
+        float shelter=basin*.56+valley.b*.38-.17*face.z;
+        float grove=region.r*.62+strata.g*.38+.22*shelter;
+        float treeline=3030.+(grove-.5)*620.-face.z*115.;
+        float timber=(1.-smoothstep(treeline-220.,treeline+100.,altitude))*(1.-smoothstep(.25,.52,cliff));
+        float canopy=smoothstep(.24,.6,grove+.17*(seams.a-.5));
+        vec3 fir=mix(vec3(.013,.045,.038),vec3(.09,.158,.061),canopy);
+        float larch=smoothstep(2670.,3020.,altitude)*smoothstep(.47,.68,region.g*.65+strata.r*.35);
+        fir=mix(fir,vec3(.28,.143,.026),larch*.7);
+        fir*=.55+.9*gravel.a+.26*(strata.a-.5);
+        soil=mix(soil,fir,timber*mix(.42,.93,smoothstep(10.,100.,range)));
+        float heathNoise=region.g*.39+strata.r*.42+seams.a*.19+.17*shelter;
+        float heath=smoothstep(.39,.58,heathNoise)*(1.-smoothstep(.1,.41,cliff))
+                    *smoothstep(2860.,3210.,altitude)*(1.-smoothstep(3470.,3830.,altitude));
+        vec3 tufts=mix(vec3(.034,.071,.026),vec3(.24,.23,.058),smoothstep(.24,.77,gravel.r*.55+region.r*.45));
+        soil=mix(soil,tufts,heath*.85);
+        // Higher basins collect snow. North-facing slopes have negative Z.
+        // Wind-scoured spurs, cliffs and the walking line retain exposed stone.
+        float pockets=(region.r-.5)*540.+(strata.g-.5)*410.+(seams.a-.5)*128.+(gravel.r-.5)*84.;
+        float level=altitude+225.*shelter-155.*face.z+pockets+260.*uTempest;
+        float hold=(1.-smoothstep(.12,.45,cliff+(seams.r-.5)*.12));
+        float outcrop=seams.g*.41+gravel.g*.22+region.g*.21+strata.a*.16;
+        float scoured=smoothstep(.475,.65,outcrop+.1*exposure-.12*basin);
+        snow=smoothstep(3450.,3625.,level)*smoothstep(3080.,3520.,altitude)*hold;
+        snow*=1.-scoured*(.94-.76*uTempest);
+        snow*=1.-trail*(.83-.36*uTempest)*(1.-screeMassMask);
+        snow*=1.-screeMassMask*.73*(1.-uTempest);
+        ice=mix(vec3(.50,.64,.80),vec3(.94,.97,.99),smoothstep(.25,.70,.46*seams.g+.54*region.g));
+        ice*=.86+.21*gravel.a;
+        soil=mix(soil,ice,snow);
+      }
+      // 06a: follow the channels cut in sculpt_third_ridge across the slope.
+      vec2 startRib=vec2(${f1(rib2.x)},${f1(rib2.z)});
+      vec2 spine=vec2(${f1(rib3.x)},${f1(rib3.z)})-startRib;
+      vec2 axis=normalize(spine);
+      float along=dot(ground-startRib,axis);
+      float across=dot(ground-startRib,vec2(-axis.y,axis.x));
+      float ribs=smoothstep(-42.,0.,along)*(1.-smoothstep(length(spine)+24.,length(spine)+80.,along))
+                *(1.-smoothstep(55.,112.,abs(across)));
+      if(ribs>0.) {
+        float seam=.24*along-.10*across+.8*sin(.076*along+.04*across);
+        float channel=cos(seam+.47*(region.r-.5)+.33*(strata.g-.5));
+        float split=cos(2.39*seam+.9*region.r+.24*across);
+        float debris=smoothstep(.35,.73,channel+.31*split+.64*(gravel.g-.5)+.48*(seams.r-.5));
+        float rock=max(debris,smoothstep(.13,.36,cliff+.32*(strata.r-.5)+.13*split));
+        vec3 scrub=mix(woods*.39,sod*.76,smoothstep(3050.,3300.,altitude));
+        vec3 shards=mix(vec3(.16,.155,.14),vec3(.59,.58,.53),smoothstep(.22,.67,grain));
+        soil=mix(soil,mix(scrub,shards,rock)*(.65+.62*gravel.r),ribs*.92*(1.-snow));
+      }
+      // Gravel and ochre turf around the glacial shelf, retaining storm snow.
+      vec2 shorePos=ground-vec2(${f1(LAKE_CENTER.x)},${f1(LAKE_CENTER.z)});
+      float shelfMask=1.-smoothstep(32.,46.,length(shorePos));
+      if(shelfMask>.0){
+        vec3 moraine=mix(vec3(.15,.113,.065),vec3(.32,.213,.122),spots);
+        float lowLip=smoothstep(3.,14.,-shorePos.y)*smoothstep(-13.,-5.,-shorePos.x);
+        float shingle=1.-smoothstep(3593.,3600.,altitude+3.*(gravel.g-.5)+lowLip*4.);
+        vec3 shingleTone=mix(vec3(.29,.256,.206),vec3(.48,.454,.408),gravel.a);
+        vec3 shoreRock=mix(moraine,granite,smoothstep(.13,.52,cliff+seams.a*.18));
+        soil=mix(soil,mix(shoreRock,shingleTone,shingle),shelfMask*(.87-.78*uTempest));
+      }
       vec3 ochre=mix(vec3(.41,.235,.094),vec3(.285,.23,.17),smoothstep(2510.,3340.,altitude));
       ochre=mix(ochre,vec3(.42,.425,.425),snow*.74);
       float rubble=mix(.6*grain+.4*gravel.a,mineral,cliffMix*(1.-trail));
-      vec3 base=mix(soil,ochre,trail);
+      float rockTrail=smoothstep(2520.,3040.,altitude);
+      // 06b/c: the same angular rubble crosses the tread on the stone sea.
+      float talus=max(screeMassMask,max(pyrMask*.68,bladeMask*.62));
+      vec3 chipsTone=mix(vec3(.086,.082,.076),vec3(.39,.38,.36),smoothstep(.18,.72,grain));
+      soil=mix(soil,chipsTone,talus*(.48+.31*nearDetail)*(1.-snow*.83));
+      // The grassy saddle in 37 emerges through the rubble on shallow slopes.
+      float passGrass=(1.-smoothstep(26.,55.,length(pRel)))*(1.-smoothstep(.11,.35,cliff));
+      soil=mix(soil,mix(sod,screeTone,smoothstep(.53,.9,turf)),passGrass*.88*(1.-uTempest)*(1.-snow));
+      vec3 base=mix(soil,ochre,trail*(1.-rockTrail*(.34+.38*gravel.r))*(1.-.88*talus));
       float occlusion=clamp(1.14-(valley.a-.44)*.64-valley.b*.28,.63,1.25);
       float fadeRock=1.-snow*(1.-trail)*.69;
       float contrast=(mineral-.39)*1.17+(rubble-.43)*.96*nearDetail+(region.g-.5)*.58;
       float pebbles=(.19-line)*.225*nearDetail*(1.-exposure);
       base*=occlusion*clamp(1.+fadeRock*(contrast+pebbles),.42,1.65);
+      float exposed=max(traverse,crown)*(1.-uRoam*snow);
+      if (exposed>.0) {
+        vec3 p=terrainPos*.73;
+        float chips=weight.x*texture2D(uField,p.yz).r+weight.y*texture2D(uField,p.xz).r
+          +weight.z*texture2D(uField,p.xy).r;
+        float flecks=smoothstep(.4,.65,chips+.26*(mineral-.5));
+        base*=mix(1.,.66+.39*flecks+.25*seams.a,exposed);
+        base=mix(base,vec3(.038,.057,.021),exposed*(1.-blocks)*.43);
+      }
       float rockBump=(mineral*.014+grain*.001+(seams.a*.009-crack*.014)*cliffMix
             +(gravel.a*.0013-line*.001)*(1.-cliffMix*.78))*nearDetail*fadeRock*step(.5,uDetail);
       vec3 delta=terrainPos-uFeet;
-      diffuseColor.rgb=base*(1.-.72*exp(-dot(delta,delta)*3.85));
+      diffuseColor.rgb=base*(1.-.72*exp(-dot(delta,delta)*14.8));
     `);
     weatherSurface(shader,true);
   };
@@ -217,11 +427,37 @@ export function buildTerrain() {
 
 export function buildTrailMarkers() {
   const group = new THREE.Group();
-  const HALF_W = 1.65;
-  // 沿路边每 34 单位立一根秦岭户外路标木桩 + 醒目橙红丝带（雾天/夜行/雪坡绝不丢路，仅 2 DrawCall）
+  const HALF_W = .55;
+  // 三档共用两次实例绘制。先放岔口与关键转向，再补入稀疏标志和漫游路标。
+  const rand = seededRand(815);
   const markerDists = [];
-  for (let s = 20; s < ROUTE_LENGTH - 12; s += 28) markerDists.push({s,line:ROUTE_SAMPLES});
-  for (const {start,end,line} of branches) for(let s=start+12;s<end-10;s+=22) markerDists.push({s,line});
+  function mark(s, line = ROUTE_SAMPLES) {
+    if (Math.abs(s-byId.summit.s) < 12) return;
+    if (markerDists.some(m => m.line === line && Math.abs(m.s-s) < 15)) return;
+    markerDists.push({s,line});
+  }
+  mark(20);
+  for (const {start,end,line} of branches) {
+    for (const s of [start+12, end-14]) {
+      mark(s);
+      mark(s,line);
+    }
+  }
+  for (const key of ['camp2900','ao','west','scree','plateau','lake','forest','brook']) mark(byId[key].s-23);
+  for (const line of trails) {
+    for (let s=line[0][3]+175; s<line.at(-1)[3]-80; s+=230+rand()*240) mark(s,line);
+  }
+  const extreme = markerDists.length;
+  for (const line of trails) {
+    for (let s=line[0][3]+62; s<line.at(-1)[3]-35; s+=90+rand()*115) {
+      if (!markerDists.some(m=>m.line===line && Math.abs(m.s-s)<58)) mark(s,line);
+    }
+  }
+  const trek = markerDists.length;
+  for (let s=20; s<ROUTE_LENGTH-12; s+=28) mark(s);
+  for (const {start,end,line} of branches) for(let s=start+12;s<end-10;s+=22) mark(s,line);
+  const counts = { extreme, trek, roam: markerDists.length };
+  group.name = 'trail-markers';
   const stakeGeo = new THREE.CylinderGeometry(0.055, 0.075, 1.55, 6);
   const stakeMat = new THREE.MeshStandardMaterial({ color: 0x5c4734, roughness: 0.94 });
   const ribbonGeo = new THREE.PlaneGeometry(.78,.155,10,1);
@@ -233,6 +469,7 @@ export function buildTrailMarkers() {
   const flags = new THREE.InstancedMesh(ribbonGeo, ribbonMat, markerDists.length);
   const m = new THREE.Matrix4(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1);
   const eul = new THREE.Euler();
+  sc.setScalar(.58);
   for (let i = 0; i < markerDists.length; i++) {
     const { s, line } = markerDists[i];
     const p = routePointByDist(s,line);
@@ -244,13 +481,13 @@ export function buildTrailMarkers() {
     const mx = p.x + (-tz) * side * (HALF_W + 0.65);
     const mz = p.z + tx * side * (HALF_W + 0.65);
     const my = groundY(mx, mz);
-    pos.set(mx, my + 0.68, mz);
+    pos.set(mx, my + 0.39, mz);
     eul.set(0.04 * side, Math.atan2(tx, tz), -0.05 * side);
     q.setFromEuler(eul);
     m.compose(pos, q, sc);
     stakes.setMatrixAt(i, m);
 
-    pos.set(mx, my + 1.28, mz);
+    pos.set(mx, my + 0.74, mz);
     eul.set(0.18, Math.atan2(tx, tz) + 0.45 * side, -0.22);
     q.setFromEuler(eul);
     m.compose(pos, q, sc);
@@ -262,7 +499,10 @@ export function buildTrailMarkers() {
   stakes.frustumCulled = false;
   flags.frustumCulled = false;
   group.add(stakes, flags);
-  return { group, ribbonGeo };
+  function setMode(mode) {
+    stakes.count = flags.count = counts[mode];
+  }
+  return { group, ribbonGeo, setMode };
 }
 
 // ---------------- 地标专属建筑模型 ----------------
@@ -272,15 +512,15 @@ const EARTH_CLOTH = [0xb23e2b, 0xc9a947, 0x3f6f9c, 0x4a7d4b, 0xd2cbb8];
 
 // 地标局部坐标系：+z 朝向步道。每件物体按实际世界地形取样，坡地上不悬空；
 // 靠近步道的散石由调用方按 routeDist 剔除，保证主路畅通。
-function siteFrame(ox, oz, rot) {
+function siteFrame(ox, oz, rot, scale = 1) {
   const baseY = groundY(ox, oz), c = Math.cos(rot), s = Math.sin(rot);
   return {
     ox, oz, rot, baseY,
-    groundAt: (lx, lz) => groundY(ox + lx * c + lz * s, oz - lx * s + lz * c) - baseY,
-    routeDist: (lx, lz) => routeDistance(ox + lx * c + lz * s, oz - lx * s + lz * c),
+    groundAt: (lx, lz) => (groundY(ox + scale * (lx * c + lz * s), oz + scale * (lz * c - lx * s)) - baseY) / scale,
+    routeDist: (lx, lz) => routeDistance(ox + scale * (lx * c + lz * s), oz + scale * (lz * c - lx * s)),
   };
 }
-function placeSite(wp, offset, ahead = 6, lookBack = 0) {
+function placeSite(wp, offset, ahead = 6, lookBack = 0, scale = 1) {
   const along = routePointByDist(Math.min(ROUTE_LENGTH, wp.s + ahead));
   let tx = along.x - wp.x, tz = along.z - wp.z;
   const len = Math.hypot(tx, tz) || 1;
@@ -288,7 +528,7 @@ function placeSite(wp, offset, ahead = 6, lookBack = 0) {
   const ox = wp.x - tz * offset, oz = wp.z + tx * offset;
   // lookBack > 0 时正面偏向来路，行进中即可看清龛口、石门与碑文。
   const look = lookBack ? routePointByDist(Math.max(0, wp.s - lookBack)) : wp;
-  return siteFrame(ox, oz, Math.atan2(look.x - ox, look.z - oz));
+  return siteFrame(ox, oz, Math.atan2(look.x - ox, look.z - oz), scale);
 }
 
 let _landmarkKit = null;
@@ -358,8 +598,16 @@ function beamItem(a, b, thick, color) {
 function makeRoughSteleGeo(seed, w, h, d) {
   const geo = new THREE.BoxGeometry(w, h, d, 3, 6, 2);
   const pos = geo.attributes.position, rand = seededRand(seed);
+  // BoxGeometry duplicates each edge for UVs. Weather matching vertices
+  // together so a close look at the stone never reveals the sky through it.
+  const corners=new Map();
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key=x+','+y+','+z;
+    if(corners.has(key)) {
+      pos.setXYZ(i,...corners.get(key));
+      continue;
+    }
     const up = (y + h / 2) / h;
     const front = z > d * 0.2;
     const side = Math.abs(x) > w * 0.42;
@@ -377,6 +625,7 @@ function makeRoughSteleGeo(seed, w, h, d) {
     }
     if (side) z += (rand() - 0.5) * d * 0.2;
     if (up < 0.15) { x *= 1.05; z *= 1.04; }
+    corners.set(key,[x,y+h/2,z]);
     pos.setXYZ(i, x, y + h / 2, z);
   }
   geo.computeVertexNormals();
@@ -431,6 +680,29 @@ function addSmallStele(g, frame, k, lx, lz, text, w, h, d, yaw, planeH) {
   g.add(mesh);
 }
 
+// 寺庙木匾/蓝底门牌/铁碑贴图（程序 CanvasTexture，无外部图片）
+function makePlaqueMaterial(title, sub = '', { bg = '#3c2119', border = '#cfa467', fg = '#f6dfb2', subFg = '#e8d7bc', w = 512, h = 220 } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 6; ctx.strokeRect(8, 8, w - 16, h - 16); }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = fg;
+  const fs = Math.min((w - 56) / Math.max(1, title.length), sub ? h * 0.44 : h * 0.58);
+  ctx.font = `bold ${Math.round(fs)}px "Songti SC", "STSong", "SimSun", serif`;
+  ctx.fillText(title, w / 2, sub ? h * 0.40 : h * 0.52, w - 42);
+  if (sub) {
+    ctx.fillStyle = subFg;
+    ctx.font = `500 ${Math.round(fs * 0.44)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(sub, w / 2, h * 0.77, w - 44);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.86, metalness: 0.06 });
+}
+
 // 1) 高山穹顶抗风帐篷（带外撑交叉弧杆、门厅拉链门、地垫、夜间暖内光）
 const DOME_GEO = new THREE.SphereGeometry(1.72, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52);
 DOME_GEO.scale(1.04, 0.88, 1.32);
@@ -440,13 +712,22 @@ const TENT_PAD_GEO = new THREE.CylinderGeometry(1.8, 2.02, 1.3, 14).scale(1,1,1.
 const POLE_DARK_MAT = new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.55, metalness: 0.35 });
 const TENT_PAD_MAT = new THREE.MeshStandardMaterial({ map: stone, color: 0x807660, roughness: 0.98 });
 
-function makeAlpineDomeTent(colorHex, glowMatsOut) {
+function makeAlpineDomeTent(colorHex, glowMatsOut, pyramid) {
   const g = new THREE.Group();
   const pad = new THREE.Mesh(TENT_PAD_GEO, TENT_PAD_MAT);
   pad.position.y = -0.63;
   g.add(pad);
   const bodyMat = tentFabric(colorHex);
   if (glowMatsOut) glowMatsOut.push(bodyMat);
+  if (pyramid) {
+    const fly = new THREE.Mesh(new THREE.ConeGeometry(2, 1.97, 6), bodyMat);
+    fly.position.y = 1;
+    const seam = new THREE.Mesh(new THREE.CylinderGeometry(.024,.024,2.85,5), POLE_DARK_MAT);
+    seam.position.set(0,1,1);
+    seam.rotation.x = -.79;
+    g.add(fly,seam);
+    return g;
+  }
   const dome = new THREE.Mesh(DOME_GEO, bodyMat);
   dome.position.y = 0.06;
   g.add(dome);
@@ -460,19 +741,20 @@ function makeAlpineDomeTent(colorHex, glowMatsOut) {
   return g;
 }
 
-// 2) 鳌山导航站（3328m）：细长银灰四脚钢桁架塔 + 顶部小平台与细桅杆
+// 2) 鳌山导航架（3401m）：新金属格构铁塔（环形顶台、爬梯、多层太阳能板阵与气象立杆，对照 01b/32）
+//    + 西侧保留风化原木捆绑老导航架与经幡布条（对照 01a/31；与北坡平安寺设施严格区分）
 function makeNavTower(frame) {
   const k = landmarkKit(), g = new THREE.Group();
   const beams = [], concrete = [];
   const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
-  const levels = [0, 2.5, 5, 7.5, 10];
-  const halfAt = y => 1.5 + (0.62 - 1.5) * (y / 10);
-  // 地标本体在局部原点，直接使用局部坐标生成实例矩阵。
+  const deckY = 7.2;
+  const levels = [0, deckY / 4, deckY / 2, deckY * .75, deckY];
+  const halfAt = y => 1.5 + (0.64 - 1.5) * (y / deckY);
   const P = (x, y, z) => new THREE.Vector3(x, y, z);
   for (const [sx, sz] of corners) {
-    const x0 = sx * 1.5, z0 = sz * 1.5, x1 = sx * 0.62, z1 = sz * 0.62;
-    beams.push(beamItem(P(x0, 0, z0), P(x1, 10, z1), 0.1, 0xaab2b8));
-    concrete.push({ x: x0, y: frame.groundAt(x0, z0) + 0.14, z: z0, sx: 0.52, sy: 0.36, sz: 0.52, color: 0x909390 });
+    const x0 = sx * 1.5, z0 = sz * 1.5, x1 = sx * 0.64, z1 = sz * 0.64;
+    beams.push(beamItem(P(x0, frame.groundAt(x0, z0) - 0.12, z0), P(x1, deckY, z1), 0.1, 0xaab2b8));
+    concrete.push({ x: x0, y: frame.groundAt(x0, z0) + 0.1, z: z0, sx: 0.56, sy: 0.44, sz: 0.56, color: 0x909390 });
   }
   for (let l = 0; l < levels.length - 1; l++) {
     const y0 = levels[l], y1 = levels[l + 1], w0 = halfAt(y0), w1 = halfAt(y1);
@@ -483,98 +765,240 @@ function makeNavTower(frame) {
       beams.push(beamItem(P(bx * w0, y0, bz * w0), P(ax * w1, y1, az * w1), 0.042, 0x98a1a8));
     }
   }
-  // 顶部观测小平台与护栏
-  const deckY = 10.0, deckHalf = 0.86;
-  const deckItems = [{ x: 0, y: deckY, z: 0, sx: 1.8, sy: 0.12, sz: 1.8, color: 0x88929a }];
-  for (let c = 0; c < 4; c++) {
-    const [ax, az] = corners[c], [bx, bz] = corners[(c + 1) % 4];
-    beams.push(beamItem(P(ax * deckHalf, deckY + 0.06, az * deckHalf), P(ax * deckHalf, deckY + 0.86, az * deckHalf), 0.04, 0x9ea7ae));
-    beams.push(beamItem(P(ax * deckHalf, deckY + 0.86, az * deckHalf), P(bx * deckHalf, deckY + 0.86, bz * deckHalf), 0.038, 0xa6aeb5));
-    beams.push(beamItem(P(ax * deckHalf, deckY + 0.46, az * deckHalf), P(bx * deckHalf, deckY + 0.46, bz * deckHalf), 0.03, 0x98a1a8));
+  // 侧边直爬梯与防坠护笼（对照 01b）
+  for (const side of [-0.18, 0.18]) {
+    beams.push(beamItem(P(-1.58, 0.2, side), P(-0.82, deckY, side), 0.036, 0x959ea6));
   }
-  // 细桅杆与小型测风横臂
-  beams.push(beamItem(P(0, deckY + 0.12, 0), P(0, deckY + 3.4, 0), 0.055, 0xb9c0c6));
-  beams.push(beamItem(P(-0.3, deckY + 3.14, 0), P(0.34, deckY + 3.14, 0), 0.022, 0xb9c0c6));
-  beams.push(beamItem(P(0, deckY + 3.36, 0), P(0.42, deckY + 3.58, 0.2), 0.02, 0xb9c0c6));
-  // 塔基一侧的小型太阳能板（照片中塔脚可见，低对比度点缀）
-  if (frame.routeDist(-2.4, 0.9) > 2.8) {
-    const sy = frame.groundAt(-2.4, 0.9);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.055, 0.85), k.solarMat);
-    panel.position.set(-2.4, sy + 0.68, 0.9);
-    panel.rotation.set(-0.62, 0.42, 0);
-    g.add(panel);
-    const r1 = [-2.4 - 0.42, -2.4 + 0.42], rz = 0.9;
-    for (const px of r1) beams.push(beamItem(P(px, sy + 0.04, rz - 0.25), P(px, sy + 0.58, rz + 0.1), 0.035, 0x8e979e));
+  for (let y = 0.4; y < deckY; y += 0.33) {
+    const lx = -1.58 + (0.76 * (y / deckY));
+    beams.push(beamItem(P(lx, y, -0.18), P(lx, y, 0.18), 0.025, 0x959ea6));
+  }
+  // 顶部环形平台与圆形护栏（对照 01b/32）
+  const ringR = 1.24, segs = 12;
+  const deckDisk = new THREE.Mesh(new THREE.CylinderGeometry(ringR, ringR, 0.12, 14), k.steelMat);
+  deckDisk.position.set(0, deckY, 0);
+  g.add(deckDisk);
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+    const x0 = Math.cos(a0) * ringR, z0 = Math.sin(a0) * ringR;
+    const x1 = Math.cos(a1) * ringR, z1 = Math.sin(a1) * ringR;
+    beams.push(beamItem(P(x0, deckY + 0.04, z0), P(x0, deckY + 1.05, z0), 0.038, 0x9ea7ae));
+    beams.push(beamItem(P(x0, deckY + 1.05, z0), P(x1, deckY + 1.05, z1), 0.036, 0xa8b0b6));
+    beams.push(beamItem(P(x0, deckY + 0.55, z0), P(x1, deckY + 0.55, z1), 0.028, 0x98a1a8));
+  }
+  // 顶部监测箱、细避雷针与测风横臂
+  const topBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.54), k.steelMat);
+  topBox.position.set(0, deckY + 1.38, 0);
+  topBox.rotation.x = 0.25;
+  g.add(topBox);
+  beams.push(beamItem(P(0, deckY + 0.08, 0), P(0, deckY + 1.26, 0), 0.075, 0xb2bac0));
+  beams.push(beamItem(P(0.45, deckY + 0.08, -0.35), P(0.45, deckY + 2.05, -0.35), 0.032, 0xc0c6cc));
+  // 塔身中段双层倾斜太阳能板 + 地面成排太阳能板支架（对照 01b/32）
+  for (const py of [4.8, 2.85]) {
+    const pz = halfAt(py) + .56;
+    for (const side of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.16, .06, 1.58), k.solarMat);
+      panel.position.set(side * .60, py, pz);
+      panel.rotation.x = .93;
+      g.add(panel);
+      beams.push(beamItem(P(side * halfAt(py), py, halfAt(py)), P(side * .6, py, pz), .07, 0xb4bcc3));
+    }
+  }
+  if (frame.routeDist(2.4, 0.7) > 2.8) {
+    const sy = frame.groundAt(2.4, 0.7);
+    const rack = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.06, 1.08), k.solarMat);
+    rack.position.set(2.4, sy + 0.78, 0.7);
+    rack.rotation.set(-0.78, -0.22, 0);
+    g.add(rack);
+    for (const dx of [-0.95, 0, 0.95]) {
+      beams.push(beamItem(P(2.4 + dx, sy - 0.15, 0.45), P(2.4 + dx, sy + 0.74, 0.75), 0.04, 0x8e979e));
+    }
+  }
+  // 旁侧白色小型气象观测立杆（对照 01b）
+  if (frame.routeDist(-2.7, 0.8) > 2.6) {
+    const wy = frame.groundAt(-2.7, 0.8);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.35, 6), new THREE.MeshStandardMaterial({ color: 0xdce2e6, roughness: 0.6 }));
+    mast.position.set(-2.7, wy + 1.15, 0.8);
+    g.add(mast);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.18), new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.65 }));
+    box.position.set(-2.7, wy + 0.82, 0.92);
+    g.add(box);
   }
   g.add(instancedFromItems(k.box, k.steelMat, beams));
-  g.add(instancedFromItems(k.box, k.steelMat, deckItems));
   g.add(instancedFromItems(k.box, k.rockMat, concrete));
   return g;
 }
 
-// 3) 白起庙：平整花岗岩石板台 + 中央低矮叠石小石堆 + 周围散石与布条
+// 01a / 31 旧木架与新铁塔分别落在资料图的两个山头。
+function makeOldTower(frame) {
+  const k = landmarkKit(), rand = seededRand(31), g = new THREE.Group();
+  const logs = [], cloths = [], cairnSlabs = [];
+  const P = (x,y,z) => new THREE.Vector3(x,y,z);
+  const ox = 0, oz = 0;
+  if (frame.routeDist(ox, oz) > 3.6) {
+    const oBase = frame.groundAt(ox, oz);
+    const apex = P(ox, oBase + 4.35, oz);
+    const legs = [
+      [-1.55, 1.15, 0.12, 0.14], [1.48, 1.05, -0.08, 0.10], [0.15, -1.58, 0.05, -0.14],
+      [-0.95, -0.85, 0.18, -0.05], [1.15, -0.65, -0.16, -0.08], [-0.25, 1.35, 0.08, 0.12],
+    ];
+    for (const [dx, dz, ax, az] of legs) {
+      const gx = ox + dx, gz = oz + dz, gy = frame.groundAt(gx, gz) - 0.15;
+      logs.push(beamItem(P(gx, gy, gz), P(apex.x + ax * 2.2, apex.y + (rand() - 0.4) * 0.8, apex.z + az * 2.2), 0.12, 0x766c62));
+    }
+    // 旁侧独立风化木桩与水平捆绑横木
+    logs.push(beamItem(P(ox + 1.95, frame.groundAt(ox + 1.95, oz + 0.2) - 0.1, oz + 0.2), P(ox + 1.85, oBase + 3.85, oz + 0.15), 0.11, 0x6f655c));
+    logs.push(beamItem(P(ox - 0.85, oBase + 2.85, oz + 0.55), P(ox + 0.88, oBase + 2.75, oz + 0.45), 0.095, 0x7c7268));
+    logs.push(beamItem(P(ox - 1.12, oBase + 1.25, oz + 0.72), P(ox + 0.96, oBase + 1.52, oz + 0.52), 0.095, 0x756b60));
+    cloths.push(
+      { x: ox - 0.12, y: oBase + 3.65, z: oz + 0.25, sx: 0.62, sy: 0.24, sz: 1, ry: 0.35, rz: 0.12, color: 0xc23c2c },
+      { x: ox - 0.35, y: oBase + 1.65, z: oz + 0.55, sx: 0.56, sy: 0.20, sz: 1, ry: -0.25, rz: -0.18, color: 0xd9b83c },
+      { x: ox + 0.42, y: oBase + 2.68, z: oz + 0.48, sx: 0.48, sy: 0.22, sz: 1, ry: 0.15, rz: 0.08, color: 0x2f73ad },
+    );
+    for (let c = 0; c < 5; c++) {
+      const w = 0.72 - c * 0.11;
+      cairnSlabs.push({
+        x: ox + 2.65, y: frame.groundAt(ox + 2.65, oz + 1.35) + 0.08 + c * 0.15, z: oz + 1.35,
+        sx: w, sy: 0.14, sz: w * 0.82, ry: c * 0.7, hsl: [0.09, 0.03, 0.56 + (c % 2) * 0.08],
+      });
+    }
+  }
+  if (logs.length) g.add(instancedFromItems(k.cyl, k.woodMat, logs));
+  if (cloths.length) g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  if (cairnSlabs.length) g.add(instancedFromItems(k.slab, k.rockMat, cairnSlabs));
+  return g;
+}
+
+// 2b) 盆景园（3120m）：高山风雕扭曲太白红杉造型树群 + 抱石盘根（对照 29_盆景园）
+function makeBonsaiGrove(frame) {
+  const k = landmarkKit(), rand = seededRand(20261229), g = new THREE.Group();
+  const trunks = [], foliage = [], boulders = [];
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x52463a, roughness: 0.96, flatShading: true });
+  const needleMat = new THREE.MeshStandardMaterial({ color: 0x3f5e34, roughness: 0.92, flatShading: true });
+  const P = (x, y, z) => new THREE.Vector3(x, y, z);
+  const specs = [
+    [0.0, 0.0, 1.24, 0.25], [-4.2, -1.6, 0.82, 1.85], [3.8, -1.9, 0.76, -1.15], [1.9, 2.2, 0.68, 2.55],
+  ];
+  for (const [bx, bz, sc, yaw] of specs) {
+    if (frame.routeDist(bx, bz) < 3.0) continue;
+    const gy = frame.groundAt(bx, bz);
+    const cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const pt = (u, y, v) => P(bx + u * cs - v * sn, gy + y * sc * .66, bz + u * sn + v * cs);
+    // 抱石根部基岩
+    boulders.push({ x: bx, y: gy + 0.12, z: bz, sx: 1.55 * sc, sy: 0.65 * sc, sz: 1.28 * sc, ry: yaw, hsl: [0.1, 0.04, 0.52] });
+    // 盘曲 S 形风雕主干与外露抓地老根
+    const spine = [pt(-0.45, -0.08, 0), pt(-0.1, 0.55, 0.08), pt(0.32, 1.18, -0.05), pt(0.05, 1.82, 0.1), pt(0.28, 2.38, -0.04), pt(0.12, 2.86, 0.02)];
+    for (let i = 0; i < spine.length - 1; i++) {
+      trunks.push(beamItem(spine[i], spine[i + 1], (0.36 - i * 0.052) * sc, 0x837466));
+    }
+    // 抓地老根
+    for (const [ru, rv] of [[-0.95, 0.35], [-0.85, -0.42], [0.22, 0.55], [0.18, -0.48]]) {
+      trunks.push(beamItem(pt(-0.22, 0.35, 0), pt(ru, -0.12, rv), 0.095 * sc, 0x5e5042));
+    }
+    // 横探苍劲枝干与扁平风剪针叶云片
+    const limbs = [
+      [spine[2], pt(1.22, 1.56, 0.18), 0.11],
+      [spine[3], pt(-1.05, 1.98, -0.22), 0.095],
+      [spine[4], pt(0.88, 2.52, -0.28), 0.08],
+      [spine[5], pt(-0.45, 3.02, 0.12), 0.07],
+    ];
+    for (const [a, b, th] of limbs) {
+      trunks.push(beamItem(a, b, th * sc, 0x56483b));
+      for (let j = 0; j < 4; j++) {
+        foliage.push({
+          x: b.x + (rand() - 0.5) * 0.62 * sc, y: b.y + 0.14 * sc + (rand() - 0.4) * 0.18 * sc, z: b.z + (rand() - 0.5) * 0.55 * sc,
+          sx: (0.72 + rand() * 0.48) * sc, sy: (0.22 + rand() * 0.16) * sc, sz: (0.64 + rand() * 0.42) * sc,
+          ry: rand() * 6.28, hsl: [0.28 + rand() * 0.05, 0.36, 0.17 + rand() * 0.09],
+        });
+      }
+    }
+    // 顶冠苍松片
+    for (let j = 0; j < 5; j++) {
+      foliage.push({
+        x: spine[5].x + (rand() - 0.5) * 0.9 * sc, y: spine[5].y + 0.16 * sc + (rand() - 0.3) * 0.2 * sc, z: spine[5].z + (rand() - 0.5) * 0.8 * sc,
+        sx: (0.85 + rand() * 0.5) * sc, sy: (0.26 + rand() * 0.18) * sc, sz: (0.75 + rand() * 0.45) * sc,
+        ry: rand() * 6.28, hsl: [0.29 + rand() * 0.05, 0.34, 0.19 + rand() * 0.09],
+      });
+    }
+  }
+  if (boulders.length) g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  if (trunks.length) g.add(instancedFromItems(k.cyl, barkMat, trunks));
+  if (foliage.length) g.add(instancedFromItems(k.slab, needleMat, foliage));
+  return g;
+}
+
+// 2c) 西跑马梁（3430m）：山脊边缘悬挑花岗岩石台与叠石（对照 33_西跑马梁）
+function makeRidgeOverlookSlab(frame) {
+  const k = landmarkKit(), rand = seededRand(20261233), g = new THREE.Group();
+  const slabs = [], boulders = [];
+  const gy = frame.groundAt(0, 0);
+  // 悬挑探出山脊边缘的平整大花岗岩石板
+  slabs.push({ x: 0, y: gy + 0.85, z: -0.65, sx: 2.35, sy: 0.42, sz: 3.1, ry: 0.14, hsl: [0.1, 0.025, 0.68] });
+  slabs.push({ x: -0.6, y: gy + 1.24, z: 0.15, sx: 1.45, sy: 0.34, sz: 1.35, ry: -0.22, hsl: [0.09, 0.02, 0.72] });
+  // 基部相互咬合的大花岗岩块
+  for (let i = 0; i < 16; i++) {
+    const a = rand() * Math.PI * 2, r = 0.6 + rand() * 2.8;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 2.4) continue;
+    const w = 0.65 + rand() * 1.15, h = w * (0.48 + rand() * 0.35);
+    boulders.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.38, z: lz, sx: w, sy: h, sz: w * (0.7 + rand() * 0.4),
+      rx: (rand() - 0.5) * 0.25, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.25, hsl: [0.09, 0.025, 0.62 + rand() * 0.15],
+    });
+  }
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (boulders.length) g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  return g;
+}
+
+// 3) 白起庙：高山草甸上的干砌花岗岩乱石残墙与坍塌石堆遗址（对照 30_白起庙_乱石堆遗址）
 function makeBaiqiShrine(frame) {
   const k = landmarkKit(), rand = seededRand(20261201), g = new THREE.Group();
   const slabs = [], rocks = [], cloths = [], posts = [];
-  const deckY = frame.groundAt(0, 0);
-  // 错缝铺开的平整大石板台面
-  const deck = [
-    [0.0, 0.1, 2.5, 0.3, 2.0, 0.3], [-1.8, -0.8, 2.0, 0.26, 1.5, 0.7],
-    [1.7, -0.9, 2.1, 0.28, 1.6, -0.5], [-1.7, 0.9, 1.9, 0.24, 1.5, -0.6],
-    [1.8, 0.9, 2.0, 0.26, 1.5, 0.8], [0.1, -1.9, 2.2, 0.24, 1.4, 0.15],
-    [0.0, 1.9, 2.1, 0.25, 1.4, -0.1],
-  ];
-  for (const [lx, lz, w, h, d, ry] of deck) {
-    const base = Math.max(deckY, frame.groundAt(lx, lz)) - 0.06;
-    slabs.push({
-      x: lx, y: base + h * 0.5, z: lz, sx: w, sy: h, sz: d,
-      rx: (rand() - 0.5) * 0.04, ry, rz: (rand() - 0.5) * 0.035,
-      hsl: [0.1, 0.02 + rand() * 0.03, 0.8 + (rand() - 0.5) * 0.1],
-    });
+  const tint = (lit = 0.64) => [0.095, 0.025 + rand() * 0.025, lit + (rand() - 0.5) * 0.14];
+  // 不规则弧形干砌花岗岩残墙与坍塌石坡（高 0.9–1.55m，非平整铺砖平台）
+  const wallPts = [[-2.4, 0.4, 1.05], [-1.6, -0.35, 1.35], [-0.6, -0.75, 1.52], [0.55, -0.68, 1.44], [1.6, -0.25, 1.18], [2.25, 0.55, 0.82]];
+  for (let s = 0; s < wallPts.length - 1; s++) {
+    const [x0, z0, h0] = wallPts[s], [x1, z1, h1] = wallPts[s + 1];
+    const steps = 4;
+    for (let i = 0; i < steps; i++) {
+      const f = (i + 0.5) / steps, lx = x0 + (x1 - x0) * f, lz = z0 + (z1 - z0) * f;
+      const h = h0 + (h1 - h0) * f, courses = Math.max(2, Math.round(h / 0.24));
+      for (let c = 0; c < courses; c++) {
+        const jx = lx + (rand() - 0.5) * 0.22, jz = lz + (rand() - 0.5) * 0.24;
+        if (frame.routeDist(jx, jz) < 2.2) continue;
+        slabs.push({
+          x: jx, y: frame.groundAt(jx, jz) + 0.08 + c * 0.22, z: jz,
+          sx: 0.48 + rand() * 0.34, sy: 0.18 + rand() * 0.1, sz: 0.38 + rand() * 0.24,
+          rx: (rand() - 0.5) * 0.14, ry: Math.atan2(z1 - z0, x1 - x0) + (rand() - 0.5) * 0.35, rz: (rand() - 0.5) * 0.14,
+          hsl: tint(0.62 + (c % 2) * 0.06),
+        });
+      }
+    }
   }
-  // 中央约 0.9m 高的叠石小石堆
-  const deckTop = deckY + 0.25;
-  const layers = [
-    [1.00, 0.2, 0.85], [0.86, 0.18, 0.72], [0.74, 0.16, 0.62],
-    [0.62, 0.14, 0.52], [0.50, 0.13, 0.42], [0.38, 0.12, 0.33], [0.24, 0.16, 0.22],
-  ];
-  let cy = deckTop;
-  layers.forEach(([w, h, d], i) => {
-    slabs.push({
-      x: (rand() - 0.5) * 0.08, y: cy + h * 0.5, z: 0.05 + (rand() - 0.5) * 0.07,
-      sx: w, sy: h, sz: d, rx: (rand() - 0.5) * 0.09, ry: rand() * Math.PI, rz: (rand() - 0.5) * 0.09,
-      hsl: [0.09, 0.025 + rand() * 0.03, 0.58 + (i % 2) * 0.08 + (rand() - 0.5) * 0.08],
-    });
-    cy += h * 0.93;
-  });
-  cloths.push(
-    { x: 0.02, y: deckTop + 0.6, z: 0.09, sx: 0.74, sy: 0.14, sz: 1, ry: 0.2, rz: 0.08, color: EARTH_CLOTH[0] },
-    { x: -0.04, y: deckTop + 0.36, z: 0.06, sx: 0.9, sy: 0.12, sz: 1, ry: -0.35, rz: -0.06, color: EARTH_CLOTH[1] },
-    { x: 0.55, y: deckTop + 0.6, z: 0.28, sx: 0.16, sy: 0.5, sz: 1, ry: -0.45, rz: 0.32, color: EARTH_CLOTH[0] },
-    { x: -0.6, y: deckTop + 0.46, z: 0.25, sx: 0.13, sy: 0.42, sz: 1, ry: 0.6, rz: -0.28, color: EARTH_CLOTH[1] },
-  );
-  // 周围散落的花岗岩块，避开步道
-  for (let i = 0; i < 26; i++) {
-    const a = rand() * Math.PI * 2, r = 2.7 + Math.sqrt(rand()) * 3.2;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    const w = 0.35 + rand() ** 1.6 * 0.95, h = w * (0.42 + rand() * 0.35), d = w * (0.65 + rand() * 0.5);
+  // 墙前崩塌堆积的棱角乱石堆与外围散石
+  for (let i = 0; i < 36; i++) {
+    const a = rand() * Math.PI * 2, r = 0.5 + Math.sqrt(rand()) * 3.8;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r + 0.35;
+    const w = 0.34 + rand() ** 1.4 * 0.88, h = w * (0.45 + rand() * 0.34), d = w * (0.65 + rand() * 0.45);
     if (frame.routeDist(lx, lz) < 2.2 + Math.max(w, d) * 0.5) continue;
     rocks.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.34, z: lz, sx: w, sy: h, sz: d,
-      rx: (rand() - 0.5) * 0.5, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.5,
-      hsl: [0.1, 0.02 + rand() * 0.03, 0.72 + (rand() - 0.5) * 0.14],
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.34 + (r < 1.6 ? 0.18 : 0), z: lz, sx: w, sy: h, sz: d,
+      rx: (rand() - 0.5) * 0.55, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.55,
+      hsl: tint(0.64),
     });
   }
-  for (const [px, pz] of [[1.6, -1.6], [-1.9, 1.3]]) {
-    if (frame.routeDist(px, pz) < 2.4) continue;
-    const gy = frame.groundAt(px, pz), h = 0.95 + rand() * 0.35;
-    posts.push({ x: px, y: gy + h / 2, z: pz, sx: 0.065, sy: h, sz: 0.065, color: 0x6f5a44 });
-    cloths.push({ x: px + 0.16, y: gy + h - 0.2, z: pz + 0.02, sx: 0.34, sy: 0.24, sz: 1, ry: 0.5, rx: 0.15, rz: 0.18, color: EARTH_CLOTH[0] });
-  }
+  // 残墙中斜插的风化旧木桩与少量褪色布条（对照 30_*）
+  const py = frame.groundAt(0.18, -0.58);
+  posts.push({ x: 0.18, y: py + 1.35, z: -0.58, sx: 0.075, sy: 1.25, sz: 0.075, rx: 0.08, rz: -0.06, color: 0x5c4c3d });
+  cloths.push(
+    { x: 0.32, y: py + 1.62, z: -0.56, sx: 0.34, sy: 0.18, sz: 1, ry: 0.4, rz: 0.16, color: EARTH_CLOTH[0] },
+    { x: -0.45, y: frame.groundAt(-0.45, -0.68) + 1.15, z: -0.68, sx: 0.28, sy: 0.16, sz: 1, ry: -0.5, rz: -0.14, color: EARTH_CLOTH[1] },
+  );
   g.add(instancedFromItems(k.slab, k.rockMat, slabs));
   if (rocks.length) g.add(instancedFromItems(k.boulder, k.rockMat, rocks));
-    g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
-  if (posts.length) g.add(instancedFromItems(k.box, k.woodMat, posts));
+  g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  g.add(instancedFromItems(k.box, k.woodMat, posts));
   return g;
 }
 
@@ -592,53 +1016,46 @@ function makeYaowangShrine(frame) {
     x: lx, z: lz, y: yBase + h / 2, sx: w, sy: h, sz: d,
     rx: (rand() - 0.5) * tilt, ry, rz: (rand() - 0.5) * tilt, hsl: tint(lit),
   });
-  // 基部左右巨石留出约 1.4m 龛位，中央后侧垫石封住背景
-  boulder(-1.95, -0.35, -0.2, 2.55, 2.0, 2.45, 0.18, 0.06, 0.72);
-  boulder(1.95, -0.3, -0.2, 2.6, 2.05, 2.45, -0.22, 0.06, 0.73);
-  boulder(0.0, -1.4, -0.2, 3.2, 2.05, 2.2, 0.1, 0.05, 0.7);
-  boulder(0.0, -0.85, -0.2, 1.9, 1.85, 1.5, 0.2, 0.04, 0.66);
-  // 逐层压叠的巨型扁平石块，互相咬合，总高约 4m
-  slab(-1.1, -0.05, 1.48, 2.65, 0.92, 2.05, 0.2, 0.07, 0.72);
-  slab(1.15, -0.2, 1.6, 2.45, 0.88, 2.0, -0.26, 0.07, 0.73);
-  slab(0.05, -1.0, 1.62, 2.8, 0.95, 1.85, 0.08, 0.06, 0.69);
-  slab(-1.75, -0.15, 2.08, 1.45, 0.66, 1.75, 0.35, 0.06, 0.71);
-  slab(1.75, -0.25, 2.12, 1.35, 0.62, 1.7, -0.3, 0.06, 0.72);
-  slab(-0.55, -0.05, 2.28, 2.25, 0.72, 1.9, 0.28, 0.06, 0.7);
-  slab(0.85, -0.25, 2.38, 2.0, 0.68, 1.75, -0.18, 0.06, 0.71);
-  slab(0.1, -0.6, 2.86, 1.75, 0.62, 1.5, 0.1, 0.06, 0.72);
-  slab(-0.15, -0.35, 3.34, 1.3, 0.46, 1.1, 0.5, 0.07, 0.69);
-  slab(0.02, -0.3, 3.68, 0.86, 0.32, 0.78, 0.2, 0.08, 0.72);
-  // 底部嵌石小龛：洞口、两侧叠石柱、过梁与压顶石
-  const nicheY = frame.groundAt(0, 1.05);
-  const opening = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.05, 0.28), k.darkMat);
-  opening.position.set(0, nicheY + 0.6, 1.0);
+  // 03: two split stacks bearing on a continuous foundation. Flatten the
+  // top and bottom contact faces while keeping the chipped granite edges.
+  const bedrock = k.boulder.clone();
+  const vertices = bedrock.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+    vertices.setXYZ(i, Math.tanh(3.3*x)*.54, Math.tanh(4*y)*.51 + .07*x, Math.tanh(3*z)*.55);
+  }
+  bedrock.computeVertexNormals();
+  bedrock.computeBoundingSphere();
+  bedrock.computeBoundingBox();
+  boulder(0, .08, -.52, 5.95, 1.89, 2.95, .08, .08, .58);
+  for (const side of [-1, 1]) {
+    boulder(side * 1.92, -.48, .83, 3.11, 1.83, 3.17, side * -.13, .19, .68);
+    boulder(side * 3.07, -.83, -.62, 2.17, 2.26, 2.51, side * .26, .21, .59);
+    slab(side * 1.56, -.42, 2.37, 3.06, .87, 3.2, side * .16, .30, .71);
+  }
+  boulder(0, -1.06, .75, 3.91, 2.29, 3.17, .18, .06, .51);
+  slab(-1.34, -.69, 2.93, 2.87, .84, 3.12, -.18, .21, .68);
+  slab(-1.79, -.9, 3.52, 2.38, .53, 2.32, .12, .21, .60);
+  slab(1.46, -.7, 2.92, 3.11, .55, 2.97, -.12, .22, .58);
+  slab(1.11, -.75, 3.23, 3.18, .78, 2.75, .26, .32, .73);
+  const nicheY = 1.20;
+  const opening = new THREE.Mesh(new THREE.BoxGeometry(.68, .72, .32), k.darkMat);
+  opening.position.set(0, nicheY + .36, 1.38);
   g.add(opening);
-  for (const sideX of [-0.52, 0.52]) {
-    for (let c = 0; c < 4; c++) {
-      masonry.push({
-        x: sideX + (rand() - 0.5) * 0.035, y: nicheY + 0.15 + c * 0.255, z: 1.08 + (rand() - 0.5) * 0.03,
-        sx: 0.3 + rand() * 0.03, sy: 0.25 + rand() * 0.025, sz: 0.42 + rand() * 0.04,
-        ry: (rand() - 0.5) * 0.08, rx: (rand() - 0.5) * 0.04, rz: (rand() - 0.5) * 0.04,
-        hsl: tint(0.7 + rand() * 0.1),
-      });
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 4; j++) {
+      masonry.push({x: side * (.46 + rand() * .04), y: nicheY + .09 + j * .18, z: 1.55,
+        sx: .32 + rand() * .04, sy: .19, sz: .49, ry: rand() * .16, hsl: tint(.69)});
     }
   }
-  masonry.push({
-    x: 0, y: nicheY + 1.19, z: 1.1, sx: 1.54, sy: 0.24, sz: 0.52, ry: 0.02, rz: 0.015, hsl: tint(0.68),
-  });
-  masonry.push({
-    x: 0.03, y: nicheY + 1.39, z: 1.08, sx: 1.72, sy: 0.16, sz: 0.62, ry: -0.03, rz: -0.02, hsl: tint(0.72),
-  });
-  // 龛顶搭着的褪色浅绿布条
-  cloths.push(
-    { x: 0.04, y: nicheY + 1.49, z: 1.1, sx: 1.2, sy: 0.58, sz: 1, rx: -Math.PI / 2 + 0.12, rz: 0.06, color: 0x9cae88 },
-    { x: -0.02, y: nicheY + 1.14, z: 1.38, sx: 1.0, sy: 0.48, sz: 1, rx: 0.12, rz: -0.05, color: 0xa6b693 },
-    { x: 0.56, y: nicheY + 0.98, z: 1.37, sx: 0.15, sy: 0.42, sz: 1, ry: 0.2, rz: -0.22, color: 0xb8c2a6 },
-  );
+  slab(0, 1.4, nicheY + .67, 1.43, .19, .98, .03);
+  slab(.12, .72, nicheY + .83, 2.37, .51, 1.31, -.11);
+  boulder(-1.42, 1.86, -.44, 3.29, 1.67, 1.98, -.16, .14, .69);
+  cloths.push({x: .28, y: nicheY + .84, z: 1.88, sx: .65, sy: .16, sz: 1, rz: .05, color: 0x96a87f});
   // 一侧矮石砌挡墙（干砌薄石板，4 层错缝）
-  for (let x = 1.02; x <= 3.25; x += 0.37) {
-    const zBase = 1.16 + (x - 1.02) * 0.12;
-    const courses = 3 + Math.round(rand() * 1.4);
+  for (let x = -.22; x <= 2.48; x += 0.37) {
+    const zBase = 1.71 + Math.sin(x * 2) * .13;
+    const courses = 6 - Math.floor(x*.78+rand());
     for (let c = 0; c < courses; c++) {
       const lx = x + (c % 2 ? 0.14 : -0.08) + (rand() - 0.5) * 0.05;
       const lz = zBase + (rand() - 0.5) * 0.06;
@@ -665,8 +1082,8 @@ function makeYaowangShrine(frame) {
       rx: (rand() - 0.5) * 0.35, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.35, hsl: tint(0.68 + rand() * 0.1),
     });
   }
-  g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
-  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  g.add(instancedFromItems(bedrock, k.rockMat, boulders));
+  g.add(instancedFromItems(bedrock, k.rockMat, slabs));
   g.add(instancedFromItems(k.box, k.rockMat, masonry));
   g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
   // 低调纪念小石牌：只刻一个泛化的“山”字，不出现真实姓名或事件文字
@@ -674,143 +1091,568 @@ function makeYaowangShrine(frame) {
   return g;
 }
 
-// 5) 雷公庙遗址：低矮残墙、石基与倒塌石堆，不设屋顶
+// 5) 雷公庙遗址：干砌石基残墙 + 风化银灰坍塌木屋架与歪斜屋顶木板（对照 41_雷公庙_坍塌木屋遗址）
 function makeThunderRuins(frame) {
   const k = landmarkKit(), rand = seededRand(20261203), g = new THREE.Group();
-  const slabs = [], boulders = [], pebbles = [], cloths = [];
-  const tint = (lit = 0.68) => [0.09 + (rand() - 0.5) * 0.03, 0.03, lit + (rand() - 0.5) * 0.12];
+  const slabs = [], boulders = [], pebbles = [], logs = [], planks = [];
+  const tint = (lit = 0.66) => [0.09 + (rand() - 0.5) * 0.03, 0.025, lit + (rand() - 0.5) * 0.12];
+  const P = (x, y, z) => new THREE.Vector3(x, y, z);
   const dryWall = (x0, z0, x1, z1, maxH, gap = null) => {
     const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz) || 1;
     const ux = dx / len, uz = dz / len, ry = Math.atan2(-uz, ux);
-    const steps = Math.max(2, Math.ceil(len / 0.38));
+    const steps = Math.max(2, Math.ceil(len / 0.42));
     for (let i = 0; i < steps; i++) {
       const f = (i + 0.5) / steps;
       if (gap && f > gap[0] && f < gap[1]) continue;
-      const ragged = 0.5 + 0.5 * Math.sin(f * 9.3 + x0 * 1.7) * Math.cos(f * 4.1 + z0);
-      const h = maxH * (0.35 + 0.65 * ragged) * (gap ? Math.min(1, Math.abs(f - (gap[0] + gap[1]) / 2) * 2.4 + 0.35) : 1);
-      const courses = Math.max(1, Math.round(h / 0.2));
+      const ragged = 0.5 + 0.5 * Math.sin(f * 8.1 + x0 * 1.7);
+      const h = maxH * (0.4 + 0.6 * ragged);
+      const courses = Math.max(1, Math.round(h / 0.21));
       for (let c = 0; c < courses; c++) {
-        const lx = x0 + dx * f + ux * (c % 2 ? 0.13 : -0.1) + (rand() - 0.5) * 0.04;
-        const lz = z0 + dz * f + uz * (c % 2 ? 0.13 : -0.1) + (rand() - 0.5) * 0.04;
-        if (frame.routeDist(lx, lz) < 2.0) continue;
+        const lx = x0 + dx * f + ux * (c % 2 ? 0.12 : -0.1) + (rand() - 0.5) * 0.04;
+        const lz = z0 + dz * f + uz * (c % 2 ? 0.12 : -0.1) + (rand() - 0.5) * 0.04;
+        if (frame.routeDist(lx, lz) < 2.2) continue;
         slabs.push({
           x: lx, y: frame.groundAt(lx, lz) + 0.06 + c * 0.19, z: lz,
-          sx: 0.4 + rand() * 0.14, sy: 0.15 + rand() * 0.07, sz: 0.3 + rand() * 0.1,
-          rx: (rand() - 0.5) * 0.08, ry: ry + (rand() - 0.5) * 0.2, rz: (rand() - 0.5) * 0.08,
-          hsl: tint(0.58 + rand() * 0.16),
+          sx: 0.44 + rand() * 0.16, sy: 0.16 + rand() * 0.07, sz: 0.34 + rand() * 0.12,
+          rx: (rand() - 0.5) * 0.08, ry: ry + (rand() - 0.5) * 0.22, rz: (rand() - 0.5) * 0.08,
+          hsl: tint(0.56 + rand() * 0.16),
         });
       }
     }
   };
-  // 约 3.4m × 2.5m 的残基轮廓：后墙略高，左右与前沿断续塌落，不设屋顶
-  dryWall(-1.7, -1.25, 1.7, -1.25, 1.28);
-  dryWall(-1.7, -1.25, -1.7, 1.25, 0.95);
-  dryWall(1.7, -1.25, 1.7, 1.25, 1.05, [0.4, 0.62]);
-  dryWall(-1.7, 1.25, -0.55, 1.25, 0.68);
-  dryWall(0.55, 1.25, 1.7, 1.25, 0.56);
-  // 室内外倒塌石块与残存铺地石板
-  for (let i = 0; i < 13; i++) {
-    const lx = (rand() - 0.5) * 3.1, lz = -0.8 + rand() * 2.1;
-    const w = 0.35 + rand() * 0.55, h = 0.22 + rand() * 0.3;
-    if (frame.routeDist(lx, lz) < 2.0) continue;
-    boulders.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.34, z: lz, sx: w, sy: h, sz: w * (0.65 + rand() * 0.5),
-      rx: (rand() - 0.5) * 0.5, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.5, hsl: tint(0.62 + rand() * 0.14),
-    });
-  }
-  for (const [lx, lz, w, d] of [[-0.55, -0.25, 0.95, 0.7], [0.5, -0.55, 0.8, 0.6], [-0.2, 0.55, 0.75, 0.55]]) {
-    slabs.push({
-      x: lx, y: frame.groundAt(lx, lz) + 0.1, z: lz, sx: w, sy: 0.17, sz: d,
-      rx: (rand() - 0.5) * 0.06, ry: rand() * 1.2, rz: (rand() - 0.5) * 0.06, hsl: tint(0.66),
-    });
-  }
-  // 倒塌的过梁石板斜压在碎石上
-  slabs.push({
-    x: 1.1, y: frame.groundAt(1.1, 0.35) + 0.42, z: 0.35, sx: 1.25, sy: 0.18, sz: 0.35,
-    rx: 0.2, ry: 0.5, rz: -0.52, hsl: tint(0.64),
+  // 干砌低石墙基址
+  dryWall(-2.8, -1.5, 2.4, -1.5, 1.05);
+  dryWall(-2.8, -1.5, -2.8, 1.2, 0.92);
+  dryWall(-2.8, 1.2, -1.1, 1.2, 0.62);
+  // 坍塌银灰风化圆木骨架（左高右倾倒塌，对照 41_*）
+  const silverWood = 0x8b867e, darkWood = 0x6c6760;
+  const colPts = [
+    [-2.1, -1.15, 2.35, 0.08], [-0.45, -1.15, 2.45, 0.14], [1.15, -1.15, 1.75, 0.38],
+    [-2.1, 0.95, 1.85, 0.10], [-0.35, 0.95, 1.98, 0.22], [1.35, 0.85, 1.05, 0.55],
+  ];
+  const tops = colPts.map(([lx, lz, h, tilt]) => {
+    const gy = frame.groundAt(lx, lz) - 0.08;
+    const top = P(lx + tilt * 1.15, gy + h, lz + tilt * 0.22);
+    logs.push(beamItem(P(lx, gy, lz), top, 0.16, silverWood));
+    return top;
   });
-  for (let i = 0; i < 10; i++) {
-    const a = rand() * Math.PI * 2, r = 2.3 + rand() * 2.2;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    if (frame.routeDist(lx, lz) < 1.9) continue;
-    const w = 0.18 + rand() * 0.32, h = w * 0.55;
-    pebbles.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * 0.8,
-      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4, hsl: tint(0.62),
+  // 横梁、纵檩与向右倒塌的斜撑圆木
+  for (const [ia, ib] of [[0, 1], [1, 2], [3, 4], [4, 5], [0, 3], [1, 4], [2, 5]]) {
+    logs.push(beamItem(tops[ia], tops[ib], 0.135, darkWood));
+  }
+  logs.push(beamItem(P(1.3, frame.groundAt(1.3, -0.4) + 1.45, -0.4), P(3.35, frame.groundAt(3.35, 0.4) + 0.12, 0.4), 0.14, silverWood));
+  logs.push(beamItem(P(0.95, frame.groundAt(0.95, 0.5) + 1.38, 0.5), P(2.95, frame.groundAt(2.95, 1.05) + 0.1, 1.05), 0.13, darkWood));
+  // 歪斜塌落的银灰木屋顶板（对照 41_* 左半悬搭、中段滑落斜搭的屋面板）
+  for (let i = 0; i < 8; i++) {
+    const x = -1.9 + i * 0.22;
+    planks.push({
+      x, y: frame.groundAt(x, 0.45) + 1.42 + (i % 2) * 0.05, z: 0.45,
+      sx: 0.19, sy: 0.055, sz: 1.65, rx: 0.34, ry: (rand() - 0.5) * 0.08, rz: 0.06, color: i % 2 ? 0x918b82 : 0x7d7870,
     });
   }
-  const postGy = frame.groundAt(-1.95, 0.55);
-  cloths.push({ x: -1.95, y: postGy + 0.7, z: 0.55, sx: 0.12, sy: 0.34, sz: 1, ry: 0.4, rz: 0.22, color: EARTH_CLOTH[4] });
-  const stakes = [{ x: -1.95, y: postGy + 0.56, z: 0.55, sx: 0.06, sy: 1.12, sz: 0.06, color: 0x6f5a44 }];
+  for (let i = 0; i < 6; i++) {
+    const x = -0.35 + i * 0.24;
+    planks.push({
+      x, y: frame.groundAt(x, -0.1) + 1.85 - i * 0.08, z: -0.1,
+      sx: 0.21, sy: 0.055, sz: 2.25, rx: 0.52 + i * 0.04, ry: 0.12, rz: -0.22, color: i % 2 ? 0x87827a : 0x76716a,
+    });
+  }
+  // 周围散落石块
+  for (let i = 0; i < 18; i++) {
+    const a = rand() * Math.PI * 2, r = 1.4 + rand() * 2.8;
+    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 2.1) continue;
+    const w = 0.32 + rand() * 0.58, h = w * (0.45 + rand() * 0.3);
+    boulders.push({
+      x: lx, y: frame.groundAt(lx, lz) + h * 0.34, z: lz, sx: w, sy: h, sz: w * (0.7 + rand() * 0.4),
+      rx: (rand() - 0.5) * 0.5, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.5, hsl: tint(0.62),
+    });
+  }
   g.add(instancedFromItems(k.slab, k.rockMat, slabs));
   g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
   if (pebbles.length) g.add(instancedFromItems(k.pebble, k.rockMat, pebbles));
-  g.add(instancedFromItems(k.box, k.woodMat, stakes));
-  g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  g.add(instancedFromItems(k.cyl, k.woodMat, logs));
+  g.add(instancedFromItems(k.box, k.woodMat, planks));
   return g;
 }
 
-// 6) 山腰石屋：可避风的人字顶石砌小屋（营地帐篷与篝火仍由营地逻辑保留）
-function makeShelterHut(frame) {
-  const k = landmarkKit(), g = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xa8a7a1, roughness: 0.96, flatShading: true });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x594633, roughness: 0.92 });
-  const W = 3.4, D = 2.8, wallH = 2.0, gableH = 0.95, baseH = 0.35;
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.36, 0.62, D + 0.36), wallMat);
-  plinth.position.y = 0.02;
+// 6a) 大文公庙（highGate，约 3538m）：高山厚石砌殿宇 + 深灰铁瓦硬山顶 + 挡风石墙 + 香炉与石碑
+function makeDawengongTemple(frame) {
+  const k = landmarkKit(), rand = seededRand(20261251), g = new THREE.Group();
+  const slabs = [], boulders = [], roofs = [], posts = [], cloths = [];
+  const wallMat = new THREE.MeshStandardMaterial({ map: stone, color: 0x99958d, roughness: 0.96, flatShading: true });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x3b4248, roughness: 0.64, metalness: 0.45, flatShading: true });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x4d2a1e, roughness: 0.90 });
+  const baseY = frame.groundAt(0, 0);
+  // 贴坡厚重台阶石基（向下埋深避免高坡悬空）
+  const W = 4.4, D = 3.4, wallH = 2.25, gableH = 1.08, plinthTop = 0.48;
+  const minG = Math.min(frame.groundAt(-2.5, -2.0), frame.groundAt(2.5, -2.0), frame.groundAt(-2.5, 2.2), frame.groundAt(2.5, 2.2));
+  const plinthH = Math.max(1.2, baseY + plinthTop - (minG - 0.85));
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.9, plinthH, D + 1.2), wallMat);
+  plinth.position.set(0, baseY + plinthTop - plinthH / 2, 0.15);
   g.add(plinth);
+  // 石砌殿墙与山墙
   const walls = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D), wallMat);
-  walls.position.y = baseH + wallH / 2;
+  walls.position.y = baseY + plinthTop + wallH / 2;
   g.add(walls);
-  // 山墙（三角挤出）
-  const gableShape = new THREE.Shape();
-  gableShape.moveTo(-W / 2, 0); gableShape.lineTo(W / 2, 0); gableShape.lineTo(0, gableH); gableShape.closePath();
-  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D, bevelEnabled: false });
-  gableGeo.translate(0, 0, -D / 2);
-  const gable = new THREE.Mesh(gableGeo, wallMat);
-  gable.position.y = baseH + wallH;
+  const gShape = new THREE.Shape();
+  gShape.moveTo(-W / 2, 0); gShape.lineTo(W / 2, 0); gShape.lineTo(0, gableH); gShape.closePath();
+  const gGeo = new THREE.ExtrudeGeometry(gShape, { depth: D, bevelEnabled: false });
+  gGeo.translate(0, 0, -D / 2);
+  const gable = new THREE.Mesh(gGeo, wallMat);
+  gable.position.y = baseY + plinthTop + wallH;
   g.add(gable);
-  // 人字石板屋顶：两片斜板 + 屋脊压石
-  const slope = Math.hypot(W / 2, gableH), pitch = Math.atan2(gableH, W / 2);
-  const roofs = [];
+  // 铁瓦硬山双坡顶（太白山高山古庙抗风铁瓦特色 + 屋脊压石）
+  const slope = Math.hypot(W / 2 + 0.35, gableH), pitch = Math.atan2(gableH, W / 2 + 0.35);
   for (const side of [-1, 1]) {
     roofs.push({
-      x: side * (W / 4 + 0.04), y: baseH + wallH + gableH / 2 + 0.13, z: 0,
-      sx: slope + 0.42, sy: 0.16, sz: D + 0.44,
-      rz: side > 0 ? -pitch : pitch, hsl: [0.58, 0.025, 0.42 + (side > 0 ? 0.02 : 0)],
+      x: side * (W / 4 + 0.1), y: baseY + plinthTop + wallH + gableH / 2 + 0.08, z: 0,
+      sx: slope + 0.32, sy: 0.14, sz: D + 0.72, rz: side > 0 ? -pitch : pitch, color: 0x3b4249,
     });
-  }
-  roofs.push({ x: 0, y: baseH + wallH + gableH + 0.22, z: 0, sx: 0.3, sy: 0.18, sz: D + 0.5, hsl: [0.58, 0.025, 0.36] });
-  g.add(instancedFromItems(k.box, k.slateMat, roofs));
-  // 墙角与基座压石，弱化盒状轮廓
-  const stones = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    for (let c = 0; c < 4; c++) {
-      stones.push({
-        x: sx * (W / 2 + 0.02) + (c % 2 ? 0.04 : -0.03), y: baseH + 0.25 + c * 0.47, z: sz * (D / 2 + 0.02),
-        sx: 0.34, sy: 0.4, sz: 0.32, ry: (c % 2 ? 0.1 : -0.06), hsl: [0.09, 0.03, 0.5 + (c % 2) * 0.09],
+    // 铁瓦垄筋
+    for (let r = -D / 2 - 0.25; r <= D / 2 + 0.26; r += 0.38) {
+      roofs.push({
+        x: side * (W / 4 + 0.12), y: baseY + plinthTop + wallH + gableH / 2 + 0.17, z: r,
+        sx: slope + 0.3, sy: 0.06, sz: 0.09, rz: side > 0 ? -pitch : pitch, color: 0x4b535b,
       });
     }
   }
-  for (let i = 0; i < 7; i++) {
-    stones.push({
-      x: -W / 2 + 0.3 + i * 0.47, y: baseH + 0.06, z: D / 2 + 0.03,
-      sx: 0.42 + (i % 2) * 0.08, sy: 0.2, sz: 0.28, ry: (i % 2 ? 0.05 : -0.04), hsl: [0.09, 0.03, 0.48 + (i % 3) * 0.05],
+  roofs.push({ x: 0, y: baseY + plinthTop + wallH + gableH + 0.18, z: 0, sx: 0.34, sy: 0.22, sz: D + 0.84, color: 0x2f353b });
+  g.add(instancedFromItems(k.box, ironMat, roofs));
+  // 殿门、朱漆门框与“大文公庙”匾额
+  const doorH = 1.66, doorY = baseY + plinthTop + doorH / 2 + 0.02;
+  const doorway = new THREE.Mesh(new THREE.BoxGeometry(1.06, doorH, 0.12), k.darkMat);
+  doorway.position.set(0, doorY, D / 2 + 0.02);
+  g.add(doorway);
+  for (const sx of [-0.62, 0.62]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, doorH + 0.16, 0.22), woodMat);
+    post.position.set(sx, doorY + 0.04, D / 2 + 0.06);
+    g.add(post);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.28), woodMat);
+  lintel.position.set(0, baseY + plinthTop + doorH + 0.14, D / 2 + 0.08);
+  g.add(lintel);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.44, 0.08), makePlaqueMaterial('大 文 公 庙', '', { bg: '#4e2017', border: '#d9b16e', fg: '#f8e0ad' }));
+  plaque.position.set(0, baseY + plinthTop + doorH + 0.42, D / 2 + 0.10);
+  g.add(plaque);
+  // 殿前石香炉与三步石阶
+  const censerY = frame.groundAt(0, D / 2 + 1.55);
+  const censerBase = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 0.56, 8), wallMat);
+  censerBase.position.set(0, censerY + 0.26, D / 2 + 1.55);
+  const censerBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.34, 0.36, 8), ironMat);
+  censerBowl.position.set(0, censerY + 0.68, D / 2 + 1.55);
+  g.add(censerBase, censerBowl);
+  for (let s = 0; s < 3; s++) {
+    slabs.push({ x: 0, y: baseY + plinthTop - 0.14 * s - 0.06, z: D / 2 + 0.45 + s * 0.38, sx: 1.72, sy: 0.16, sz: 0.42, hsl: [0.09, 0.025, 0.64] });
+  }
+  // 两侧低矮高山挡风干砌石墙
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      const lx = side * (W / 2 + 0.85 + i * 0.28), lz = 1.65 - i * 0.42;
+      if (frame.routeDist(lx, lz) < 2.2) continue;
+      for (let c = 0; c < 4; c++) {
+        slabs.push({
+          x: lx + (c % 2 ? 0.08 : -0.08), y: frame.groundAt(lx, lz) + 0.08 + c * 0.21, z: lz,
+          sx: 0.46, sy: 0.19, sz: 0.38, ry: side * 0.6 + (rand() - 0.5) * 0.15, hsl: [0.09, 0.025, 0.56 + (c % 2) * 0.08],
+        });
+      }
+    }
+  }
+  // 庙前石碑与高风经幡桩
+  if (frame.routeDist(-2.85, 2.35) > 2.4) addSmallStele(g, frame, k, -2.85, 2.35, '大文公庙', 0.66, 1.32, 0.20, 0.25, 0.96);
+  for (const [px, pz, col] of [[2.85, 2.05, PRAYER_COLORS[2]], [3.25, 0.55, PRAYER_COLORS[0]], [-3.15, -0.45, PRAYER_COLORS[4]]]) {
+    if (frame.routeDist(px, pz) < 2.3) continue;
+    const gy = frame.groundAt(px, pz);
+    posts.push({ x: px, y: gy + 1.25, z: pz, sx: 0.085, sy: 2.5, sz: 0.085, color: 0x6b5642 });
+    cloths.push({ x: px + 0.34, y: gy + 2.15, z: pz, sx: 0.62, sy: 0.28, sz: 1, ry: 0.35, rz: 0.14, color: col });
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = rand() * Math.PI * 2, r = 3.5 + rand() * 3.0, lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    if (frame.routeDist(lx, lz) < 2.4) continue;
+    const w = 0.5 + rand() * 0.75, h = w * 0.55;
+    boulders.push({ x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * 0.8, ry: rand() * 6.28, hsl: [0.09, 0.025, 0.62] });
+  }
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (boulders.length) g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  if (posts.length) g.add(instancedFromItems(k.box, k.woodMat, posts));
+  if (cloths.length) g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  return g;
+}
+
+// 6b) 放羊寺（shelter，约 3100m 缓台营地）：
+//     草甸原木石基草皮顶避风木屋（对照 43_放羊寺营地）+ 古寺残垣与三尊明代花岗岩石羊（对照北坡西线调查 640.html）
+function makeFangyangTemple(frame) {
+  const k = landmarkKit(), rand = seededRand(20261252), g = new THREE.Group();
+  const logs = [], slabs = [], boulders = [], sheepParts = [], cloths = [];
+  const logMat = new THREE.MeshStandardMaterial({ color: 0x7a654f, roughness: 0.96, flatShading: true });
+  const turfMat = new THREE.MeshStandardMaterial({ color: 0x5c6838, roughness: 0.98, flatShading: true });
+  const sheepMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xc2beb4, roughness: 0.92, flatShading: true });
+  const baseY = frame.groundAt(0, 0);
+
+  // 1) 低矮原木立柱 + 石基 + 草皮覆顶高山木屋（对照 43_放羊寺营地_草甸帐篷与木屋）
+  const W = 5.35, D = 3.0, H = 1.76;
+  const minG = Math.min(frame.groundAt(-2.3, -1.7), frame.groundAt(2.3, -1.7), frame.groundAt(-2.3, 1.7), frame.groundAt(2.3, 1.7));
+  const plinthH = Math.max(0.95, baseY + 0.16 - (minG - 0.65));
+  const baseBox = new THREE.Mesh(new THREE.BoxGeometry(W + 0.55, plinthH, D + 0.55), k.rockMat);
+  baseBox.position.set(0, baseY + 0.16 - plinthH / 2, 0);
+  g.add(baseBox);
+  const innerDark = new THREE.Mesh(new THREE.BoxGeometry(W - 0.36, H - 0.12, D - 0.36), k.darkMat);
+  innerDark.position.set(0, baseY + 0.16 + H / 2, 0);
+  innerDark.userData.solidRock = true;
+  g.add(innerDark);
+  // 密排竖立原木前壁与侧壁（留出中央深色门洞）
+  for (let x = -W / 2 + 0.14; x <= W / 2 - 0.14; x += 0.22) {
+    const inDoor = Math.abs(x - 0.18) < 0.46;
+    if (!inDoor) logs.push({ x, y: baseY + 0.16 + H / 2, z: D / 2 - 0.08, sx: 0.17, sy: H + 0.08, sz: 0.17, rz: (rand() - 0.5) * 0.05, color: rand() < 0.5 ? 0x7e6852 : 0x6c5743 });
+    logs.push({ x, y: baseY + 0.16 + H / 2, z: -D / 2 + 0.08, sx: 0.17, sy: H + 0.08, sz: 0.17, rz: (rand() - 0.5) * 0.05, color: 0x6b5642 });
+  }
+  for (let z = -D / 2 + 0.24; z <= D / 2 - 0.24; z += 0.24) {
+    for (const sx of [-W / 2 + 0.1, W / 2 - 0.1]) {
+      logs.push({ x: sx, y: baseY + 0.16 + H / 2, z, sx: 0.17, sy: H + 0.08, sz: 0.17, color: 0x735e48 });
+    }
+  }
+  // 两侧护脚干砌石堆（对照 43_* 木屋左右压脚块石）
+  for (const sx of [-W / 2 - 0.38, W / 2 + 0.38]) {
+    for (let i = 0; i < 6; i++) {
+      const lz = -1.1 + i * 0.44, gy = frame.groundAt(sx, lz);
+      slabs.push({ x: sx + (rand() - 0.5) * 0.25, y: gy + 0.32 + (i % 2) * 0.24, z: lz, sx: 0.62, sy: 0.34, sz: 0.52, ry: rand() * 3, hsl: [0.09, 0.03, 0.58 + rand() * 0.1] });
+    }
+  }
+  // 原木檩条与厚实草皮覆顶（对照 43_* 标志性草皮厚屋顶）
+  const beamBar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, W + 0.7, 7), logMat);
+  beamBar.rotation.z = Math.PI / 2;
+  beamBar.position.set(0, baseY + 0.16 + H + 0.06, D / 2 + 0.06);
+  g.add(beamBar);
+  const turfRoof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.68, 0.42, D + 0.72), turfMat);
+  turfRoof.position.set(0, baseY + 0.16 + H + 0.30, 0);
+  turfRoof.rotation.x = 0.08;
+  g.add(turfRoof);
+  // 屋顶起伏草皮垛
+  const turfCap = new THREE.Mesh(makeSculptedRockGeo(20261253, 0.24, 1), turfMat);
+  turfCap.scale.set(2.35, 0.95, 1.85);
+  turfCap.position.set(0, baseY + 0.16 + H + 0.48, -0.05);
+  g.add(turfCap);
+  // 门楣蓝色小木牌“放羊寺”（对照 43_* 门上方小蓝牌）
+  const signMesh = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.30, 0.05), makePlaqueMaterial('放羊寺', '', { bg: '#214d80', border: '#c9d9eb', fg: '#ffffff', w: 320, h: 120 }));
+  signMesh.position.set(0.18, baseY + 0.16 + H - 0.12, D / 2 + 0.05);
+  g.add(signMesh);
+
+  // 2) 木屋旁侧玛尼石堆与斜插红经幡杆（对照 43_* 右侧石堆与红条杆）
+  const cx = 3.15, cz = 0.95, cy = frame.groundAt(cx, cz);
+  for (let i = 0; i < 6; i++) {
+    const w = 0.92 - i * 0.11;
+    slabs.push({ x: cx + (rand() - 0.5) * 0.12, y: cy + 0.12 + i * 0.17, z: cz + (rand() - 0.5) * 0.12, sx: w, sy: 0.17, sz: w * 0.85, ry: i * 0.8, hsl: [0.09, 0.025, 0.62 + (i % 2) * 0.08] });
+  }
+  logs.push({ x: cx - 0.15, y: cy + 1.55, z: cz - 0.1, sx: 0.07, sy: 3.1, sz: 0.07, rz: 0.22, color: 0x6f5a46 });
+  cloths.push({ x: cx - 0.52, y: cy + 2.72, z: cz - 0.1, sx: 0.62, sy: 0.18, sz: 1, ry: 0.2, rz: 0.18, color: 0xc23c2c });
+
+  // 3) 缓台古寺残垣与三尊明代花岗岩石羊雕塑（对照 tbpark.com 640.html 约3100m缓台遗址与明代石羊）
+  for (let i = 0; i < 9; i++) {
+    const lx = -5.6 + i * 0.42, lz = -1.6 + Math.sin(i * 0.5) * 0.2;
+    if (frame.routeDist(lx, lz) < 2.2) continue;
+    for (let c = 0; c < 3 + (i % 2); c++) {
+      slabs.push({ x: lx, y: frame.groundAt(lx, lz) + 0.08 + c * 0.21, z: lz, sx: 0.44, sy: 0.19, sz: 0.36, ry: 0.15, hsl: [0.09, 0.03, 0.54 + rand() * 0.12] });
+    }
+  }
+  function addStoneSheep(sx, sz, yaw, scale = 1.0, buried = false) {
+    if (frame.routeDist(sx, sz) < 2.5) return;
+    const sg = new THREE.Group();
+    const gy = frame.groundAt(sx, sz) - (buried ? 0.18 : 0.04);
+    sg.position.set(sx, gy, sz);
+    sg.rotation.y = yaw;
+    sg.scale.setScalar(scale);
+    // 雕凿石座
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.36, 0.68), k.rockMat);
+    ped.position.y = 0.12;
+    sg.add(ped);
+    // 伏卧/伫立石羊躯干（圆润雕刻花岗岩）
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.62, 5, 8), sheepMat);
+    body.rotation.z = Math.PI / 2;
+    body.position.set(0, 0.58, 0);
+    sg.add(body);
+    // 昂起的脖颈与羊首
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 0.44, 7), sheepMat);
+    neck.position.set(0.42, 0.80, 0);
+    neck.rotation.z = -0.35;
+    sg.add(neck);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.20), sheepMat);
+    head.position.set(0.58, 0.98, 0);
+    head.rotation.z = -0.18;
+    sg.add(head);
+    // 标志性弯曲盘羊石角（双侧 C 形角）
+    const hornGeo = new THREE.TorusGeometry(0.14, 0.042, 6, 10, Math.PI * 1.35);
+    for (const side of [-1, 1]) {
+      const horn = new THREE.Mesh(hornGeo, sheepMat);
+      horn.position.set(0.46, 1.04, side * 0.13);
+      horn.rotation.set(side * 0.42, side * 0.35, 1.65);
+      sg.add(horn);
+    }
+    // 曲跪前腿与后腿石雕
+    for (const [lx, lz] of [[-0.28, 0.18], [-0.28, -0.18], [0.28, 0.18], [0.28, -0.18]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.14), sheepMat);
+      leg.position.set(lx, 0.38, lz);
+      sg.add(leg);
+    }
+    g.add(sg);
+  }
+  addStoneSheep(-3.2, 1.65, 0.55, 1.08, false);
+  addStoneSheep(-4.6, 0.65, 0.92, 0.98, false);
+  addStoneSheep(-2.1, -2.15, -0.45, 0.92, true);
+  if (frame.routeDist(-4.2, 2.25) > 2.3) addSmallStele(g, frame, k, -4.2, 2.25, '放羊寺', 0.58, 1.18, 0.18, 0.32, 0.82);
+
+  g.add(instancedFromItems(k.cyl, logMat, logs));
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (boulders.length) g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
+  if (cloths.length) g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  return g;
+}
+
+// 6c) 明星寺（明心寺，mingxing，约 2880m）：
+//     依崖夯土土坯房 + 贴崖原木斜坡雨棚（对照 44_明星寺_土坯房）+ 旁侧依崖石窟拱龛与暖光香案（对照历史记录 5033）
+function makeMingxingGrotto(frame) {
+  const k = landmarkKit(), rand = seededRand(20261254), g = new THREE.Group();
+  const cliffBlocks = [], logs = [], slabs = [], cloths = [];
+  // 夯土土坯墙材质（带水平夯层肌理）
+  const adobeCanvas = document.createElement('canvas');
+  adobeCanvas.width = 256; adobeCanvas.height = 256;
+  const actx = adobeCanvas.getContext('2d');
+  actx.fillStyle = '#b9a68a'; actx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    actx.fillStyle = y % 64 === 0 ? 'rgba(90,74,54,0.18)' : 'rgba(225,212,188,0.14)';
+    actx.fillRect(0, y, 256, 4);
+    for (let x = 0; x < 256; x += 6) {
+      actx.fillStyle = `rgba(110,92,68,${0.04 + rand() * 0.12})`;
+      actx.fillRect(x, y + rand() * 28, 5, 5);
+    }
+  }
+  const adobeTex = new THREE.CanvasTexture(adobeCanvas);
+  adobeTex.colorSpace = THREE.SRGBColorSpace; adobeTex.wrapS = adobeTex.wrapT = THREE.RepeatWrapping;
+  const adobeMat = new THREE.MeshStandardMaterial({ map: adobeTex, roughness: 0.97 });
+  const roofSheetMat = new THREE.MeshStandardMaterial({ color: 0x3b4448, roughness: 0.88, side: THREE.DoubleSide });
+  const logMat = new THREE.MeshStandardMaterial({ color: 0x766e64, roughness: 0.95 });
+  const P = (x, y, z) => new THREE.Vector3(x, y, z);
+  const baseY = frame.groundAt(0, 0);
+
+  // 1) 背后拔地而起的陡峭花岗岩崖壁与悬挑岩檐（完全嵌入上坡地形）
+  const cliffSpecs = [
+    [-3.2, -2.5, 4.4, 6.8, 3.6, 0.12], [0.2, -2.8, 5.2, 7.6, 3.9, -0.08], [3.6, -2.4, 4.6, 6.4, 3.6, 0.18],
+    [-1.4, -2.2, 4.8, 3.4, 3.4, 0.05], [2.4, -2.0, 4.2, 3.6, 3.2, -0.14],
+    [0.0, -1.6, 6.6, 2.2, 3.0, 0.02], // 悬挑岩眉
+  ];
+  for (const [cx, cz, sx, sy, sz, ry] of cliffSpecs) {
+    const gy = frame.groundAt(cx, cz);
+    cliffBlocks.push({
+      x: cx, y: gy + sy * 0.36 + (cz > -2.0 ? 2.6 : 0), z: cz, sx, sy, sz,
+      rx: (rand() - 0.5) * 0.12, ry, rz: (rand() - 0.5) * 0.1, hsl: [0.10, 0.03, 0.44 + rand() * 0.14],
     });
   }
-  g.add(instancedFromItems(k.box, k.rockMat, stones));
-  // 门洞、石过梁与半掩木门
-  const doorW = 0.82, doorH = 1.55, doorY = baseH + doorH / 2 + 0.02;
-  const doorway = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.08), k.darkMat);
-  doorway.position.set(0.05, doorY, D / 2 + 0.02);
-  g.add(doorway);
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.19, 0.3), wallMat);
-  lintel.position.set(0.05, baseH + doorH + 0.13, D / 2 + 0.08);
-  g.add(lintel);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.78, doorH * 0.95, 0.06), woodMat);
-  door.position.set(-0.05, doorY - 0.04, D / 2 + 0.07);
-  door.rotation.y = -0.5;
-  g.add(door);
+
+  // 2) 依崖夯土土坯房主体（对照 44_明星寺_土坯房：厚实夯土墙、小方窗、红字木牌、小蓝牌门洞）
+  const W = 7.15, D = 2.9, H = 2.55;
+  const minG = Math.min(frame.groundAt(-2.8, 0.8), frame.groundAt(2.8, 0.8), frame.groundAt(-2.8, -1.2), frame.groundAt(2.8, -1.2));
+  const plinthH = Math.max(0.9, baseY - (minG - 0.75));
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, plinthH, D + 0.3), k.rockMat);
+  plinth.position.set(-0.6, baseY - plinthH / 2, 0.0);
+  g.add(plinth);
+  const adobeWall = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), adobeMat);
+  adobeWall.position.set(-0.6, baseY + H / 2, 0.0);
+  adobeWall.userData.solidRock = true;
+  g.add(adobeWall);
+  // Thin horizontal rammed-earth lifts and irregular formwork holes, ref 44.
+  const courses = [];
+  for (let i=1;i<12;i++) {
+    courses.push({x:-.6,y:baseY+i*.205,z:D/2+.005,sx:W,sy:.016,sz:.012,color:0x886d50});
+    if (i%3) continue;
+    for (let j=0;j<6;j++) {
+      courses.push({x:-3.6+j*1.08,y:baseY+i*.205+.055,z:D/2+.02,sx:.072,sy:.056,sz:.052,color:0x403229});
+    }
+  }
+  g.add(instancedFromItems(k.box,k.woodMat,courses,false));
+  // 深色木框门洞（右侧）+ 门上小蓝牌“明星寺”
+  const doorX = 1.15, doorH = 1.88;
+  const doorway = new THREE.Mesh(new THREE.BoxGeometry(0.96, doorH, 0.16), k.darkMat);
+  doorway.position.set(doorX, baseY + doorH / 2, D / 2 + 0.02);
+  const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.18, 0.24), logMat);
+  doorLintel.position.set(doorX, baseY + doorH + 0.08, D / 2 + 0.05);
+  const blueTag = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.05), makePlaqueMaterial('明星寺', '', { bg: '#214c7e', border: '#c5d7ea', fg: '#ffffff', w: 256, h: 108 }));
+  blueTag.position.set(doorX, baseY + doorH + 0.28, D / 2 + 0.06);
+  g.add(doorway, doorLintel, blueTag);
+  // 夯土墙中部小方窗与上方红字指示木牌“平安寺 ← 明星寺”（对照 44_*）
+  const winHole = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.14), k.darkMat);
+  winHole.position.set(-0.65, baseY + 1.38, D / 2 + 0.02);
+  const trailSign = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.34, 0.05), makePlaqueMaterial('明星寺 · 明心寺', '平安寺方向', { bg: '#c8b89a', border: '#7b6346', fg: '#a52a1e', subFg: '#4c3a28', w: 420, h: 150 }));
+  trailSign.position.set(-0.65, baseY + 1.76, D / 2 + 0.06);
+  g.add(winHole, trailSign);
+
+  // 3) 依崖单坡原木雨棚（紧扣岩壁向外斜搭，原木挑梁+长圆木椽条+深灰压棚板，对照 44_*）
+  const roofSheet = new THREE.Mesh(new THREE.BoxGeometry(W + 1.15, 0.09, D + 1.25), roofSheetMat);
+  roofSheet.position.set(-0.55, baseY + H + 0.22, 0.15);
+  roofSheet.rotation.x = 0.34;
+  g.add(roofSheet);
+  for (let x = -3.45; x <= 2.35; x += 0.42) {
+    logs.push(beamItem(P(x, baseY + H + 0.72, -1.35), P(x, baseY + H - 0.12, D / 2 + 0.78), 0.105, 0x7a7268));
+  }
+  logs.push(beamItem(P(-3.65, baseY + H - 0.16, D / 2 + 0.62), P(2.55, baseY + H - 0.16, D / 2 + 0.62), 0.14, 0x6f685e));
+  for (const bx of [-2.8, -0.9, 1.0, 2.2]) {
+    logs.push(beamItem(P(bx, baseY + H - 0.32, D / 2 - 0.1), P(bx, baseY + H - 0.20, D / 2 + 0.72), 0.13, 0x675e53));
+  }
+
+  // 4) 旁侧依崖石窟拱龛（衔接历史“石窟依崖明星寺”记载）：深凹崖洞、石拱券、小香案与微弱暖油灯光
+  const gx = 3.55, gz = -0.35, ggy = frame.groundAt(gx, gz);
+  const caveHole = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.94, 0.72, 10, 1, false, 0, Math.PI), k.darkMat);
+  caveHole.rotation.z = Math.PI / 2; caveHole.rotation.y = Math.PI / 2;
+  caveHole.position.set(gx, ggy + 1.05, gz + 0.05);
+  const caveBack = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.85, 0.55), k.darkMat);
+  caveBack.position.set(gx, ggy + 0.95, gz - 0.15);
+  g.add(caveHole, caveBack);
+  // 拱券叠石门框
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 6) * Math.PI;
+    slabs.push({ x: gx + Math.cos(a) * 0.96, y: ggy + 1.12 + Math.sin(a) * 0.88, z: gz + 0.25, sx: 0.42, sy: 0.24, sz: 0.42, rz: a - Math.PI / 2, hsl: [0.09, 0.03, 0.54] });
+  }
+  // 石窟前矮香案与微光长明灯
+  const altar = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.68, 0.52), k.rockMat);
+  altar.position.set(gx, ggy + 0.34, gz + 0.36);
+  const lampOrb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffc66e, emissive: 0xff8c28, emissiveIntensity: 1.8, toneMapped: false }));
+  lampOrb.position.set(gx, ggy + 0.82, gz + 0.34);
+  g.add(altar, lampOrb);
+  // 石阶与树挂祈福布条（对照 bykeer 图 13 松林布条）
+  for (let s = 0; s < 3; s++) {
+    slabs.push({ x: doorX, y: baseY - 0.12 - s * 0.12, z: D / 2 + 0.48 + s * 0.42, sx: 1.4, sy: 0.16, sz: 0.44, hsl: [0.09, 0.03, 0.58] });
+  }
+  const rx = -3.85, rz = 1.65;
+  if (frame.routeDist(rx, rz) > 2.4) {
+    const rgy = frame.groundAt(rx, rz);
+    logs.push(beamItem(P(rx, rgy - 0.1, rz), P(rx + 0.1, rgy + 3.2, rz - 0.08), 0.18, 0x4f4338));
+    cloths.push(
+      { x: rx + 0.22, y: rgy + 1.85, z: rz + 0.12, sx: 0.26, sy: 0.68, sz: 1, ry: 0.35, rz: 0.08, color: 0xc23c2c },
+      { x: rx - 0.18, y: rgy + 1.62, z: rz + 0.16, sx: 0.24, sy: 0.58, sz: 1, ry: -0.45, rz: -0.1, color: 0xe2dcd0 },
+      { x: rx + 0.08, y: rgy + 2.25, z: rz - 0.12, sx: 0.22, sy: 0.54, sz: 1, ry: 1.1, rz: 0.12, color: 0xd9b33e },
+    );
+  }
+  g.add(instancedFromItems(k.boulder, k.rockMat, cliffBlocks));
+  g.add(instancedFromItems(k.cyl, logMat, logs));
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  if (cloths.length) g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  return g;
+}
+
+// 6d) 平安寺（forest，约 2790m 观云山梁）：
+//     低矮蓝色铁皮顶石屋与开阔草地院落（对照 45_平安寺_蓝色铁皮顶石屋）+ 历史铸铁古碑（对照 5033）+ 观云石栏
+//     注：不设高耸金属导航塔，避免与鳌山导航架混淆
+function makePinganCourtyard(frame) {
+  const k = landmarkKit(), rand = seededRand(20261255), g = new THREE.Group();
+  const slabs = [], roofs = [], posts = [], cloths = [], shrubs = [];
+  const wallMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xafa184, roughness: 0.96, flatShading: true });
+  const blueRoofMat = new THREE.MeshStandardMaterial({ color: 0x57a4d4, roughness: 0.58, metalness: 0.32, flatShading: true });
+  const ironSteleMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.54, metalness: 0.68, flatShading: true });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x543c2b, roughness: 0.93 });
+  const turfMat = new THREE.MeshStandardMaterial({ color: 0x5f7236, roughness: 0.97, flatShading: true });
+  const baseY = frame.groundAt(0, 0);
+
+  // 1) 低矮蓝色铁皮人字顶石屋主殿（对照 45_平安寺_蓝色铁皮顶石屋）
+  const W = 7.7, D = 4.5, wallH = 2.2, gableH = 1.28;
+  const minG = Math.min(frame.groundAt(-3.2, -2.0), frame.groundAt(3.2, -2.0), frame.groundAt(-3.2, 2.2), frame.groundAt(3.2, 2.2));
+  const plinthH = Math.max(1.0, baseY + 0.24 - (minG - 0.8));
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.8, plinthH, D + 1.4), k.rockMat);
+  plinth.position.set(0, baseY + 0.24 - plinthH / 2, 0.2);
+  g.add(plinth);
+  // 石土混合殿身（前缩留出深阴影檐廊）
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D - 0.72), wallMat);
+  hall.position.set(0, baseY + 0.24 + wallH / 2, -0.36);
+  hall.userData.solidRock = true;
+  g.add(hall);
+  // 左右延伸侧山墙与三角山尖
+  for (const sx of [-W / 2 + 0.16, W / 2 - 0.16]) {
+    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, wallH, D), wallMat);
+    sideWall.position.set(sx, baseY + 0.24 + wallH / 2, 0);
+    g.add(sideWall);
+  }
+  const gShape = new THREE.Shape();
+  gShape.moveTo(-D / 2, 0); gShape.lineTo(D / 2, 0); gShape.lineTo(0, gableH); gShape.closePath();
+  const gGeo = new THREE.ExtrudeGeometry(gShape, { depth: W, bevelEnabled: false });
+  gGeo.translate(0, 0, -W / 2);
+  const gable = new THREE.Mesh(gGeo, wallMat);
+  gable.rotation.y = Math.PI / 2;
+  gable.position.set(0, baseY + 0.24 + wallH, 0);
+  g.add(gable);
+  // 标志性风化天蓝色波纹铁皮双坡屋顶 + 屋脊野生草簇（对照 45_*）
+  const slope = Math.hypot(D / 2 + 0.55, gableH), pitch = Math.atan2(gableH, D / 2 + 0.55);
+  for (const side of [-1, 1]) {
+    roofs.push({
+      x: 0, y: baseY + 0.24 + wallH + gableH / 2 + 0.06, z: side * (D / 4 + 0.16),
+      sx: W + 0.92, sy: 0.10, sz: slope + 0.26, rx: side > 0 ? pitch : -pitch, color: side > 0 ? 0x5caad9 : 0x4b93c2,
+    });
+    for (let x = -W / 2 - 0.3; x <= W / 2 + 0.31; x += 0.58) {
+      roofs.push({
+        x, y: baseY + 0.24 + wallH + gableH / 2 + 0.12, z: side * (D / 4 + 0.16),
+        sx: 0.08, sy: 0.05, sz: slope + 0.22, rx: side > 0 ? pitch : -pitch, color: 0x3b7aa3,
+      });
+    }
+  }
+  g.add(instancedFromItems(k.box, blueRoofMat, roofs));
+  // 屋脊风吹草皮簇（对照 45_* 屋顶边缘与屋脊生长的草丛）
+  for (let i = 0; i < 6; i++) {
+    const tuft = new THREE.Mesh(makeSculptedRockGeo(20261256 + i, 0.42, 0), turfMat);
+    tuft.scale.set(0.55 + rand() * 0.35, 0.28 + rand() * 0.16, 0.36);
+    tuft.position.set(-2.3 + i * 0.92, baseY + 0.24 + wallH + gableH + 0.14, (rand() - 0.5) * 0.25);
+    g.add(tuft);
+  }
+  // 前廊木柱、阴影门洞与“平安寺”木匾
+  for (const px of [-3.45, -1.05, 1.05, 3.45]) {
+    posts.push({ x: px, y: baseY + 0.24 + wallH / 2, z: D / 2 - 0.12, sx: 0.15, sy: wallH, sz: 0.15, color: 0x5a402d });
+  }
+  const doorway = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.72, 0.12), k.darkMat);
+  doorway.position.set(0, baseY + 0.24 + 0.86, D / 2 - .70);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.46, 0.07), makePlaqueMaterial('平 安 寺', '', { bg: '#2c3d46', border: '#d8b778', fg: '#f8e4b6' }));
+  plaque.position.set(0, baseY + 0.24 + wallH - 0.22, D / 2 + 0.02);
+  g.add(doorway, plaque);
+
+  // 2) 院落前庭标志性古铸铁碑（对照历史记录 5033：平安寺院落铁碑）
+  const ix = -2.45, iz = 3.25;
+  if (frame.routeDist(ix, iz) > 2.4) {
+    const igy = frame.groundAt(ix, iz);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.46, 0.64), k.rockMat);
+    ped.position.set(ix, igy + 0.18, iz);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.62, 0.16), ironSteleMat);
+    body.position.set(ix, igy + 1.18, iz);
+    // 铁碑圆首浮雕帽
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.18, 12, 1, false, 0, Math.PI), ironSteleMat);
+    cap.rotation.x = Math.PI / 2; cap.rotation.z = Math.PI / 2;
+    cap.position.set(ix, igy + 1.98, iz);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 1.24), makePlaqueMaterial('平', '安 寺 铁 碑', { bg: '#292d32', border: '#6c685e', fg: '#d6ccb6', subFg: '#b8af9a', w: 220, h: 480 }));
+    face.position.set(ix, igy + 1.20, iz + 0.092);
+    g.add(ped, body, cap, face);
+  }
+
+  // 3) 院前挂红布条的矮小灌木/枯树与开阔草地石砌院缘 + 临深谷观云低石栏（对照 45_* 与 bykeer 15/16）
+  for (const [tx, tz] of [[1.15, 2.55], [2.45, 2.35]]) {
+    if (frame.routeDist(tx, tz) < 2.2) continue;
+    const tgy = frame.groundAt(tx, tz);
+    posts.push({ x: tx, y: tgy + 1.12, z: tz, sx: 0.08, sy: 2.24, sz: 0.08, rz: 0.12, color: 0x594a3c });
+    posts.push({ x: tx + 0.25, y: tgy + 1.48, z: tz - 0.12, sx: 0.05, sy: 1.18, sz: 0.05, rz: -0.58, color: 0x594a3c });
+    cloths.push(
+      { x: tx + 0.34, y: tgy + 1.72, z: tz - 0.08, sx: 0.12, sy: 0.44, sz: 1, ry: 0.4, rz: 0.12, color: 0xc2382b },
+      { x: tx - 0.08, y: tgy + 1.46, z: tz + 0.08, sx: 0.11, sy: 0.38, sz: 1, ry: -0.5, rz: -0.1, color: 0xc2382b },
+    );
+  }
+  // 院落铺石与观云台边缘矮石砌挡墙（东/北侧望深谷云海）
+  for (let i = 0; i < 14; i++) {
+    const lx = -3.8 + i * 0.62, lz = -2.45;
+    if (frame.routeDist(lx, lz) < 2.1) continue;
+    for (let c = 0; c < 3; c++) {
+      slabs.push({ x: lx, y: frame.groundAt(lx, lz) + 0.08 + c * 0.21, z: lz, sx: 0.56, sy: 0.20, sz: 0.38, hsl: [0.09, 0.03, 0.56 + (c % 2) * 0.08] });
+    }
+  }
+  for (let i = 0; i < 8; i++) {
+    const lx = -1.6 + (i % 4) * 1.1, lz = 2.4 + Math.floor(i / 4) * 1.05;
+    if (frame.routeDist(lx, lz) < 2.0) continue;
+    slabs.push({ x: lx, y: frame.groundAt(lx, lz) + 0.05, z: lz, sx: 0.88, sy: 0.12, sz: 0.72, ry: (rand() - 0.5) * 0.3, hsl: [0.1, 0.03, 0.62] });
+  }
+  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
+  g.add(instancedFromItems(k.box, woodMat, posts));
+  if (cloths.length) g.add(instancedFromItems(k.plane, k.clothMat, cloths, false));
+  if (shrubs.length) g.add(instancedFromItems(k.boulder, turfMat, shrubs));
   return g;
 }
 
@@ -858,19 +1700,21 @@ function makeCairnField(frame) {
       });
     }
   }
-  clayCairn(0, 0, 1.82, 1.12, true);
+  clayCairn(0, 0, 2.7, 1.15, false);
+  // 旁侧披深色褪色布幔的平石叠塔（对照 08_万仙阵_玛尼堆石阵）
+  clayCairn(-1.82, .28, 1.88, 1.05, false);
   const spots = [];
   let guard = 0;
-  while (spots.length < 16 && guard++ < 160) {
-    const a = rand() * Math.PI * 2, r = 2.4 + Math.sqrt(rand()) * 8.2;
+  while (spots.length < 22 && guard++ < 220) {
+    const a = rand() * Math.PI * 2, r = 2.4 + Math.sqrt(rand()) * 10.5;
     const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
     if (frame.routeDist(lx, lz) < 2.6) continue;
-    if (spots.some(([px, pz]) => Math.hypot(px - lx, pz - lz) < 1.7)) continue;
+    if (spots.some(([px, pz]) => Math.hypot(px - lx, pz - lz) < 1.65)) continue;
     spots.push([lx, lz]);
   }
   spots.forEach(([lx, lz], i) => {
-    const h = 0.42 + rand() * 0.78;
-    clayCairn(lx, lz, h, h * (0.5 + rand() * 0.15), i % 2 === 0 || rand() < 0.4);
+    const h = 0.42 + rand() * 0.92;
+    clayCairn(lx, lz, h, h * (0.44 + rand() * 0.14), i % 3 === 0 || rand() < 0.25);
   });
   for (let i = 0; i < 24; i++) {
     const a = rand() * Math.PI * 2, r = 2 + Math.sqrt(rand()) * 9;
@@ -889,94 +1733,240 @@ function makeCairnField(frame) {
   return g;
 }
 
-// 8) 拔仙台：乱石基座 + 约 1.4m 粗粝花岗岩石碑（竖排红漆“拔仙台”）+ 多道密集五色经幡绳
+// 资料 17 / 22 / 24：低院石屋、上院残墙与临崖收尖的观景台。
+// 局部 +Z 指向来路，-X 侧留出登顶和转向北坡的通道。
 function makeSummitMonument(frame) {
-  const k = landmarkKit(), rand = seededRand(20261207), g = new THREE.Group();
-  const slabs = [], boulders = [], pebbles = [], posts = [], ropes = [], flags = [];
-  const baseY = frame.groundAt(0, 0);
-  const tint = (lit = 0.7) => [0.09 + (rand() - 0.5) * 0.03, 0.025, lit + (rand() - 0.5) * 0.12];
-  // 乱石基座
-  for (let i = 0; i < 16; i++) {
-    const a = i / 16 * Math.PI * 2 + rand() * 0.25, r = 0.35 + rand() * 0.85;
-    const w = 0.4 + rand() * 0.5, h = 0.24 + rand() * 0.3, d = 0.35 + rand() * 0.4;
-    const item = {
-      x: Math.cos(a) * r, y: baseY + 0.12 + h * 0.35 + (r < 0.6 ? 0.1 : 0), z: Math.sin(a) * r,
-      sx: w, sy: h, sz: d, rx: (rand() - 0.5) * 0.3, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.3,
-      hsl: tint(0.62 + rand() * 0.16),
-    };
-    (i % 3 === 0 ? boulders : slabs).push(item);
-  }
-  slabs.push({ x: 0, y: baseY + 0.34, z: 0, sx: 1.55, sy: 0.26, sz: 1.2, ry: 0.1, hsl: tint(0.68) });
-  const steleBase = baseY + 0.46;
-  const steleW = 0.82, steleH = 1.38, steleD = 0.24;
-  const stele = new THREE.Mesh(makeRoughSteleGeo(20261208, steleW, steleH, steleD), k.steleMat);
-  stele.position.set(0, steleBase, 0.02);
-  stele.rotation.set(-0.03, 0.16, -0.035);
-  const ink = makeRedInscriptionMaterial(byId.summit.name, 1.08, { cell: 230 });
-  const letters = new THREE.Mesh(new THREE.PlaneGeometry(ink.width, ink.height), ink.material);
-  letters.position.set(0, steleH * 0.56, steleD * 0.5 + 0.024);
-  stele.add(letters);
-  g.add(stele);
-  // 木桩与多道经幡绳
-  const postSpecs = [
-    [2.35, 1.55, 3.45], [-2.35, 1.55, 3.45], [2.05, -1.8, 3.75], [-2.05, -1.8, 3.65], [0.05, -2.45, 4.0],
-  ];
-  const tops = postSpecs.map(([lx, lz, h]) => {
-    const gy = frame.groundAt(lx, lz);
-    posts.push({
-      x: lx, y: gy + h / 2 - 0.08, z: lz, sx: 0.1, sy: h + 0.16, sz: 0.1,
-      rx: (rand() - 0.5) * 0.06, rz: (rand() - 0.5) * 0.06, color: 0x6f5a44,
-    });
-    return new THREE.Vector3(lx, gy + h - 0.06, lz);
+  const k = landmarkKit(), rand = seededRand(3767), g = new THREE.Group();
+  const stones = [], caps = [], timbers = [], ties = [], sod = [];
+  const colors = [0xe1d8ca, 0xd1cbc1, 0xe6ded2, 0xbcb3a7, 0xaaa8a1, 0xc6bdb2];
+  const stonework = new THREE.MeshStandardMaterial({
+    map: stone, color: 0xffffff, roughness: 1, flatShading: true,
+    emissive: 0x33291e, emissiveIntensity: .44,
   });
-  const ropePairs = [[0, 1, 0.32], [2, 3, 0.36], [0, 2, 0.28], [1, 3, 0.28], [0, 3, 0.42], [1, 2, 0.42], [0, 4, 0.36], [1, 4, 0.36]];
-  let flagIdx = 0;
-  for (const [ia, ib, sag] of ropePairs) {
-    const a = tops[ia], b = tops[ib], segs = 10;
-    const pts = [];
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      pts.push(new THREE.Vector3(
-        a.x + (b.x - a.x) * t,
-        a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * sag,
-        a.z + (b.z - a.z) * t,
-      ));
+  const ashlar = new THREE.BoxGeometry(1, 1, 1, 2, 1, 2);
+  const pos = ashlar.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    // Shared corners get the same weathering on adjoining faces.
+    pos.setXYZ(i, x * (.92 + .14 * z) + y * .14, y + .15 * x - .08 * z, z * (.94 + x * .18));
+  }
+  ashlar.computeVertexNormals();
+
+  function solid(x, y, z, w, h, d, yaw = 0) {
+    const mesh = new THREE.Mesh(k.box, k.darkMat);
+    mesh.visible = false;
+    mesh.userData.solidRock = true;
+    mesh.position.set(x, y, z);
+    mesh.scale.set(w, h, d);
+    mesh.rotation.y = yaw;
+    g.add(mesh);
+  }
+
+  // Staggered courses with a deep core, weathered capstones and broken ends.
+  function wall(x0, z0, x1, z1, top, broken = false) {
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+    const ry = Math.atan2(-dz, dx), thick = broken ? .53 : .36;
+    const bottom = Math.min(frame.groundAt(x0,z0), frame.groundAt(x1,z1), frame.groundAt((x0+x1)/2,(z0+z1)/2))-.24;
+    const rows = Math.ceil((top-bottom)/.134);
+    for (let row = 0; row < rows; row++) {
+      const sy = (top-bottom)/rows;
+      for (let a = 0; a < len;) {
+        const w = Math.min(len-a, .12 + rand()*.32);
+        const t = (a+w/2)/len;
+        a += w;
+        const x = x0+dx*t, z = z0+dz*t, y = bottom+sy*(row+.5);
+        const notch = broken ? .35 + .28*Math.sin(x*1.9+z) + .19*Math.sin(z*4-x*3) + rand()*.18 : 0;
+        if (y > top-notch) continue;
+        const item = {x, y, z, sx:w+.045, sy:sy*1.18, sz:thick+rand()*.125,
+          ry:ry+(rand()-.5)*.14, rz:(rand()-.5)*.09, color:colors[Math.floor(rand()*colors.length)]};
+        if ((broken && y+sy > top-notch) || rand()<.22) caps.push({...item, sy:sy*1.65, sx:w*1.24});
+        else stones.push(item);
+      }
     }
-    for (let i = 0; i < segs; i++) ropes.push(beamItem(pts[i], pts[i + 1], 0.022, 0x6a5a47));
-    const count = Math.max(5, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 0.4));
-    for (let j = 0; j < count; j++) {
-      const t = (j + 0.5) / count;
-      const p = new THREE.Vector3(
-        a.x + (b.x - a.x) * t,
-        a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * sag,
-        a.z + (b.z - a.z) * t,
-      );
-      const tx = b.x - a.x, tz = b.z - a.z;
-      const fw = 0.26, fh = 0.34;
-      flags.push({
-        x: p.x, y: p.y - fh * 0.5 - 0.015, z: p.z, sx: fw, sy: fh, sz: 1,
-        rx: (rand() - 0.5) * 0.35, ry: Math.atan2(-tz, tx) + (rand() - 0.5) * 0.35, rz: (rand() - 0.5) * 0.2,
-        color: PRAYER_COLORS[(flagIdx++) % PRAYER_COLORS.length],
-      });
+    const height = top-bottom-(broken ? .64 : 0);
+    solid((x0+x1)/2, bottom+height/2, (z0+z1)/2, len, height, thick, ry);
+  }
+
+  // Lower enclosure. The sightline through the gate ends at the hut.
+  // Leave the right-hand aisle open to the climbing path behind it.
+  wall(-4.45,8.9,-1.0,8.9,.74,true);
+  wall(.8,8.9,4.88,8.9,.87,true);
+  wall(4.88,8.9,4.88,.2,1.07,true);
+  wall(-4.45,8.9,-4.45,.2,1.24,true);
+  wall(-4.45,.2,2.28,.2,.95,true);
+  wall(-4.45,4.48,-3,4.48,.68,true);
+  wall(4.88,.2,4,.2,.92,true);
+  wall(-3,4.68,-.55,4.68,1.44);
+  wall(.28,4.68,2.7,4.68,1.44);
+  for (const x of [-3,2.7]) wall(x,4.68,x,1.62,1.44);
+  wall(-3,1.62,2.7,1.62,1.44);
+  solid(-.15,.63,3.15,5.67,1.6,3.06);
+  for (let i=0;i<8;i++) {
+    timbers.push({x:-.505+i*.105,y:.68,z:4.57,sx:.104,sy:1.48,sz:.10,color:i%2?0x342823:0x282122});
+  }
+  for (const y of [.2,1.12]) timbers.push({x:-.14,y,z:4.65,sx:.83,sy:.07,sz:.06,color:0x241d1c});
+  for (const side of [-1,1]) {
+    timbers.push({x:-.15,y:1.45,z:3.15+side*1.84,sx:6.1,sy:.14,sz:.19,color:0x40362b});
+    timbers.push({x:-.15,y:1.56,z:3.15+side*.93,sx:6.1,sy:.16,sz:1.94,rx:side*.115,color:0x50432e});
+    for (let i=0;i<410;i++) {
+      const depth=rand()*1.9;
+      sod.push({x:-3.04+rand()*5.8,y:1.81-depth*.116+rand()*.06,z:3.15+side*depth,
+        sx:.32+rand()*.39,sy:.16+rand()*.17,sz:.45,rx:side*.12,ry:rand()*.5,
+        color:[0x565c2a,0x656733,0x4b572d,0x535b2b][i%4]});
     }
   }
-  // 峰顶碎石地面
-  for (let i = 0; i < 22; i++) {
-    const a = rand() * Math.PI * 2, r = 1.4 + Math.sqrt(rand()) * 3.4;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-    if (frame.routeDist(lx, lz) < 1.9) continue;
-    const w = 0.18 + rand() * 0.42, h = w * (0.42 + rand() * 0.3);
-    pebbles.push({
-      x: lx, y: frame.groundAt(lx, lz) + h * 0.32, z: lz, sx: w, sy: h, sz: w * (0.7 + rand() * 0.5),
-      rx: (rand() - 0.5) * 0.4, ry: rand() * 6.28, rz: (rand() - 0.5) * 0.4, hsl: tint(0.62),
-    });
+
+  // Unroofed upper rooms straddle a transverse passage. The last turn
+  // opens onto a narrow apron on the left, outside the ruined rooms.
+  const deck=frame.groundAt(-2.6,-16);
+  const ruin=(a,b,c,d,h)=>wall(a,b,c,d,deck+h,true);
+  ruin(-4.58,-9.38,.82,-9.38,1.67);
+  ruin(2.34,-9.38,3.72,-9.38,1.55);
+  ruin(3.72,-9.38,3.72,-14.58,1.65);
+  ruin(3.72,-14.58,.22,-15.44,1.26);
+  ruin(.22,-15.44,.22,-12.05,1.6);
+  ruin(.22,-12.05,1.6,-12.05,1.35);
+  ruin(-4.58,-9.38,-4.58,-12.3,1.44);
+  ruin(-2.67,-9.38,-2.67,-10.6,1.35);
+  ruin(-2.67,-12.05,-2.67,-15.44,1.38);
+  ruin(-2.67,-12.05,-1.35,-12.05,1.36);
+  ruin(-2.67,-15.44,.22,-15.44,.98);
+
+  // Broken slab paving follows the walkable ground rather than bridging the saddle.
+  const pathX=z=>3.48-1.94*smoothstep(.3,9,-z);
+  function paving(x,z,w,d) {
+    const pitch=Math.atan2(frame.groundAt(x,z-d/2)-frame.groundAt(x,z+d/2),d);
+    const split=.28+rand()*.4;
+    for (const [offset,width] of [[(split-1)/2,split],[split/2,1-split]]) {
+      const px=x+w*offset;
+      stones.push({x:px,y:frame.groundAt(px,z)-.061+rand()*.027,z,sx:w*width,sy:.158,
+        sz:d*(.82+rand()*.24),rx:pitch,ry:(rand()-.5)*.32,rz:(rand()-.5)*.15,color:colors[Math.floor(rand()*6)]});
+    }
   }
-  g.add(instancedFromItems(k.slab, k.rockMat, slabs));
-  if (boulders.length) g.add(instancedFromItems(k.boulder, k.rockMat, boulders));
-  if (pebbles.length) g.add(instancedFromItems(k.pebble, k.rockMat, pebbles));
-  g.add(instancedFromItems(k.cyl, k.woodMat, posts));
-  g.add(instancedFromItems(k.box, k.woodMat, ropes, false));
-  g.add(instancedFromItems(k.plane, k.clothMat, flags, false));
+  for (let i=0;i<8;i++) paving(-.13,9.65-i*.55,1.24+rand()*.21,.54);
+  for (let i=0;i<39;i++) {
+    const z=5.65-i*.43;
+    paving(pathX(z)+(rand()-.5)*.13,z,.75+rand()*.42,.43);
+  }
+  for (let i=0;i<11;i++) paving(1.55-i*.51,-11.32,.51,.98);
+  for (let i=0;i<13;i++) paving(-3.63,-11.8-i*.44,1.12,.44);
+
+  // Two rails meet at the cloth-wrapped pole just behind the red-letter marker.
+  const anchors=[[-4.63,-12.25],[-4.63,-14.55],[-4.54,-16.82],[-3.39,-18.07],[-1.5,-17.72],[.28,-16.45],[1.75,-15.1]];
+  const pole=new THREE.Vector3(-3.39,deck+1.31,-18.07);
+  const rails=[];
+  const cloth=[0xb82319,0xeb4131,0xc5291c,0x8e1315,0xf5cd64,0x207a99,0x77ab55];
+  let last;
+  for (const [x,z] of anchors) {
+    const p=new THREE.Vector3(x,deck+.62,z);
+    rails.push(beamItem(new THREE.Vector3(x,frame.groundAt(x,z)-.16,z),p,.075,0x776559));
+    if (last) {
+      const low=new THREE.Vector3(0,.4,0);
+      rails.push(beamItem(last,p,.056,0x998975),beamItem(last.clone().sub(low),p.clone().sub(low),.042,0x796456));
+      const dx=p.x-last.x,dz=p.z-last.z;
+      solid((p.x+last.x)/2,deck+.23,(p.z+last.z)/2,Math.hypot(dx,dz),.78,.06,Math.atan2(-dz,dx));
+      for (let i=0;i<14;i++) {
+        const at=last.clone().lerp(p,rand());
+        ties.push({x:at.x,y:at.y-.068,z:at.z,sx:.028+rand()*.052,sy:.15+rand()*.21,
+          ry:rand()*Math.PI,rz:rand()-.5,color:cloth[i%5?i%4:4+i%3]});
+      }
+    }
+    last=p;
+  }
+  rails.push(beamItem(pole.clone().setY(deck-.08),pole.clone().setY(deck+1.86),.049,0x584537));
+  for (let i=0;i<26;i++) {
+    rails.push({x:pole.x,y:deck+.22+i*.047,z:pole.z,sx:.094+rand()*.086,sy:.067,sz:.13,
+      rz:rand()-.5,color:cloth[i%4?i%4:4+i%3]});
+  }
+  const cordEnd=new THREE.Vector3(.28,deck+.62,-16.45);
+  rails.push(beamItem(pole,cordEnd,.012,0xbda785));
+  for (let i=0;i<23;i++) {
+    const at=pole.clone().lerp(cordEnd,i/23);
+    ties.push({x:at.x,y:at.y-.062,z:at.z,sx:.14,sy:.125,ry:-.41,rz:-.18,color:cloth[i%7]});
+  }
+  const flagGeo=new THREE.PlaneGeometry(.62,.414,12,4);
+  const flagPos=flagGeo.attributes.position;
+  for (let i=0;i<flagPos.count;i++) {
+    const t=flagPos.getX(i)+.31;
+    flagPos.setXYZ(i,t,flagPos.getY(i)-t*t*.56,.067*Math.sin(t*14));
+  }
+  flagGeo.computeVertexNormals();
+  const flag=new THREE.Mesh(flagGeo,new THREE.MeshStandardMaterial({color:0xd21b16,side:THREE.DoubleSide}));
+  flag.position.set(pole.x,deck+1.6,pole.z);
+  const star=new THREE.Shape();
+  for(let i=0;i<10;i++) {
+    const angle=Math.PI/2+i*Math.PI/5, r=i%2 ? .38 : 1;
+    const x=r*Math.cos(angle),y=r*Math.sin(angle);
+    if(i===0)star.moveTo(x,y);
+    else star.lineTo(x,y);
+  }
+  const gold=new THREE.MeshBasicMaterial({color:0xffdf4a,side:THREE.DoubleSide});
+  const starGeo=new THREE.ShapeGeometry(star);
+  for (const [x,y,r] of [[.1,.1,.06],[.20,.16,.02],[.24,.12,.02],[.24,.06,.02],[.20,.02,.02]]) {
+    const emblem=new THREE.Mesh(starGeo,gold);
+    emblem.scale.setScalar(r);
+    emblem.position.set(x,y-x*x*.56,.067*Math.sin(x*14)+.009);
+    emblem.rotation.y=-Math.atan(.938*Math.cos(x*14));
+    flag.add(emblem);
+  }
+  g.add(flag,instancedFromItems(k.cyl,k.woodMat,rails));
+
+  // The tall information board is a separate object, to the right of the path.
+  const bx=-2.72,bz=-15.92;
+  stones.push({x:bx,y:deck+.16,z:bz,sx:.58,sy:.38,sz:.29,color:0xb7b3a9});
+  solid(bx,deck+.64,bz,.54,1.37,.21);
+  for(let i=0;i<7;i++) timbers.push({x:bx-.222+i*.074,y:deck+.88,z:bz,sx:.071,sy:1.12,sz:.114,color:i%2?0x684d39:0x755a43});
+  for(const y of [.34,1.43]) timbers.push({x:bx,y:deck+y,z:bz,sx:.55,sy:.048,sz:.14,color:0x413832});
+  const title=makeRedInscriptionMaterial('秦岭',.33,{color:'#d5bb88'});
+  const label=new THREE.Mesh(new THREE.PlaneGeometry(title.width,title.height),title.material);
+  label.position.set(bx,deck+1.08,bz+.061);
+  g.add(label);
+  timbers.push({x:bx,y:deck+.49,z:bz+.064,sx:.49,sy:.105,sz:.012,color:0xc1b399});
+  const mx=-2.58,mz=-17.32;
+  const marker=new THREE.Mesh(makeRoughSteleGeo(3767,.43,.84,.22),k.steleMat);
+  marker.position.set(mx,frame.groundAt(mx,mz),mz);
+  marker.rotation.y=-.26;
+  marker.userData.solidRock=true;
+  const ink=makeRedInscriptionMaterial('拔仙台',.69,{color:'#ba2013'});
+  const letters=new THREE.Mesh(new THREE.PlaneGeometry(ink.width,ink.height),ink.material);
+  letters.position.set(0,.42,.124);
+  marker.add(letters);
+  g.add(marker);
+  for(let i=0;i<5;i++) {
+    const w=.18-i*.024;
+    caps.push({x:-2.98,y:deck+.033+i*.06,z:-17.42,sx:w,sy:.084,sz:w,ry:i,color:colors[i]});
+  }
+
+  // Angular, overlapping blocks cover the steep ramp and the rock just
+  // below the rails. Keep the central line of the stairs free of rubble.
+  for(let i=0;i<1760;i++) {
+    const ramp=i<1250;
+    const z=ramp ? -.35-rand()*8.65 : -15.85-rand()*5.3;
+    const x=ramp ? rand()*12-6.2 : rand()*8.8-5.6;
+    if (ramp && Math.abs(x-pathX(z))<.77) continue;
+    if (!ramp && (Math.hypot(x-mx,z-mz)<.48 || (x<-3 && x>-4.5 && z>-17.8))) continue;
+    const w=.12+rand()**2*(ramp ? .51 : .31);
+    caps.push({x,y:frame.groundAt(x,z)-.02,z,sx:w*1.18,sy:w*(.51+rand()*.42),sz:w*.97,
+      rx:rand()*.75,ry:rand()*6.28,rz:(rand()-.5)*1.2,color:colors[Math.floor(rand()*6)]});
+  }
+  for (let i=0;i<1200;i++) {
+    const x=rand()*13-6.5,z=rand()*30-19;
+    if (frame.routeDist(x,z)<1.05 || (Math.abs(x+.13)<.84 && z>4) ||
+      (z>=-11 && Math.abs(x-pathX(z))<.59) || (z<-10.7 && (z>-12 || x<-2.05))) continue;
+    const w=.08+rand()**2*(z<0 && z>-9 ? .52 : .29);
+    caps.push({x,y:frame.groundAt(x,z)+w*.06,z,sx:w,sy:w*.51,sz:w*.75,ry:rand()*6.28,color:colors[i%6]});
+  }
+  // Granite blades protrude through the outside face, below the left rim.
+  for(let i=0;i<620;i++) {
+    const z=7-rand()*26,x=-5.65-rand()*4.3;
+    const y=frame.groundAt(x,z),w=.28+rand()**2*.98;
+    if(y>deck-.82 || frame.routeDist(x,z)<2.5) continue;
+    caps.push({x,y:y-.25*w,z,sx:w*.81,sy:w*2.17,sz:w,rx:rand()*.36,ry:rand()*.9,
+      rz:-.12-rand()*.39,color:colors[Math.floor(rand()*6)]});
+  }
+  g.add(instancedFromItems(ashlar,stonework,stones), instancedFromItems(k.slab,k.rockMat,caps),
+    instancedFromItems(k.box,k.woodMat,timbers), instancedFromItems(k.pebble,k.woodMat,sod),
+    instancedFromItems(k.plane,k.clothMat,ties,false));
   return g;
 }
 
@@ -1006,6 +1996,7 @@ export function buildWaypoints() {
     const knob = new THREE.Mesh(knobGeo, knobMat); knob.position.y = 6.28; g.add(knob);
     const pen = new THREE.Mesh(penGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.65, side: THREE.DoubleSide }));
     pen.position.y = 5.45; pen.scale.setScalar(scale); g.add(pen);
+    g.scale.setScalar(.35);
     return g;
   }
 
@@ -1017,7 +2008,7 @@ export function buildWaypoints() {
   const stoneGeo = makeSculptedRockGeo(901, 0.72, 0);
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f6e69, roughness: 1, flatShading: true });
   const ringSizes = [0.58, 0.70, 0.50, 0.64, 0.56, 0.68, 0.48, 0.60];
-  const RING_R = 2.0, RING_STONES = ringSizes.length;
+  const RING_R = .94, RING_STONES = ringSizes.length;
   const flameSpecs = [
     { radius: 0.68, height: 1.85, color: 0xff4308, dy: 0.92, ox: 0, oz: 0, rz: 0.10 },
     { radius: 0.46, height: 1.38, color: 0xff8c1e, dy: 0.68, ox: 0.36, oz: 0.22, rz: -0.30 },
@@ -1066,7 +2057,7 @@ export function buildWaypoints() {
     const propGroup = new THREE.Group();
     propGroup.name=wp.name;
     propGroup.userData.center=new THREE.Vector3(wp.x,groundY(wp.x,wp.z),wp.z);
-    propGroup.userData.drawRadius=wp.id==='beacon'||wp.id==='summit'?650:wp.kind==='camp'?255:320;
+    propGroup.userData.drawRadius=wp.id==='ao'||wp.id==='beacon'||wp.id==='summit'?650:wp.kind==='camp'?255:320;
     allSites.add(propGroup);
     districts.push(propGroup);
     const isCamp = wp.kind === 'camp';
@@ -1076,13 +2067,24 @@ export function buildWaypoints() {
     if (isCamp) {
       const tangent = routePointByDist(wp.s+8);
       const campX=wp.x+(tangent.z-wp.z)*1.24, campZ=wp.z-(tangent.x-wp.x)*1.24;
-      // 3 顶高山穹顶抗风帐篷（带夜间暖内光）
-      for (let k = 0; k < 3; k++) {
-        const tent = makeAlpineDomeTent(tentColors[(k + Math.abs(Math.round(campX))) % tentColors.length], tentGlowMats);
-        const ang = k * 2.1 + campX * 0.13;
-        const ox = Math.cos(ang) * (5.6 + k * 1.4), oz = Math.sin(ang) * (4.6 + k * 1.4);
-        tent.position.set(campX + ox, groundY(campX + ox, campZ + oz) - 0.08, campZ + oz);
-        tent.rotation.y = ang + Math.PI;
+      // 28 林下单峰帐、34 开阔草甸、39 林缘和 43 木屋外分散营地。
+      const campColors = {
+        camp2900:[0xddd9c2,0x8f9c81], hollow:[0xcf442c,0xdb8325,0x928e55,0x992e36,0xb7404c],
+        saddle:[0x748754,0xab774b], east:[0xcd4730,0x879f55,0xcd4561],
+        shelter:[0xdb354a,0xd14b31,0xb2ab8b],
+      };
+      const palette = campColors[wp.id] || tentColors;
+      for (let k = 0; k < palette.length; k++) {
+        const pyramid = wp.id==='camp2900' && k===0;
+        const tent = makeAlpineDomeTent(palette[k], tentGlowMats, pyramid);
+        tent.scale.setScalar(.56);
+        const ang = k * Math.PI * 2 / palette.length + campX * .13;
+        const ox = Math.cos(ang) * (4 + k * .7), oz = Math.sin(ang) * (3.4 + k * .62);
+        const x=campX+ox, z=campZ+oz;
+        const normal=new THREE.Vector3(groundY(x-1,z)-groundY(x+1,z),2,groundY(x,z-1)-groundY(x,z+1)).normalize();
+        tent.position.set(x,groundY(x,z)-.05,z);
+        tent.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),normal);
+        tent.rotateY(ang+Math.PI);
         propGroup.add(tent);
       }
       const box = new THREE.Mesh(boxGeo, boxMat);
@@ -1094,7 +2096,7 @@ export function buildWaypoints() {
         const ang = si * (Math.PI * 2 / RING_STONES) + 0.35;
         const sx = campX + Math.cos(ang) * RING_R;
         const sz = campZ + Math.sin(ang) * RING_R;
-        const sc = ringSizes[si];
+        const sc = ringSizes[si]*.46;
         const stone = new THREE.Mesh(stoneGeo, stoneMat);
         stone.scale.set(sc, sc * 0.65, sc);
         stone.position.set(sx, groundY(sx, sz) + sc * 0.25, sz);
@@ -1105,11 +2107,11 @@ export function buildWaypoints() {
       const fireY = groundY(campX,campZ) + 0.06;
       flameSpecs.forEach((f, fi) => {
         const flame = new THREE.Mesh(f.geo, flameMats[fi]);
-        flame.position.set(campX + f.ox, fireY + f.dy, campZ + f.oz);
+        flame.position.set(campX + f.ox*.46, fireY + f.dy*.46, campZ + f.oz*.46);
         flame.rotation.z = f.rz;
         propGroup.add(flame);
         noCastShadow.push(flame);
-        fireFlames.push({ mesh: flame, baseY: fireY + f.dy, baseRz: f.rz, phase: campX * 0.37 + fi * 2.1 });
+        fireFlames.push({ mesh: flame, baseY: fireY + f.dy*.46, baseRz: f.rz, phase: campX * 0.37 + fi * 2.1 });
       });
 
       const fireLight = new THREE.PointLight(0xff8a36, 28, 68, 1.6);
@@ -1140,23 +2142,55 @@ export function buildWaypoints() {
 
       const fx = campX + Math.cos(2.0) * 4.3, fz = campZ + Math.sin(2.0) * 4.3;
       const flagPole = new THREE.Mesh(flagPoleGeo, flagPoleMat);
+      flagPole.scale.setScalar(.42);
       flagPole.position.set(fx, groundY(fx, fz), fz);
       propGroup.add(flagPole);
       const pennant = new THREE.Mesh(pennantGeo, pennantMat);
-      pennant.position.set(fx + 0.02, groundY(fx, fz) + 4.8, fz);
+      pennant.scale.setScalar(.42);
+      pennant.position.set(fx + 0.02, groundY(fx, fz) + 4.8*.42, fz);
       pennant.rotation.y = -0.6;
       propGroup.add(pennant);
-      // 山腰石屋：在营地对面加一座可避风的人字顶石屋，帐篷与篝火照旧保留
+      // 放羊寺（原山腰石屋营地）：在草甸缓台对侧布置原木草皮顶木屋、古寺残垣与明代石羊，帐篷与篝火照旧保留
       if (wp.id === 'shelter') {
-        const frame = placeSite(wp, 6.6, 6, 3);
-        const hut = makeShelterHut(frame);
-        hut.position.set(frame.ox, frame.baseY, frame.oz);
-        hut.rotation.y = frame.rot;
-        propGroup.add(hut);
+        const scale = .69;
+        const frame = placeSite(wp, 7.4, 6, 5, scale);
+        const site = makeFangyangTemple(frame);
+        site.scale.setScalar(scale);
+        site.position.set(frame.ox, frame.baseY, frame.oz);
+        site.rotation.y = frame.rot;
+        propGroup.add(site);
       }
-    } else if (wp.id === 'beacon') {
-      const frame = placeSite(wp, 4.8);
-      const tower = makeNavTower(frame);
+    } else if (wp.id === 'plane') {
+      const frame = placeSite(wp, 3.6, 6, 6);
+      const memorial = new THREE.Group();
+      const rand = seededRand(35), blocks = [], k = landmarkKit();
+      for (let i=0; i<115; i++) {
+        const angle=rand()*Math.PI*2, r=Math.sqrt(rand())*1.46;
+        const x=Math.cos(angle)*r, z=Math.sin(angle)*r;
+        const w=.22+rand()*.42;
+        blocks.push({x,z,y:frame.groundAt(x,z)+.84*(1-r/1.46),
+          sx:w,sy:w*.77,sz:w*.96,ry:angle,rz:rand()-.5,hsl:[.095,.11,.48+rand()*.27]});
+      }
+      memorial.add(instancedFromItems(k.boulder,k.rockMat,blocks));
+      addSmallStele(memorial,frame,k,0,0,'山友纪念',.27,1.18,.17,0,.84);
+      memorial.position.set(frame.ox,frame.baseY,frame.oz);
+      memorial.rotation.y=frame.rot;
+      propGroup.add(memorial);
+    } else if (wp.id === 'bonsai') {
+      const frame = placeSite(wp, 5.8, 6, 4);
+      const grove = makeBonsaiGrove(frame);
+      grove.position.set(frame.ox, frame.baseY, frame.oz);
+      grove.rotation.y = frame.rot;
+      propGroup.add(grove);
+    } else if (wp.id === 'meadow') {
+      const frame = placeSite(wp, 6.2, 6, 4);
+      const ledge = makeRidgeOverlookSlab(frame);
+      ledge.position.set(frame.ox, frame.baseY, frame.oz);
+      ledge.rotation.y = frame.rot;
+      propGroup.add(ledge);
+    } else if (wp.id === 'beacon' || wp.id === 'ao') {
+      const frame = placeSite(wp, 5.2, 6, 4);
+      const tower = wp.id === 'beacon' ? makeOldTower(frame) : makeNavTower(frame);
       tower.position.set(frame.ox, frame.baseY - 0.04, frame.oz);
       tower.rotation.y = frame.rot;
       propGroup.add(tower);
@@ -1173,7 +2207,7 @@ export function buildWaypoints() {
       site.rotation.y = frame.rot;
       propGroup.add(site);
     } else if (wp.id === 'thunder') {
-      const frame = placeSite(wp, 5.3, 6, 4);
+      const frame = placeSite(wp, 5.8, 6, 4);
       const site = makeThunderRuins(frame);
       site.position.set(frame.ox, frame.baseY - 0.03, frame.oz);
       site.rotation.y = frame.rot;
@@ -1185,11 +2219,31 @@ export function buildWaypoints() {
       field.rotation.y = frame.rot;
       propGroup.add(field);
     } else if (wp.id === 'summit') {
-      const frame = placeSite(wp, 5.9, 6, 4);
+      const frame = siteFrame(SUMMIT_FRAME.x, SUMMIT_FRAME.z, SUMMIT_FRAME.yaw);
       const mon = makeSummitMonument(frame);
       mon.position.set(frame.ox, frame.baseY, frame.oz);
       mon.rotation.y = frame.rot;
       propGroup.add(mon);
+    } else if (wp.id === 'highGate') {
+      const frame = placeSite(wp, 7.6, 6, 7);
+      const temple = makeDawengongTemple(frame);
+      temple.position.set(frame.ox, frame.baseY, frame.oz);
+      temple.rotation.y = frame.rot;
+      propGroup.add(temple);
+    } else if (wp.id === 'mingxing') {
+      const frame = placeSite(wp, -7.2, 6, 6);
+      const grotto = makeMingxingGrotto(frame);
+      grotto.position.set(frame.ox, frame.baseY, frame.oz);
+      grotto.rotation.y = frame.rot;
+      propGroup.add(grotto);
+    } else if (wp.id === 'forest') {
+      const scale = .64;
+      const frame = placeSite(wp, 8.2, 6, 6, scale);
+      const temple = makePinganCourtyard(frame);
+      temple.scale.setScalar(scale);
+      temple.position.set(frame.ox, frame.baseY, frame.oz);
+      temple.rotation.y = frame.rot;
+      propGroup.add(temple);
     } else if (!isLake && !['start','exit'].includes(wp.kind) && wp.id!=='brook') {
       const isPeak = wp.kind === 'peak';
       const flag = makeFlag(isPeak ? 0xffd93d : 0xc0392b, isPeak ? 1.45 : 1.05);
@@ -1210,7 +2264,16 @@ export function buildWaypoints() {
 
     // 大爷海高山段里程碑
     if (isLake) {
-      const waterGeo = new THREE.PlaneGeometry(28, 28, 1, 1);
+      // Extend under dry ground to hide LOD seams. UVs retain the unit disc,
+      // giving the shader a shore gradient without a second coastline formula.
+      const waterGeo = new THREE.CircleGeometry(1, 160);
+      const rim = waterGeo.attributes.position;
+      for (let i = 1; i < rim.count; i++) {
+        const x = rim.getX(i), y = rim.getY(i);
+        const r = shoreRadius(Math.atan2(-y, x)) + 1.5;
+        rim.setXY(i, x * r, y * r);
+      }
+      waterGeo.computeBoundingSphere();
       const waterMat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide,
         uniforms: {
@@ -1245,14 +2308,11 @@ export function buildWaypoints() {
                  + sin((p.x + p.y) * 0.72 + t * 0.75) * 0.20;
           }
           void main() {
-            vec2 p = vUv * 28.0 - 14.;
-            float a=atan(-p.y,p.x);
-            float shoreR=10.3+1.23*sin(2.*a-.9)+.73*cos(3.*a+.3)+.49*sin(5.*a)+.28*cos(9.*a-.4);
+            vec2 p = vWorld.xz - vec2(${LAKE_CENTER.x.toFixed(1)}, ${LAKE_CENTER.z.toFixed(1)});
+            p += .62 * sin(p.yx*.91 + sin(p*.6)) + .18 * cos(p.yx*2.38 + uTime*.57);
             float ripples = wave(p*vec2(1.7,5.2)+sin(p.yx),uTime*1.7)*.22
                           + wave(p*vec2(4.,10.7),uTime*2.)*.12;
-            float r = length(p) + ripples + 10.3 - shoreR;
-            float edge = 1.0 - smoothstep(10.6,11.4,r);
-            if (edge <= 0.002) discard;
+            float r = length(vUv * 2. - 1.) + ripples * .012;
             float h = wave(p, uTime) * 0.5 + wave(p * 2.2 + vec2(3.0, 1.0), uTime * 1.55) * 0.24;
             float dx = cos(p.x * 1.05 + uTime * 0.9) * 0.47 + cos((p.x + p.y) * 0.72 + uTime * 0.75) * 0.14;
             float dz = cos(p.y * 1.45 - uTime * 1.15) * 0.50 + cos((p.x + p.y) * 0.72 + uTime * 0.75) * 0.14;
@@ -1263,8 +2323,8 @@ export function buildWaypoints() {
             float fresnel = pow(1.0 - max(dot(V, n), 0.0), 3.2);
             float spec = pow(max(dot(H, n), 0.0), 96.0) * smoothstep(0.0, 0.2, L.y);
             float daylight = .05 + .95 * smoothstep(-.18,.28,L.y);
-            vec3 deep = mix(vec3(.003,.025,.081),vec3(.008,.184,.211),smoothstep(4.7,11.,r + h*.6)) * daylight;
-            vec3 reflection=uSkyColor*.59;
+            vec3 deep = mix(vec3(.002,.071,.094),vec3(.056,.149,.142),smoothstep(.79,.96,r + h*.028)) * daylight;
+            vec3 reflection=uSkyColor*.39;
             if(uReflection>0.){
               vec4 clip=uMirrorMatrix*vec4(vWorld,1.);
               vec2 uv=.5+.5*clip.xy/clip.w;
@@ -1273,17 +2333,17 @@ export function buildWaypoints() {
               vec3 mirrored=texture2D(uMirror,uv+warp*smoothstep(.0,.04,border)).rgb;
               reflection=mix(reflection,mirrored*vec3(.7,.86,1.),uReflection);
             }
-            vec3 col = mix(deep * (.94+h*.11), reflection, .046 + fresnel*.76 + uReflection*.104);
-            col += vec3(1.0, 0.95, 0.86) * spec * 0.85 * (1.0 - uStorm * 0.85);
-            float shore = smoothstep(8.,12.,r+h);
+            vec3 col = mix(deep * (.94+h*.11), reflection, .025 + fresnel*.69 + uReflection*.085);
+            col += vec3(1.0, 0.95, 0.86) * spec * 0.16 * (1.0 - uStorm * 0.85);
+            float shore = smoothstep(.88,.99,r+h*.018);
             col += (vec3(.09,.185,.165)*shore + uSkyColor * pow(max(0.,ripples*2.9),5.)*.18)*daylight;
             // Wind leaves fractured plates of pale ice in the sheltered crescent.
             float cell = sin(p.x*1.8+.66*sin(p.y)) + cos(p.y*1.7+.5*p.x) + .51*sin(p.y*3.8-p.x);
-            float frost = smoothstep(5.7,7.7, r+cell*.58+uStorm*.38) * smoothstep(-3.,5.,p.x-p.y*.4);
+            float frost = smoothstep(.96,1.02,r+cell*.013+uStorm*.19) * smoothstep(-3.,5.,p.x-p.y*.4);
             vec3 shelf = vec3(.31,.47,.55)*daylight*(.98+.08*cell);
             shelf += .32*daylight*(1.-smoothstep(.0,.11,abs(cell)));
             col = mix(col,shelf,frost*.91);
-            float alpha = edge * (0.91 + 0.08 * clamp(h * 0.5 + 0.5, 0.0, 1.0));
+            float alpha = .99 - shore * .36;
             gl_FragColor = vec4(col, alpha * (1.0 - uStorm * 0.12));
             #include <colorspace_fragment>
           }`,
@@ -1299,33 +2359,45 @@ export function buildWaypoints() {
       // 环湖冰碛卵石带
       const shoreRand = seededRand(20260609);
       const shoreRockGeo = makeSculptedRockGeo(902, 0.65, 1);
-      const shoreRockMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xb1b5bd, roughness: 0.94, flatShading: true });
-      for (let i = 0; i < 32; i++) {
-        const ang = (i / 32) * Math.PI * 2 + (shoreRand() - 0.5) * 0.22;
-        const rad = shoreRadius(ang) + shoreRand() * 3.1;
-        const rx = LAKE_CENTER.x + Math.cos(ang) * rad;
-        const rz = LAKE_CENTER.z + Math.sin(ang) * rad;
-        const ry = groundY(rx, rz);
-        const s = 0.22 + shoreRand() ** 2 * 1.45;
-        const rk = new THREE.Mesh(shoreRockGeo, shoreRockMat);
-        rk.scale.set(s * 1.15, s * 0.68, s);
-        rk.position.set(rx, ry - s * 0.058, rz);
-        rk.rotation.set(shoreRand() * 0.5, shoreRand() * Math.PI * 2, shoreRand() * 0.5);
-        rk.userData.solidRock = true;
-        if (routeDistance(rx, rz) > 1.15 * s + .65) propGroup.add(rk);
+      const shoreRockMat = new THREE.MeshStandardMaterial({ map: stone, color: 0xf4f5f6, roughness: 0.94, flatShading: true });
+      const stones = [];
+      for (let i = 0; i < 1910; i++) {
+        const talus = i >= 600;
+        const ang = !talus ? shoreRand() * Math.PI * 2 :
+          i < 1150 ? 2.18 + shoreRand() * 1.2 : .25 - shoreRand() * 1.43;
+        const offset = shoreRand() ** 1.4 * (talus ? 12 : 1.9) - .48;
+        const {x,z} = lakePoint(ang, offset);
+        const size = .055 + shoreRand() ** 2 * (talus ? .48 + .07 * offset : .2);
+        if (routeDistance(x,z) < size + 1.3) continue;
+        stones.push({x,z,y:groundY(x,z)-size*.065,sx:size*1.2,sy:size*.85,sz:size,
+          rx:shoreRand()*.7,ry:shoreRand()*6.28,rz:shoreRand()*.54,
+          hsl:[.09,.045,.68+shoreRand()*.3]});
       }
+      // Fissured granite behind the station softens the cut into the shelf.
+      for (let i = 0; i < 158; i++) {
+        const angle = .18 + shoreRand() * .68;
+        const offset = 7.45 + 4.2 * shoreRand();
+        const {x,z} = lakePoint(angle,offset);
+        const width = .32 + shoreRand() ** 2 * 1.3;
+        if (routeDistance(x,z) < width + 2.2) continue;
+        stones.push({x,z,y:groundY(x,z)-.12,sx:width,sy:width*(1.9+shoreRand()*2.4),sz:width*.78,
+          rx:shoreRand()*.36,ry:-angle,rz:-.16+shoreRand()*.32,hsl:[.58,.038,.62+shoreRand()*.23]});
+      }
+      const blocks = instancedFromItems(shoreRockGeo, shoreRockMat, stones.filter(s => s.sy > .38), false);
+      blocks.userData.solidRock = true;
+      propGroup.add(blocks, instancedFromItems(stoneGeo, shoreRockMat, stones.filter(s => s.sy <= .38), false));
 
-      // 大爷海东南来路干岸（wp.x, wp.z）的粗粝石碑（原文无清晰照片，沿用拔仙台红漆刻字风格）
-      const steleX = wp.x - 3.6, steleZ = wp.z + 2.3;
+      // 大爷海干岸（wp.x, wp.z）的粗粝石碑（避开主步道，沿用拔仙台红漆刻字风格）
+      const steleX = wp.x - 4.5, steleZ = wp.z + 5.2;
       const steleY = groundY(steleX, steleZ);
       const kit = landmarkKit();
       const lakeGroup = new THREE.Group();
       lakeGroup.position.set(steleX, steleY, steleZ);
-      lakeGroup.rotation.y = 0.65;
-      const lakeW = 0.95, lakeH = 1.62, lakeD = 0.3;
+      lakeGroup.rotation.y = Math.atan2(wp.x-steleX, wp.z-steleZ);
+      const lakeW = .78, lakeH = 1.22, lakeD = .29;
       const lakeStele = new THREE.Mesh(makeRoughSteleGeo(20261209, lakeW, lakeH, lakeD), kit.steleMat);
       lakeStele.position.y = 0.24;
-      const lakeInk = makeRedInscriptionMaterial(wp.name, 1.16, { cell: 230 });
+      const lakeInk = makeRedInscriptionMaterial(wp.name, .82, { cell: 230 });
       const lakeLetters = new THREE.Mesh(new THREE.PlaneGeometry(lakeInk.width, lakeInk.height), lakeInk.material);
       lakeLetters.position.set(0, lakeH * 0.57, lakeD * 0.5 + 0.024);
       lakeStele.add(lakeLetters);
@@ -1344,20 +2416,38 @@ export function buildWaypoints() {
       propGroup.add(lakeGroup);
     }
 
+    const labelText = wp.alias ? `${wp.name}（${wp.alias}）` : wp.name;
     const label = makeTextSprite({
-      text: wp.name, sub: `${wp.alt} m`,
-      color: wp.kind === 'peak' ? '#ffe08a' : wp.kind === 'camp' ? '#ffc785' : '#e6eef6',
-      bg: 'rgba(10,22,31,0.70)', border: null, width: 282, height: 104,
-      font: '600 38px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+      text: labelText, sub: `${wp.alt} m`,
+      color: wp.kind === 'peak' ? '#ffe08a' : wp.kind === 'camp' ? '#ffc785' : wp.id === 'mingxing' ? '#ffe6b8' : '#e6eef6',
+      bg: 'rgba(10,22,31,0.70)', border: null, width: wp.alias ? 340 : 282, height: 104,
+      font: `${wp.alias ? '600 34px' : '600 38px'} "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`,
       subFont: '400 28px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
       worldScale: 0.55,
     });
-    const labelY = (isLake ? waterY + 5.2 : y + (isCamp ? 5.4 : wp.id === 'beacon' ? 11.8 : 7.6));
+    const labelY = (isLake ? waterY + 5.2 : y + (isCamp ? 5.4 : wp.id === 'ao' ? 10 : 7.6));
     const lx = isLake ? LAKE_CENTER.x : wp.x;
     const lz = isLake ? LAKE_CENTER.z : wp.z;
     label.position.set(lx, labelY, lz);
     label.userData.aspect = label.scale.x / label.scale.y;
     label.userData.worldPos = new THREE.Vector3(lx, labelY, lz);
+    labelGroup.add(label);
+  }
+  // 辅助地形点只显示地名，主航点负责盖章。
+  for (const sc of SCENIC_LANDMARKS) {
+    const y = groundY(sc.x, sc.z);
+    const label = makeTextSprite({
+      text: sc.alias ? `${sc.name}（${sc.alias}）` : sc.name,
+      sub: `${sc.alt} m`,
+      color: '#ffe6b8',
+      bg: 'rgba(10,22,31,0.72)', border: null, width: 340, height: 104,
+      font: '600 34px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+      subFont: '400 28px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+      worldScale: 0.55,
+    });
+    label.position.set(sc.x, y + 7.4, sc.z);
+    label.userData.aspect = label.scale.x / label.scale.y;
+    label.userData.worldPos = new THREE.Vector3(sc.x, y + 7.4, sc.z);
     labelGroup.add(label);
   }
   const propGroup = allSites;
@@ -1370,6 +2460,7 @@ export function buildWaypoints() {
 // 用最近线段而非稀疏采样点控制主路净距。
 function clearing(x,z) {
   return Math.hypot(x-byId.village.x,z-byId.village.z)<52 ||
+    Math.hypot(x-byId.summit.x,z-byId.summit.z)<16 ||
     Math.hypot(x-byId.exit.x,z-byId.exit.z)<48 ||
     Math.hypot(x-byId.brook.x,z-byId.brook.z)<23 ||
     Math.hypot(x-byId.fields.x,z-byId.fields.z)<31;
@@ -1420,13 +2511,21 @@ export function buildRocks() {
         *smoothstep(155.,215.,vAlpine.y+crust.r*16.);
       vec3 granite=diffuseColor.rgb*mix(.74,1.34,crust.a);
       vec3 dust=vec3(.65,.74,.85)*(.58+.48*grain.a+.19*crust.g);
-      diffuseColor.rgb=mix(granite,dust,.78*topIce);
+      float coverage=(.21+.57*uTempest)*topIce;
+      if (uRoam>.5) {
+        float surfaceAlt=vAlpine.y*8.+2000.-plane.z*108.+uTempest*210.;
+        coverage=smoothstep(3210.,3760.,surfaceAlt)*smoothstep(.48,1.08,plane.y+coverNoise);
+      }
+      diffuseColor.rgb=mix(granite,dust,coverage);
     `);
   };
   const N = 5200, HIGH_N = 2050;
   const keyWps = ['scree','scree','array','pyramid','plane','summit'].map(id=>byId[id]);
 
   const itemsA = [], itemsB = [];
+  // Keep the original sampling exclusion for compatibility with the seeded
+  // boulder distribution. Actual placement is clipped against the new bank.
+  const seedCenter = {x:1848,z:565};
   let placed = 0, guard = 0, trailGuard = 0;
   while (placed < HIGH_N && guard < 60000) {
     guard++;
@@ -1435,7 +2534,7 @@ export function buildRocks() {
     const rad = Math.sqrt(rand()) * (placed < 900 ? 85 : 310);
     const x = k.x + Math.cos(ang) * rad, z = k.z + Math.sin(ang) * rad;
     // 避开大爷海湖心
-    if (Math.hypot(x - LAKE_CENTER.x, z - LAKE_CENTER.z) < 16) continue;
+    if (Math.hypot(x - seedCenter.x, z - seedCenter.z) < 16) continue;
     const gy = groundY(x, z);
     const alt = gy * ALT_SCALE + 2000;
     if (alt < 3050 || alt > 3680) continue;
@@ -1461,7 +2560,7 @@ export function buildRocks() {
     const p = ROUTE_SAMPLES[Math.floor(rand() * ROUTE_SAMPLES.length)];
     const ang = rand() * Math.PI * 2, rad = 4 + rand() * 31;
     const x = p[0] + Math.cos(ang) * rad, z = p[2] + Math.sin(ang) * rad;
-    if (Math.hypot(x - LAKE_CENTER.x, z - LAKE_CENTER.z) < 16) continue;
+    if (Math.hypot(x - seedCenter.x, z - seedCenter.z) < 16) continue;
     const gy = groundY(x, z);
     const alt = gy * ALT_SCALE + 2000;
     if (alt < 2000 || alt > 3800) continue;
@@ -1480,11 +2579,51 @@ export function buildRocks() {
     placed++;
   }
 
+  // Keep all three story figures clear of procedural rock clusters on every preset.
+  const tentAreas = WAYPOINTS.filter(w=>w.kind==='camp').map(w=>{
+    const a=routePointByDist(w.s+8);
+    return {x:w.x+(a.z-w.z)*1.24,z:w.z-(a.x-w.x)*1.24};
+  });
+  const figures = STORY_NODES.filter(n => n.kind.startsWith('figure'));
+  function supportedRock({x, z, sx, sy, sz, attached}) {
+    // Only attached rock fins can stand on a cliff. Sample at the scale
+    // of the footing so a small ledge cannot support a large loose block.
+    const span = Math.max(sx, sz);
+    if (attached || span < .42 || sy >= 2.25*span) return true;
+    const r = Math.min(2.5, Math.max(1, span));
+    const dx = groundY(x+r, z) - groundY(x-r, z);
+    const dz = groundY(x, z+r) - groundY(x, z-r);
+    return Math.hypot(dx, dz) <= 2*r*.7;
+  }
   const fillInst = (geo, items) => {
+    // Filter after generation to preserve the random sequence elsewhere.
+    // Keep the water, the narrow terrace and the doors clear of boulders.
+    items = items.filter(it => lakeShoreDistance(it.x,it.z) >
+      (it.x > LAKE_CENTER.x && it.z > LAKE_CENTER.z ? 7 : 4.9) + Math.max(it.sx,it.sz));
+    // Keep randomly distributed solid boulders off the two courts and steps.
+    items = items.filter(it => {
+      if (Math.abs(it.x-SUMMIT_FRAME.x)>32 || Math.abs(it.z-SUMMIT_FRAME.z)>32) return true;
+      const {u,v}=summitLocal(it.x,it.z);
+      const margin=Math.max(it.sx,it.sz)*.6;
+      return Math.abs(u)>5.4+margin || v < -19-margin || v>10+margin;
+    });
+    items = items.filter(it => !(it.sy>.18 && tentAreas.some(n=>
+      Math.hypot(it.x-n.x,it.z-n.z)<8+Math.max(it.sx,it.sz))) && !figures.some(n =>
+      Math.hypot(it.x-n.x,it.z-n.z) < 1.15 + 1.4*Math.max(it.sx,it.sy,it.sz)));
+    items = items.filter(supportedRock);
     const inst = new THREE.InstancedMesh(geo, mat, items.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     const c = new THREE.Color();
     items.forEach((it, i) => {
+      // Keep attached ribs tall. Reduce free-standing boulders about their
+      // ground contact, including the clustered blocks on the stone sea.
+      const span = Math.max(it.sx, it.sz);
+      if (!it.attached && span > 1.1 && it.sy < 2.25 * span) {
+        const factor = .44 + .56 * (1 - smoothstep(1.1, 2.8, span));
+        const y = groundY(it.x, it.z);
+        const inset = Math.min(it.y - y, -.32 * it.sy);
+        it = {...it, y: y + inset * factor, sx: it.sx * factor, sy: it.sy * factor, sz: it.sz * factor};
+      }
       e.set(it.rx, it.ry, it.rz,'YXZ'); q.setFromEuler(e);
       v.set(it.x, it.y, it.z); sc.set(it.sx, it.sy, it.sz);
       m.compose(v, q, sc);
@@ -1515,7 +2654,7 @@ export function buildRocks() {
       const w=scale*(.4+rand()*.85),h=w*(.8+rand()*1.82);
       const t=(j-n*.5)*scale*.93;
       const px=x+t*alongX+rand()*1.4,pz=z+t*alongZ+rand()*1.4;
-      if(routeDistance(px,pz)<w*1.65+4||Math.hypot(px-LAKE_CENTER.x,pz-LAKE_CENTER.z)<15+w*1.25)continue;
+      if(routeDistance(px,pz)<w*1.65+4||Math.hypot(px-seedCenter.x,pz-seedCenter.z)<15+w*1.25)continue;
       ribs.push({x:px,y:groundY(px,pz)-h*.31,z:pz,sx:w*1.3,sy:h,sz:w*.71,
         rx:-.23+rand()*.65,ry:a+rand()*.58,rz:-.35+rand()*.72,
         hue:.58+rand()*.07,sat:.035+rand()*.075,lit:.32+rand()*.21});
@@ -1525,23 +2664,355 @@ export function buildRocks() {
    const p=ROUTE_SAMPLES[Math.floor(rand()*ROUTE_SAMPLES.length)];
    outcrop(p[0]+(rand()-.5)*550,p[2]+(rand()-.5)*550,1.5+rand()*5.5);
   }
-  for(const [anchor,extent,count,scale] of [[byId.scree,68,137,2.6],[byId.array,49,47,3.6],[LAKE_CENTER,85,49,4.5],[byId.pyramid,51,31,3.4]]){
+  for(const [anchor,extent,count,scale] of [[byId.scree,68,137,2.6],[byId.array,49,47,3.6],[seedCenter,85,49,4.5],[byId.pyramid,51,31,3.4]]){
     for(let i=0;i<count;i++){
       const angle=rand()*6.283,dist=16+rand()*extent;
       outcrop(anchor.x+Math.cos(angle)*dist,anchor.z+Math.sin(angle)*dist,scale*(.4+.87*rand()),true);
     }
   }
-  // The nine stone fields read as shelves of broken granite, with a thin
-  // footpath left open along the spine. They share the existing rock batches.
-  for(let i=0;i<1720;i++){
-    const s=byId.scree.s-163+rand()*251;
+  // Dedicated RNG for localized landform boulder/scree placement so shared RNG stays untouched:
+  // 1) 九重石海: broad downslope discontinuous scree bands with irregular angular blocks & crevices
+  // 2) 梁一/梁二: jagged left bedrock cliff outcrops (leaving right smooth scree flank clean)
+  // 3) 金字塔: rough left shoulder & NW bastion crags (leaving right long scree chute sleek)
+  const zRand=seededRand(20261224);
+  const screeMinX = byId.scree.x - 88;
+  const pyrBastionX = byId.pyramid.x - 50, pyrBastionZ = byId.pyramid.z - 52;
+  let screePlaced=0, screeGuard=0;
+  while(screePlaced<2700 && screeGuard<22000){
+    screeGuard++;
+    // Spread across the whole broad 九重石海 dome/slope, NOT a narrow road-hugging strip
+    const s=byId.scree.s-86+zRand()*225;
     const a=routePointByDist(s),b=routePointByDist(s+1);
-    const gap=(rand()<.5?-1:1)*(2.58+rand()**1.65*23);
-    const w=.28+Math.abs(gap)*.052+rand()*.91;
-    const x=a.x+(b.z-a.z)*gap,z=a.z-(b.x-a.x)*gap;
-    if(routeDistance(x,z)<2+w*1.45)continue;
-    ribs.push({x,z,y:groundY(x,z)-w*.16,sx:w*1.28,sy:w*(.4+.52*rand()),sz:w,
-      rx:(rand()-.5)*.67,ry:rand()*1.6,rz:rand()*.52-.1,hue:.59,sat:.038,lit:.19+rand()*.30});
+    const dx=b.x-a.x,dz=b.z-a.z,dl=Math.hypot(dx,dz)||1;
+    const rx=-dz/dl,rz=dx/dl;
+    const side=(zRand()<.5?-1:1)*(4.0+Math.pow(zRand(),0.78)*108);
+    const x=a.x+rx*side+(zRand()-.5)*4.5;
+    const z=a.z+rz*side+(zRand()-.5)*4.5;
+    // Keep approach saddle clear of dense stone-field blocks
+    if(x<screeMinX)continue;
+    const band=screeBandVal(x,z);
+    // Cluster boulders inside the light-gray scree bands; leave dark vegetation streaks mostly open
+    if(band<-0.06 && zRand()<0.88)continue;
+    // Irregular clustered blocks with natural dark crevices (no uniform grid or flat steps)
+    const cluster=vnoise(x*0.14+3.7,z*0.14+9.1);
+    if(cluster<0.30 && zRand()<0.65)continue;
+    const w=0.42+Math.pow(zRand(),1.45)*2.55;
+    if(routeDistance(x,z)<2.8+w*1.55)continue;
+    const gy=groundY(x,z);
+    const nx=(groundY(x+1.6,z)-groundY(x-1.6,z))/3.2;
+    const nz=(groundY(x,z+1.6)-groundY(x,z-1.6))/3.2;
+    const isSlab=zRand()<0.46;
+    const sx=w*(isSlab?1.32:1.05)*(0.82+zRand()*0.44);
+    const sy=w*(isSlab?0.34+zRand()*0.32:0.55+zRand()*0.52);
+    const sz=w*(0.78+zRand()*0.52);
+    const lit=0.29+zRand()*0.30+(band>0.35?0.06:0);
+    const cool=zRand()<0.74;
+    ribs.push({x,z,y:gy-sy*0.42,sx,sy,sz,
+      rx:Math.atan2(nz,1)+(zRand()-.5)*0.68,
+      ry:zRand()*Math.PI*2,
+      rz:-Math.atan2(nx,1)+(zRand()-.5)*0.62,
+      hue:cool?0.58+zRand()*0.05:0.13+zRand()*0.06,
+      sat:cool?0.025+zRand()*0.035:0.06+zRand()*0.06,
+      lit});
+    screePlaced++;
+  }
+  // Close-range angular granite slabs & irregular block clusters with dark crevices along 九重石海 scree bands
+  let closePlaced=0, closeGuard=0;
+  while(closePlaced<1550 && closeGuard<9500){
+    closeGuard++;
+    const s=byId.scree.s-80+zRand()*195;
+    const a=routePointByDist(s),b=routePointByDist(s+1);
+    const dx=b.x-a.x,dz=b.z-a.z,dl=Math.hypot(dx,dz)||1;
+    const rx=-dz/dl,rz=dx/dl;
+    const side=(zRand()<.5?-1:1)*(1.4+Math.pow(zRand(),1.4)*21);
+    const x=a.x+rx*side+(zRand()-.5)*3.2;
+    const z=a.z+rz*side+(zRand()-.5)*3.2;
+    if(x<screeMinX+3)continue;
+    const band=screeBandVal(x,z);
+    if(band<-0.08 && zRand()<0.84)continue;
+    // Create clustered groups with dark crevice gaps (not a uniform road-hugging fringe)
+    if(vnoise(x*0.24+1.3,z*0.24+5.9)<0.36)continue;
+    const w=0.34+Math.pow(zRand(),1.2)*0.84;
+    if(routeDistance(x,z)<1.02+w*1.42)continue;
+    const gy=groundY(x,z);
+    const nx=(groundY(x+1.2,z)-groundY(x-1.2,z))/2.4;
+    const nz=(groundY(x,z+1.2)-groundY(x,z-1.2))/2.4;
+    const isSlab=zRand()<0.55;
+    const sx=w*(isSlab?1.38:1.08)*(0.85+zRand()*0.38);
+    const sy=w*(isSlab?0.32+zRand()*0.26:0.50+zRand()*0.38);
+    const sz=w*(0.80+zRand()*0.48);
+    const cool=zRand()<0.70;
+    ribs.push({x,z,y:gy-sy*0.44,sx,sy,sz,
+      rx:Math.atan2(nz,1)+(zRand()-.5)*0.58,
+      ry:zRand()*Math.PI*2,
+      rz:-Math.atan2(nx,1)+(zRand()-.5)*0.54,
+      hue:cool?0.58+zRand()*0.05:0.16+zRand()*0.06,
+      sat:cool?0.025+zRand()*0.03:0.08+zRand()*0.07,
+      lit:0.32+zRand()*0.28});
+    closePlaced++;
+  }
+  // 梁一/梁二: jagged dark bedrock cliff crags along the steep left (-side) edge
+  for(let i=0;i<150;i++){
+    const s=byId.plane.s+115+zRand()*390;
+    const a=routePointByDist(s),b=routePointByDist(s+1);
+    const dx=b.x-a.x,dz=b.z-a.z,dl=Math.hypot(dx,dz)||1;
+    const rx=-dz/dl,rz=dx/dl;
+    const off=-(6.2+Math.pow(zRand(),1.15)*26);
+    const x=a.x+rx*off,z=a.z+rz*off;
+    const w=1.05+zRand()*2.55;
+    if(routeDistance(x,z)<3.2+w*1.5)continue;
+    ribs.push({x,z,y:groundY(x,z)-w*0.35,sx:w*1.25,sy:w*(0.85+zRand()*1.15),sz:w*0.78,
+      rx:(zRand()-.5)*0.55,ry:Math.atan2(dz,dx)+(zRand()-.5)*0.75,rz:(zRand()-.5)*0.6,
+      hue:0.59+zRand()*0.04,sat:0.035,lit:0.20+zRand()*0.20});
+  }
+  // 金字塔: coarse rock crags on the shorter left (-side) shoulder and NW neighbor bastion
+  for(let i=0;i<120;i++){
+    const onBastion=i<46;
+    let x,z,w;
+    if(onBastion){
+      const ang=zRand()*Math.PI*2,rad=4+Math.sqrt(zRand())*32;
+      x=pyrBastionX+Math.cos(ang)*rad;z=pyrBastionZ+Math.sin(ang)*rad;
+      w=1.2+zRand()*2.6;
+    }else{
+      const s=byId.pyramid.s-110+zRand()*185;
+      const a=routePointByDist(s),b=routePointByDist(s+1);
+      const dx=b.x-a.x,dz=b.z-a.z,dl=Math.hypot(dx,dz)||1;
+      const rx=-dz/dl,rz=dx/dl;
+      const off=-(7.5+Math.pow(zRand(),0.95)*42);
+      x=a.x+rx*off;z=a.z+rz*off;
+      w=0.95+zRand()*2.25;
+    }
+    if(routeDistance(x,z)<3.2+w*1.5)continue;
+    ribs.push({x,z,y:groundY(x,z)-w*0.34,sx:w*1.2,sy:w*(0.72+zRand()*0.95),sz:w*0.85,
+      rx:(zRand()-.5)*0.5,ry:zRand()*Math.PI*2,rz:(zRand()-.5)*0.5,
+      hue:0.58+zRand()*0.05,sat:0.03+zRand()*0.04,lit:0.23+zRand()*0.22});
+  }
+  // 拔仙台 SE 陡崖/刀脊 + 大爷海 SE 冰斗岩壁 + 北坡西线（大文公庙/明星寺陡崖/溪谷）专用岩块
+  // 独立 RNG 保证前段岩石分布与旧版完全一致
+  const nsRockRand = seededRand(20261226);
+  // 1) 拔仙台东南陡崖与刀脊岩块（对照航拍 20/22/24/25）
+  for (let i = 0; i < 85; i++) {
+    const ang = -0.15 + nsRockRand() * 1.85; // E -> SE -> S
+    const dist = 16 + nsRockRand() * 68;
+    const x = byId.summit.x + Math.cos(ang) * dist, z = byId.summit.z + Math.sin(ang) * dist;
+    const w = 1.4 + nsRockRand() * 3.4;
+    if (routeDistance(x, z) < 3.6 + w * 1.55 || dist < 20) continue;
+    ribs.push({
+      x, z, y: groundY(x, z) - w * 0.36, sx: w * 1.35, sy: w * (0.9 + nsRockRand() * 1.3), sz: w * 0.82,
+      rx: (nsRockRand() - 0.5) * 0.45, ry: ang + (nsRockRand() - 0.5) * 0.6, rz: (nsRockRand() - 0.5) * 0.45,
+      hue: 0.59 + nsRockRand() * 0.04, sat: 0.03, lit: 0.24 + nsRockRand() * 0.22,
+    });
+  }
+  // 2) 大爷海东南冰斗陡崖岩块（对照 09a/47）
+  for (let i = 0; i < 55; i++) {
+    const ang = 0.25 + nsRockRand() * 1.95; // SE -> S
+    const dist = 20 + nsRockRand() * 52;
+    const x = seedCenter.x + Math.cos(ang) * dist, z = seedCenter.z + Math.sin(ang) * dist;
+    const w = 1.3 + nsRockRand() * 2.9;
+    if (routeDistance(x, z) < 3.6 + w * 1.55 || Math.hypot(x - seedCenter.x, z - seedCenter.z) < 17 + w) continue;
+    ribs.push({
+      x, z, y: groundY(x, z) - w * 0.36, sx: w * 1.3, sy: w * (0.85 + nsRockRand() * 1.15), sz: w * 0.85,
+      rx: (nsRockRand() - 0.5) * 0.45, ry: nsRockRand() * Math.PI * 2, rz: (nsRockRand() - 0.5) * 0.45,
+      hue: 0.58 + nsRockRand() * 0.05, sat: 0.03, lit: 0.22 + nsRockRand() * 0.2,
+    });
+  }
+  // 3) 明星寺背后西侧陡崖花岗岩壁（对照 44_明星寺_土坯房）
+  const mxNode = byId.mingxing || SCENIC_LANDMARKS.find(sc => sc.id === 'mingxing');
+  if (mxNode) {
+    for (let i = 0; i < 60; i++) {
+      const s = mxNode.s - 34 + nsRockRand() * 68;
+      const a = routePointByDist(s), b = routePointByDist(s + 1);
+      const dx = b.x - a.x, dz = b.z - a.z, dl = Math.hypot(dx, dz) || 1;
+      const rx = -dz / dl, rz = dx / dl;
+      const off = -(12.5 + nsRockRand() * 34); // west (-sd) uphill cliff
+      const x = a.x + rx * off, z = a.z + rz * off;
+      const w = 1.4 + nsRockRand() * 3.1;
+      if (routeDistance(x, z) < 4.5 + w * 1.5 || Math.hypot(x - mxNode.x, z - mxNode.z) < 10.5) continue;
+      ribs.push({
+        x, z, y: groundY(x, z) - w * 0.35, sx: w * 1.3, sy: w * (0.9 + nsRockRand() * 1.25), sz: w * 0.85,
+        rx: (nsRockRand() - 0.5) * 0.4, ry: Math.atan2(dz, dx) + (nsRockRand() - 0.5) * 0.7, rz: (nsRockRand() - 0.5) * 0.4,
+        hue: 0.11 + nsRockRand() * 0.05, sat: 0.05, lit: 0.28 + nsRockRand() * 0.22,
+      });
+    }
+  }
+  // 4) 大文公庙—归途垭口高山乱石 + 溪谷木桥峡谷两侧岩壁（对照 bykeer 6/27）
+  for (let i = 0; i < 90; i++) {
+    const upper = i < 45;
+    const s = upper
+      ? byId.highGate.s - 30 + nsRockRand() * (byId.divide.s - byId.highGate.s + 65)
+      : byId.rest.s + 30 + nsRockRand() * (byId.fields.s - byId.rest.s - 50);
+    const a = routePointByDist(s), b = routePointByDist(s + 1);
+    const dx = b.x - a.x, dz = b.z - a.z, dl = Math.hypot(dx, dz) || 1;
+    const rx = -dz / dl, rz = dx / dl;
+    const off = (nsRockRand() < 0.5 ? -1 : 1) * (upper ? 9 + nsRockRand() * 36 : 11 + nsRockRand() * 44);
+    const x = a.x + rx * off, z = a.z + rz * off;
+    const w = upper ? 0.85 + nsRockRand() * 1.85 : 1.2 + nsRockRand() * 2.8;
+    if (routeDistance(x, z) < 4.0 + w * 1.55 || clearing(x, z)) continue;
+    if (Math.hypot(x - byId.highGate.x, z - byId.highGate.z) < 13) continue;
+    ribs.push({
+      x, z, y: groundY(x, z) - w * 0.36, sx: w * 1.25, sy: w * (0.65 + nsRockRand() * 0.95), sz: w * 0.88,
+      rx: (nsRockRand() - 0.5) * 0.5, ry: nsRockRand() * Math.PI * 2, rz: (nsRockRand() - 0.5) * 0.5,
+      hue: upper ? 0.58 + nsRockRand() * 0.05 : 0.24 + nsRockRand() * 0.08,
+      sat: upper ? 0.03 : 0.08, lit: 0.22 + nsRockRand() * 0.22,
+    });
+  }
+  // Rock trains on both traverses, ref 04–06. Bias the larger slabs
+  // toward the outside of the crest. Keep a clear walking line between them.
+  const talus = seededRand(634);
+  for (const line of trails) {
+    const start = Math.max(line[0][3], byId.baiqi.s);
+    const finish = Math.min(line.at(-1)[3], byId.highGate.s);
+    for (let s=start; s<finish; s+=.55+talus()*.65) {
+      const a=routePointByDist(s,line), b=routePointByDist(s+1,line);
+      if (a.y<122 || clearing(a.x,a.z)) continue;
+      const high = a.y>176 || (s>byId.plane.s && s<byId.saddle.s);
+      if (!high && talus()<.63) continue;
+      const length=Math.hypot(b.z-a.z,b.x-a.x) || 1;
+      const side=talus()<.5 ? -1 : 1;
+      const offset=side*(1.1+talus()**2*7)/length;
+      const x=a.x-(b.z-a.z)*offset, z=a.z+(b.x-a.x)*offset;
+      const w=.16+talus()**2*Math.min(1.1,Math.abs(offset)*.29);
+      if (routeDistance(x,z)<.78+w*1.6 || Math.hypot(x-seedCenter.x,z-seedCenter.z)<14) continue;
+      ribs.push({x,z,y:groundY(x,z)-w*.16,sx:w*1.24,sy:w*(.42+talus()*.48),sz:w,
+        ry:talus()*6.28,rx:talus()*.6-.3,rz:talus()-.5,hue:.11,sat:.058,lit:.31+talus()*.28});
+    }
+  }
+  // Interrupt the smooth outer edge of the blue-flag traverse with
+  // short granite fins. The crest between the clusters stays open.
+  const spur=seededRand(23401), wind=branches.find(b=>b.id==='wind');
+  for(let s=wind.start+15;s<wind.end-10;s+=14+spur()*24){
+    const side=spur()<.5?-1:1;
+    for(let j=0;j<10;j++){
+      const d=s+spur()*7,a=routePointByDist(d,wind.line),b=routePointByDist(d+1,wind.line);
+      const offset=side*(2.4+spur()*5.8)/(Math.hypot(b.x-a.x,b.z-a.z)||1);
+      const x=a.x-(b.z-a.z)*offset,z=a.z+(b.x-a.x)*offset;
+      const w=.42+spur()*1.12,h=w*(.8+spur()*1.7);
+      if(routeDistance(x,z)<1.2+1.45*w)continue;
+      ribs.push({x,z,y:groundY(x,z)-h*.08,sx:w,sy:h,sz:w*1.19,rx:.18,ry:Math.atan2(b.x-a.x,b.z-a.z),
+        rz:side*(.2+spur()*.24),hue:.09,sat:.067,lit:.33+spur()*.22});
+    }
+  }
+  // Ref 37. A tilted, split outcrop beside the approach to 金字塔.
+  // Fracture tall columns into interlocking blocks so the rock grain and
+  // facets keep their scale from the apron to the crest.
+  const fracture = seededRand(3710);
+  function addColumn(block) {
+    if (block.sy < 3) {
+      ribs.push(block);
+      return;
+    }
+    const layers = Math.ceil(block.sy / 2.6);
+    const step = .93 * block.sy / layers;
+    for (let j = 0; j < layers; j++) {
+      const rise = j * step;
+      ribs.push({...block, attached: true, sy: step * 1.11,
+        x: block.x - rise * block.rz * Math.cos(block.ry),
+        z: block.z + rise * block.rz * Math.sin(block.ry),
+        y: block.y - .24 * block.sy + rise + step * .39,
+        ry: block.ry + fracture() * 1.1, lit: block.lit * (.86 + fracture() * .32)});
+    }
+  }
+  for(let i=0;i<79;i++){
+    const s=byId.pyramid.s-18+talus()*29;
+    const a=routePointByDist(s), b=routePointByDist(s+1);
+    const d=4+talus()*10, w=.8+talus()*1.55;
+    const x=a.x-(b.z-a.z)*d,z=a.z+(b.x-a.x)*d;
+    if(routeDistance(x,z)<w*1.7+1)continue;
+    const peak=Math.max(0,1-Math.abs(s-byId.pyramid.s+2)/16-Math.abs(d-10)*.105);
+    const h=w+peak*(13+talus()*4);
+    addColumn({x,z,y:groundY(x,z)+h*.18,sx:w,sy:h,sz:w*1.32,rx:.04,ry:.3+talus()*.5,
+      rz:.12+talus()*.19,hue:.08,sat:.066,lit:.34+talus()*.25});
+  }
+  // Match the tops of the split slabs to a single crest running from the
+  // near tooth into the baked hillside, including the hollow in between.
+  const joint = seededRand(3704);
+  const crestY = groundY(byId.pyramid.x, byId.pyramid.z) + 13;
+  for (let i = 0; i < 490; i++) {
+    const along = joint()*36 - 21, off = 4 + joint()*25;
+    const s = byId.pyramid.s + along;
+    const p = routePointByDist(s), a = headingAt(s);
+    const x = p.x - Math.cos(a)*off, z = p.z + Math.sin(a)*off;
+    const w = .31 + joint() * 1.26;
+    if (routeDistance(x,z) < w*1.8 + 1) continue;
+    const y = groundY(x,z);
+    const ridge = crestY - .79*Math.abs(along + 2) - Math.max((10-off)*1.6, (off-10)*.42);
+    const h = Math.max(w, (ridge-y) * (.88 + joint()*.4));
+    addColumn({x,z,y:y+.15*h,sx:w,sy:h,sz:w*1.14,rx:joint()*.24,
+      ry:.28+joint()*.63,rz:.24*joint(),hue:.095,sat:.07,lit:.36+joint()*.28});
+  }
+  // Ref 37: a detached tooth across the path and a fan of fractured talus
+  // that ties the taller slabs into the underlying slope.
+  const apron=seededRand(3703);
+  for(let i=0;i<330;i++){
+    const tooth=i<16;
+    const s=byId.pyramid.s+(tooth?-7+apron()*3:-21+apron()*33);
+    const a=routePointByDist(s),b=routePointByDist(s+1);
+    const off=tooth?-3.9-apron()*1.6:1.5+apron()*12;
+    const x=a.x-(b.z-a.z)*off,z=a.z+(b.x-a.x)*off;
+    const w=tooth?.52+apron()*.52:.16+apron()**2*1.32;
+    if(routeDistance(x,z)<1.1+1.5*w)continue;
+    const h=tooth?1+apron()*3.4:w*(.53+apron()*.83);
+    ribs.push({x,z,y:groundY(x,z)+h*.08,sx:w,sy:h,sz:w*1.07,rx:.13,ry:apron()*2,
+      rz:apron()*.42-.21,hue:.08,sat:.05,lit:.28+apron()*.3});
+  }
+  // Raked slabs on the shoulder of 梁三. The pointed slab and its broken
+  // neighbours in 06a give a scale reference when looking back at 梁二.
+  const rib3=byScenicId.rib3;
+  for(const [dx,dz,w,h,lean] of [[2.6,-4.83,.45,3.38,-.06],[2.94,-5.92,.46,2.26,.08],
+    [3.36,-5.44,.67,1.39,.24],[2.34,-4.91,.48,1.2,.15],[2.1,-5.65,.62,1.9,-.18],
+    [3.36,-6.12,.81,1.25,.33],[3.76,-5.05,.54,.79,-.35],[2.7,-6.8,.63,1.18,.06],
+    [3.3,-4.7,.55,1.53,.44],[3.7,-5.72,.74,1.44,-.54],[3.8,-6.3,.76,1.28,.32]]) {
+    const x=rib3.x+dx,z=rib3.z+dz;
+    ribs.push({x,z,y:groundY(x,z)+h*.21,sx:w,sy:h,sz:w*.71,rx:lean,ry:.32,rz:.075,
+      hue:.09,sat:.041,lit:.57});
+  }
+  // Discontinuous fins along the shoulders. The trail weaves between
+  // outcrops, with a lower apron of broken blocks on the downhill side.
+  const jointRand = seededRand(603);
+  for (let s=byScenicId.rib2.s-9; s<rib3.s-8; s+=4+jointRand()*9) {
+    const side = jointRand()<.6 ? -1 : 1;
+    const span = 4+jointRand()*12;
+    const height = 1.1+jointRand()*3.4;
+    const setback = 2.12+jointRand()*2.8;
+    for (let i=0; i<span && s+i<rib3.s-8; i+=.48) {
+      const p=routePointByDist(s+i), angle=headingAt(s+i);
+      const width=.38+jointRand()*.84;
+      const off=side*(setback+.21*i+jointRand()**2*4);
+      const x=p.x-Math.cos(angle)*off, z=p.z+Math.sin(angle)*off;
+      if (routeDistance(x,z)<1.05+width*1.7) continue;
+      const h=width+height*Math.sin(Math.PI*i/span)*(.36+jointRand()*.89);
+      const y=groundY(x,z);
+      ribs.push({x,z,y:y-.16*h,sx:width*.92,sy:h,sz:width*1.4,
+        rx:.18*Math.sin(i),ry:angle+1.12*jointRand(),rz:side*(.04+jointRand()*.34),
+        hue:.09,sat:.054,lit:.32+jointRand()*.28});
+      if (h>1.6) {
+        ribs.push({x,z,y,sx:width*1.11,sy:h*.41,sz:width*1.57,
+          rx:.72,ry:angle+i,rz:-.44*side,hue:.083,sat:.06,lit:.45});
+      }
+    }
+  }
+  // Clustered outcrops break the high ridge and continue down exposed faces.
+  const strata=seededRand(4428);
+  for(const [start,end] of [[byScenicId.wheat.s-36,byId.buckwheat.s+32],[byScenicId.rib1.s,byScenicId.rib3.s]]){
+    for(let s=start;s<end;s+=1.2+strata()*2.6){
+      const a=routePointByDist(s),b=routePointByDist(s+1);
+      const side=strata()<.5?1:-1;
+      const dist=side*(2.1+strata()**2*15);
+      const w=.35+strata()*.86;
+      for(let i=0;i<5;i++){
+        const x=a.x-(b.z-a.z)*dist+(strata()-.5)*3,z=a.z+(b.x-a.x)*dist+(strata()-.5)*3;
+        if(routeDistance(x,z)<1.05+w*1.55)continue;
+        ribs.push({x,z,y:groundY(x,z)-w*.17,sx:w*.72,sy:w*(.76+strata()*1.3),sz:w,
+          rx:side*.25,ry:Math.atan2(b.x-a.x,b.z-a.z),rz:.22,hue:.1,sat:.05,lit:.33+strata()*.27});
+      }
+    }
+  }
+  // Broken vertical joints below the summit parapet.
+  for(let i=0;i<1760;i++){
+    const x=byId.summit.x+strata()*39-14,z=byId.summit.z+4+strata()*30;
+    const y=groundY(x,z),w=.31+strata()*.78;
+    if(y>219.75||routeDistance(x,z)<4)continue;
+    ribs.push({x,y:y-w*.3,z,sx:w,sy:w*(.6+strata()*1.56),sz:w*1.1,rx:-.3+strata()*.51,ry:strata()*1.1,rz:.08+strata()*.31,hue:.09,sat:.06,lit:.28+strata()*.2});
   }
   // Break up repeated spires with lower, split slabs, using the same
   // instance batches and texture coordinates as the steep walls.
@@ -1559,14 +3030,66 @@ export function buildRocks() {
   group.add(cliffs);
   // 沿路径两侧分布碎石，近路细小、远路稍大。复用几何和材质。
   const chips = [];
+  // Broken rock ribs meet a narrow tread. Keep the central strip traversable.
+  const scatter = seededRand(23400);
+  function ridgeDebris(line, start, end, density) {
+    for (let s=start; s<end; s+=.09+scatter()*density) {
+      const a=routePointByDist(s,line), b=routePointByDist(s+.5,line);
+      const side=scatter()<.5?-1:1;
+      const gap=.26+scatter()**1.4*7;
+      const off=side*gap/(Math.hypot(b.z-a.z,b.x-a.x)||1);
+      const x=a.x-(b.z-a.z)*off, z=a.z+(b.x-a.x)*off;
+      const w=Math.min(gap*.42,.07+scatter()**2*(.22+gap*.16));
+      if (gap>1 && routeDistance(x,z)<w*1.65+.45) continue;
+      chips.push({x,z,y:groundY(x,z)-w*.08,sx:w*1.18,sy:w*(.45+scatter()*.68),sz:w,
+        rx:scatter()*.6,ry:scatter()*6.28,rz:scatter()-.5,hue:.095,sat:.074,lit:.31+scatter()*.31});
+    }
+  }
+  ridgeDebris(trails[0],byScenicId.wheat.s-52,byId.buckwheat.s+42,.165);
+  ridgeDebris(wind.line,wind.start,wind.end,.32);
+  ridgeDebris(trails[0],byId.plane.s,byId.saddle.s,.45);
+  ridgeDebris(trails[0],byId.scree.s-110,byId.scree.s+130,.085);
+  ridgeDebris(trails[0],byId.pyramid.s-70,byId.pyramid.s+45,.15);
   for (let i = 0; i < 14500; i++) {
     const d = rand() * (ROUTE_LENGTH - 1), p = routePointByDist(d), b = routePointByDist(d+1);
     const off = (rand() < .5 ? -1 : 1) * (.78 + rand() ** 2 * 5);
     const x = p.x - (b.z - p.z) * off, z = p.z + (b.x - p.x) * off;
-    if (Math.hypot(x - LAKE_CENTER.x, z - LAKE_CENTER.z) < 11 || Math.abs(d-byId.brook.s)<14 || d<45 || d>ROUTE_LENGTH-20) continue;
+    if (lakeShoreDistance(x,z) < .4 || Math.abs(d-byId.brook.s)<14 || d<45 || d>ROUTE_LENGTH-20) continue;
     const size = (.04 + rand() ** 2 * .22) * Math.min(Math.abs(off), 3);
     chips.push({x, y: groundY(x,z), z, sx: size*1.4, sy:size*.85, sz:size,
       rx:rand(), ry:rand()*6.28, rz:rand(), hue:.08, sat:.07, lit:.29+rand()*.36 });
+  }
+  // Ref 06c: exposed plates fill the gaps between larger boulders.
+  // Shallow embedded chips cross the walking line below the step height.
+  for (let i = 0; i < 4300; i++) {
+    const s = byId.scree.s - 86 + scatter() * 151;
+    const p = routePointByDist(s), angle = headingAt(s);
+    const offset = (scatter() - .5) * 19;
+    const x = p.x - Math.cos(angle) * offset, z = p.z + Math.sin(angle) * offset;
+    const gap = routeDistance(x, z);
+    const w = Math.min(.15 + scatter() ** 2 * .63, (gap - .23) * .57);
+    if (w < .08) continue;
+    chips.push({x, z, y: groundY(x, z) - .09*w, sx: w*1.22, sy: w*(.58 + scatter()*.46), sz: w,
+      rx: scatter()-.5, ry: scatter()*Math.PI, rz: scatter()-.5, hue: .095, sat: .043, lit: .28+scatter()*.32});
+  }
+  for (let i = 0; i < 2400; i++) {
+    const s = byId.scree.s - 84 + scatter() * 125;
+    const p = routePointByDist(s), angle = headingAt(s);
+    const off = (scatter() - .5) * 3.8;
+    const x = p.x - Math.cos(angle)*off, z = p.z + Math.sin(angle)*off;
+    const w = .17 + scatter()*.34;
+    const pitch = Math.atan((groundY(x, z-.25) - groundY(x, z+.25))*2);
+    const roll = Math.atan((groundY(x+.25, z) - groundY(x-.25, z))*2);
+    chips.push({x,z,y:groundY(x,z)-.019,sx:w,sy:.08+scatter()*.11,sz:w*(.57+scatter()*.52),
+      rx:pitch,ry:0,rz:roll,hue:.094,sat:.054,lit:.33+scatter()*.28});
+  }
+  // Broken scree along the outer walls and the exposed lip, away from the trail.
+  for(let i=0;i<2350;i++){
+    const x=byId.summit.x+strata()*32-16,z=byId.summit.z+strata()*26-2;
+    if(routeDistance(x,z)<.66)continue;
+    const w=.043+strata()**2*.32;
+    chips.push({x,z,y:groundY(x,z)-w*.1,sx:w*1.32,sy:w*.65,sz:w,
+      rx:strata(),ry:strata()*6.28,rz:strata(),hue:.09,sat:.09,lit:.31+strata()*.32});
   }
   // Keep larger stones visible even on the lowest density preset.
   const chipShape = makeSculptedRockGeo(744, .7, 0);
@@ -1574,11 +3097,22 @@ export function buildRocks() {
   const solid = fillInst(chipShape, blocks);
   solid.castShadow = false;
   cliffs.add(...detailCells(solid).children.slice());
-  const gravel = fillInst(chipShape, chips.filter(it => it.sy < .24));
+  const loose = chips.filter(it => it.sy < .24);
+  shuffleInstances(loose, scatter);
+  const gravel = fillInst(chipShape, loose);
   gravel.castShadow = false;
   const detail = detailCells(gravel);
   group.add(detail);
   return { group, detail, cliffs };
+}
+
+// Lower presets draw a prefix of each cell. Mix local clusters into that
+// prefix before splitting paired meshes such as tree trunks and foliage.
+function shuffleInstances(items, rand) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
 }
 
 // ---------------- 玛尼堆路标（28 座 + 削切叠石 + 红布条） ----------------
@@ -1646,6 +3180,10 @@ export function buildCairns() {
   stones.castShadow = sticks.castShadow = true;
   const g = new THREE.Group();
   g.add(stones, sticks, cloths);
+  g.userData.setMode = mode => {
+    // 人工彩旗仅用于漫游。野外留下间断的裸石堆。
+    sticks.visible = cloths.visible = mode === 'roam';
+  };
   return g;
 }
 
@@ -1809,6 +3347,37 @@ export function buildTrees() {
   foliageMat.onBeforeCompile=canopyLight;
   // Sample the whole watershed in groves. Nearby stands get separate trunks,
   // distant stands use the trunk already painted into the crown.
+  // Keep tall conifers off 金字塔's rocky cone/shoulders, 梁一/梁二 bare ridge, 九重石海 scree dome,
+  // and clear direct sightlines around the 4 North Slope temples & 平安寺 cloud-viewing rim.
+  const mxLandmark = byId.mingxing || SCENIC_LANDMARKS.find(sc => sc.id === 'mingxing');
+  const pyrX = byId.pyramid.x, pyrZ = byId.pyramid.z;
+  const bastX = pyrX - 50, bastZ = pyrZ - 52;
+  const scX = byId.scree.x + 11, scZ = byId.scree.z + 7, scMinX = byId.scree.x - 88;
+  const blA = routePointByDist(byId.plane.s + 115), blB = routePointByDist(byId.plane.s + 520);
+  const blMinX = Math.min(blA.x, blB.x) - 30, blMaxX = Math.max(blA.x, blB.x) + 30;
+  const blMinZ = Math.min(blA.z, blB.z) - 35, blMaxZ = Math.max(blA.z, blB.z) + 35;
+  function suppressZoneTree(x,z,alt){
+    const j=vnoise(x*0.045+2.3,z*0.045+8.7);
+    // 金字塔 cone + NW bastion: clear upper rocky faces & right scree chute
+    const pRelX=x-pyrX, pRelZ=z-pyrZ;
+    const pD=Math.hypot(pRelX/(pRelZ>0?1.12:0.96),pRelZ/(pRelZ>0?1.32:0.92));
+    if(alt>2925 && pD<138+j*24) return true;
+    if(alt>2965 && Math.hypot(x-bastX,z-bastZ)<56+j*12) return true;
+    // 梁一/梁二 upper blade ridge
+    if(alt>3010 && x>-1580 && x<-1300 && z>540 && z<730) return true;
+    if(alt>2960 && x>-1100 && x<-550 && z>685 && z<1100) return true;
+    if(alt>3040 && x>blMinX && x<blMaxX && z>blMinZ && z<blMaxZ) return true;
+    // 九重石海 active scree dome (keep lower saddle shrub/tree margin intact)
+    if(alt>3140 && x>scMinX && Math.hypot(x-scX,z-scZ)<135+j*22) return true;
+    // Clear direct sightlines around 北坡西线四大古寺与观云台
+    if(Math.hypot(x-byId.highGate.x,z-byId.highGate.z)<18) return true;
+    if(Math.hypot(x-byId.shelter.x,z-byId.shelter.z)<20) return true;
+    if(mxLandmark && Math.hypot(x-mxLandmark.x,z-mxLandmark.z)<14) return true;
+    // Keep 平安寺 open grassy courtyard & eastern cloud-viewing vista clear of blocking trees
+    if(Math.hypot(x-byId.forest.x,z-byId.forest.z)<24) return true;
+    if(x>byId.forest.x+6 && x<byId.forest.x+78 && Math.abs(z-byId.forest.z)<13) return true;
+    return false;
+  }
   const spots=[];
   function plant(x,z,scale){
     if(Math.abs(x)>WORLD_W/2-30||Math.abs(z)>WORLD_D/2-30)return;
@@ -1822,8 +3391,9 @@ export function buildTrees() {
     const high=smoothstep(2770,3200,alt);
     const isLarch=rand()<.05+.61*high+.27*band;
     const size=scale*(1-.54*high)*(.84+rand()*.44);
-    spots.push({x,y,z,scale:size,ry:rand()*6.28,leanX:(rand()-.5)*.1,
-      leanZ:(rand()-.5)*.11-high*.074,frost:high,tint:rand(),isLarch});
+    const spot={x,y,z,scale:size,ry:rand()*6.28,leanX:(rand()-.5)*.1,
+      leanZ:(rand()-.5)*.11-high*.074,frost:high,tint:rand(),isLarch};
+    if(!suppressZoneTree(x,z,alt)) spots.push(spot);
   }
   for(let i=0;i<6700;i++){
     const p=ROUTE_SAMPLES[Math.floor(rand()*ROUTE_SAMPLES.length)];
@@ -1845,6 +3415,72 @@ export function buildTrees() {
     const cx=p[0]+(rand()-.5)*650,cz=p[2]+(rand()-.5)*650;
     for(let j=0;j<15;j++)plant(cx+rand()*50,cz+rand()*50,.45+rand()*.53);
   }
+  // 北坡西线生态林带补植（独立 RNG，不影响前段）：
+  // 1) 归途下坡与放羊寺对岸谷壁太白红杉金秋林（2880–3290m，对照 bykeer 7/8/9/12/13 & 43）
+  // 2) 明星寺—平安寺—林间驿地冷杉与混交林（2100–2920m，对照 bykeer 14/18/22-24 & 44/45）
+  // 3) 溪谷木桥—山脚值守站合围苍翠混交林壁（1420–2150m，对照 bykeer 27-29 & 46）
+  // 4) 东塬营地周边落叶松林（对照 39_东塬营地）
+  const nsTreeRand = seededRand(20261225);
+  function plantNorth(x, z, scale, forceKind = null) {
+    if (Math.abs(x) > WORLD_W / 2 - 30 || Math.abs(z) > WORLD_D / 2 - 30) return;
+    const y = groundY(x, z), alt = y * ALT_SCALE + 2000;
+    if (alt < 1380 || alt > 3310 || routeDistance(x, z) < 4.5 || clearing(x, z)) return;
+    if (suppressZoneTree(x, z, alt)) return;
+    const gx = (heightAt(x + 2, z) - heightAt(x - 2, z)) * 0.25;
+    const gz = (heightAt(x, z + 2) - heightAt(x, z - 2)) * 0.25;
+    const grade = Math.hypot(gx, gz);
+    if (grade > 1.15) return;
+    const high = smoothstep(2850, 3290, alt);
+    const isLarch = forceKind === 'larch' ? true : forceKind === 'mixed' ? false
+      : alt > 2940 ? nsTreeRand() < 0.84
+      : alt > 2680 ? nsTreeRand() < 0.34
+      : nsTreeRand() < 0.08;
+    const isMixed = forceKind === 'mixed' || (!isLarch && alt < 2480 && nsTreeRand() < 0.62);
+    const size = scale * (1 - 0.34 * high) * (0.82 + nsTreeRand() * 0.48);
+    spots.push({
+      x, y, z, scale: size, ry: nsTreeRand() * 6.28,
+      leanX: (nsTreeRand() - 0.5) * 0.09, leanZ: (nsTreeRand() - 0.5) * 0.1 - high * 0.06,
+      frost: high, tint: nsTreeRand(), isLarch, isMixed,
+    });
+  }
+  for (let i = 0; i < 420; i++) {
+    const s = byId.divide.s + 20 + nsTreeRand() * (byId.exit.s - byId.divide.s - 35);
+    const p = routePointByDist(s);
+    const spread = s < byId.forest.s ? 240 : 210;
+    const cx = p.x + (nsTreeRand() - 0.5) * spread * 2, cz = p.z + (nsTreeRand() - 0.5) * spread * 2;
+    const n = 5 + Math.floor(nsTreeRand() * 7);
+    for (let k = 0; k < n; k++) {
+      const a = nsTreeRand() * Math.PI * 2, d = (12 + nsTreeRand() * 28) * Math.sqrt(nsTreeRand());
+      plantNorth(cx + Math.cos(a) * d, cz + Math.sin(a) * d, 0.52 + nsTreeRand() * 0.62);
+    }
+  }
+  // Keep the tents and sightlines open. Thicker stands on the forest side
+  // of the 2800 saddle give way to scattered trees on the upper meadows.
+  for (const [anchor, count, radius, width, kind] of [
+    [byId.camp2900, 230, 19, 32, 'mixed'], [byId.saddle, 180, 18, 37, 'mixed'],
+    [byId.west, 120, 23, 35, 'larch'], [byId.east, 145, 22, 41, 'larch'],
+    [byId.shelter, 265, 20, 50, 'mixed'], [byId.forest, 365, 24, 46, 'mixed'],
+    [byId.brook, 230, 23, 35, 'mixed'], [byId.exit, 240, 48, 33, 'mixed'],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const a = nsTreeRand() * Math.PI * 2, d = radius + nsTreeRand() * width;
+      if (anchor === byId.saddle && Math.sin(a) < -.28) continue;
+      plantNorth(anchor.x + Math.cos(a)*d, anchor.z + Math.sin(a)*d, 1 + nsTreeRand()*.56, kind);
+    }
+  }
+  for (const [start, end] of [[byId.village, byId.camp2900], [byId.shelter, byId.exit]]) {
+    for (let s = start.s; s < end.s; s += .82) {
+      const p = routePointByDist(s), angle = headingAt(s);
+      const d = (nsTreeRand() < .5 ? -1 : 1) * (5 + nsTreeRand() ** 1.4 * 45);
+      plantNorth(p.x - d*Math.cos(angle), p.z + d*Math.sin(angle), .89 + nsTreeRand()*.57);
+    }
+  }
+  const openCamps = [[byId.saddle, 17], [byId.camp2900, 18], [byId.east, 21]];
+  for (let i = spots.length - 1; i >= 0; i--) {
+    const tree = spots[i];
+    if (openCamps.some(([p, r]) => Math.hypot(tree.x - p.x, tree.z - p.z) < r)) spots.splice(i, 1);
+  }
+  shuffleInstances(spots, nsTreeRand);
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
   const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, spots.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
@@ -1860,6 +3496,12 @@ export function buildTrees() {
     if (t.isLarch) {
       // 金秋太白红杉：苍金橙褐
       foliage.setColorAt(i, c.setHSL(0.072 + t.tint * 0.03, 0.67, 0.255 + t.tint * 0.125));
+    } else if (t.isMixed) {
+      // 低海拔峡谷混交林：翠绿阔叶与秋黄斑驳（对照 bykeer 22-29 & 46）
+      const autumn = t.tint > 0.72;
+      foliage.setColorAt(i, autumn
+        ? c.setHSL(0.11 + (t.tint - 0.72) * 0.12, 0.58, 0.24 + t.tint * 0.08)
+        : c.setHSL(0.25 + t.tint * 0.08, 0.36, 0.13 + t.tint * 0.09));
     } else {
       // 秦岭冷杉：深苍松绿，高海拔林线微带霜白灰绿
       foliage.setColorAt(i, c.setHSL(0.308 + t.tint * 0.071, Math.max(0.10, 0.30 - t.frost * 0.14), 0.087 + t.tint * 0.093 + t.frost * 0.052));
@@ -2023,11 +3665,21 @@ export function buildGrass() {
     const slope = Math.hypot(heightAt(x + e2, z) - heightAt(x - e2, z), heightAt(x, z + e2) - heightAt(x, z - e2)) / (4 * e2);
     if (slope > 0.58) continue;
     if (fbm(x * 0.015 + 7, z * 0.015 + 2, 2) < -0.22) continue;
-    e.set(0, rand() * Math.PI * 2, 0);
+    // Draw rand() before localized zone checks so the rest of the map keeps an identical grass RNG stream
+    const gRy = rand() * Math.PI * 2;
+    const sc = (.51 + rand() * .93)*(1-.47*smoothstep(3150,3440,alt));
+    const syMul = 0.75 + rand() * 0.45;
+    const gold = smoothstep(2450, 3080, alt);
+    const hue = 0.14 - gold * 0.034 + (rand() - 0.5) * 0.06;
+    const lit = 0.288 + rand() * 0.196;
+    const gNoise = vnoise(x * 0.08 + 1.7, z * 0.08 + 4.3);
+    if (alt > 2960 && Math.hypot(x - byId.pyramid.x, z - byId.pyramid.z) < 128 && (z > byId.pyramid.z - 6 ? gNoise < 0.88 : gNoise < 0.64)) continue;
+    if (alt > 3150 && x > byId.scree.x - 88 && Math.hypot(x - (byId.scree.x + 11), z - (byId.scree.z + 7)) < 140 && screeBandVal(x, z) > -0.05 && gNoise < 0.82) continue;
+    if (alt > 3120 && x > byId.plane.x + 20 && x < byId.plane.x + 360 && z > byId.plane.z + 45 && z < byId.plane.z + 320 && gNoise < 0.68) continue;
+    e.set(0, gRy, 0);
     q.setFromEuler(e);
     v.set(x, y - 0.06, z);
-    const sc = (.51 + rand() * .93)*(1-.47*smoothstep(3150,3440,alt));
-    s.set(sc, sc * (0.75 + rand() * 0.45), sc);
+    s.set(sc, sc * syMul, sc);
     m.compose(v, q, s);
     // 将草根投到局部切平面，陡坡两侧也能扎进地面。
     const gx = groundY(x+.5,z) - groundY(x-.5,z);
@@ -2037,9 +3689,7 @@ export function buildGrass() {
     a[9] = gx*a[8] + gz*a[10];
     inst.setMatrixAt(placed, m);
     // 海拔越高越偏秋黄枯草，低谷偏柔绿高山草甸，与地形色带融为一体
-    const gold = smoothstep(2450, 3080, alt);
-    const hue = 0.14 - gold * 0.034 + (rand() - 0.5) * 0.06;
-    inst.setColorAt(placed, c.setHSL(hue, 0.42 - gold * 0.08, 0.288 + rand() * 0.196));
+    inst.setColorAt(placed, c.setHSL(hue, 0.42 - gold * 0.08, lit));
     placed++;
   }
   inst.count = placed;
@@ -2068,10 +3718,13 @@ export function groundCover(){
      put(timber,x,(h+b)*.5+w*.44,z,w,Math.hypot(l,h-b),w,Math.PI/2-Math.atan2(h-b,l),a,0,c.setHSL(.074,.32,.087+rand()*.038));
    }else{
      const gold=rand()<.13+(alt>2840?.15:0),s=.31+rand()*.64;
+     const suppressShrub=(alt>2965 && Math.hypot(x-byId.pyramid.x,z-byId.pyramid.z)<125)
+       || (alt>3160 && x>byId.scree.x-84 && Math.hypot(x-(byId.scree.x+11),z-(byId.scree.z+7))<135 && screeBandVal(x,z)>0.08);
      for(let k=0;k<3;k++){
        const xx=x+(rand()-.5)*1.47,zz=z+(rand()-.5)*1.47;
        const h=s*(.46+rand()*.43)*(1-.33*smoothstep(3060,3400,alt));
-       put(shrub,xx,groundY(xx,zz)-.11,zz,s*1.24,h,s,0,rand()*6.28,0,c.setHSL(gold?.079+rand()*.03:.218+rand()*.079,gold?.74:.31,(gold?.22:.105)+rand()*.071));
+       const ry=rand()*6.28, hue=gold?.079+rand()*.03:.218+rand()*.079, lit=(gold?.22:.105)+rand()*.071;
+       if(!suppressShrub) put(shrub,xx,groundY(xx,zz)-.11,zz,s*1.24,h,s,0,ry,0,c.setHSL(hue,gold?.74:.31,lit));
      }
    }
  }
@@ -2089,17 +3742,85 @@ export function groundCover(){
      put(litter,x,y+.014,z,h*.41,.01,h,-Math.atan(Math.sin(angle)*gx+Math.cos(angle)*gz),angle,Math.atan(Math.cos(angle)*gx-Math.sin(angle)*gz),c.setHSL(.065+.056*rand(),.52,.12+rand()*.27));
    }
  }
+ // Low juniper follows the edge of exposed scree on the high traverses.
+ const scrub=seededRand(604), wind=branches.find(b=>b.id==='wind');
+ for(const [a,b,line] of [[byScenicId.wheat.s-55,byId.buckwheat.s+52,ROUTE_SAMPLES],
+    [byScenicId.rib1.s-52,byScenicId.rib3.s+38,ROUTE_SAMPLES],
+    [wind.start+90,wind.end-120,wind.line]]){
+   for(let s=a;s<b;s+=.35){
+     const t=routePointByDist(s,line),v=routePointByDist(s+1,line);
+     const gap=(scrub()<.5?-1:1)*(1.35+scrub()**2*10);
+     const x=t.x-(v.z-t.z)*gap,z=t.z+(v.x-t.x)*gap;
+     if(routeDistance(x,z)<1.2||vnoise(x*.23,z*.23)<.4)continue;
+     for(let i=0;i<5;i++){
+       const xx=x+scrub()-.5,zz=z+scrub()-.5,w=.16+scrub()*.39;
+       put(shrub,xx,groundY(xx,zz)-.04,zz,w,.074+w*.19,w,0,scrub()*6.28,0,c.setHSL(.22+scrub()*.045,.42,.09+scrub()*.08));
+     }
+   }
+ }
+ // Roam adds clusters on the slopes visible below the trail, including
+ // branch lines. Separate cells keep the two survival modes unchanged.
+ const heath=[], groves=[], heathRand=seededRand(80371);
+ for(const line of trails) {
+   const end=line.at(-1)[3];
+   for(let d=line[0][3];d<end-1;d+=1.4) {
+     const a=routePointByDist(d,line),b=routePointByDist(d+1,line);
+     const offset=(heathRand()<.5?-1:1)*(3+heathRand()**2*77);
+     const x=a.x-(b.z-a.z)*offset,z=a.z+(b.x-a.x)*offset;
+     const y=groundY(x,z),alt=y*ALT_SCALE+2000;
+     if(alt<2100 || alt>3530 || clearing(x,z) || routeDistance(x,z)<3.5 ||
+        lakeShoreDistance(x,z)<1 || vnoise(x*.094,z*.094)<.36)continue;
+     const grade=Math.hypot(groundY(x+1,z)-y,groundY(x,z+1)-y);
+     if(grade>.77)continue;
+     const size=1.3-.93*smoothstep(2720,3530,alt);
+     const gold=heathRand()<.18;
+     for(let j=0;j<7;j++){
+       const xx=x+(heathRand()-.5)*4,zz=z+(heathRand()-.5)*4;
+       const w=size*(.45+heathRand()*.9);
+       put(heath,xx,groundY(xx,zz)-w*.12,zz,w,.46*w,w,0,heathRand()*6.28,0,
+         c.setHSL(gold ? .098 : .21+heathRand()*.075,.46,(gold ? .19 : .076)+heathRand()*.092));
+     }
+   }
+ }
+ // Distant crowns share a batch per hillside, without trunks or shadows.
+ // Scatter down the flanks rather than adding trees along the open skyline.
+ const woodRand=seededRand(80372);
+ for(const line of trails) {
+   for(let d=line[0][3];d<line.at(-1)[3]-1;d+=2.25) {
+     const a=routePointByDist(d,line),b=routePointByDist(d+1,line);
+     const side=(woodRand()<.5?-1:1)*(50+woodRand()*310);
+     const x=a.x-(b.z-a.z)*side,z=a.z+(b.x-a.x)*side;
+     if(Math.abs(x)>WORLD_W/2-55 || Math.abs(z)>WORLD_D/2-55 ||
+        groundY(x,z)>159 || routeDistance(x,z)<46)continue;
+     const gold=woodRand()<.26;
+     for(let i=0;i<25;i++) {
+       const xx=x+(woodRand()-.5)*58,zz=z+(woodRand()-.5)*35;
+       const y=groundY(xx,zz),alt=y*ALT_SCALE+2000;
+       if(alt>3040+165*fbm(xx*.025,zz*.025,2) || clearing(xx,zz) ||
+          Math.hypot(groundY(xx+2,zz)-y,groundY(xx,zz+2)-y)>1.48)continue;
+       const size=(.57+woodRand()*.53)*(1-.4*smoothstep(2770,3200,alt));
+       const amber=gold && alt>2560;
+       put(groves,xx,y-.47*size,zz,size,size,size,0,woodRand()*6.28,0,
+         c.setHSL(amber ? .085 : .315,amber ? .59 : .34,(amber ? .21 : .083)+woodRand()*.085));
+     }
+   }
+ }
  const foliageMat=new THREE.MeshStandardMaterial({map:makePineFoliageTexture(),alphaTest:.33,side:THREE.DoubleSide,roughness:1});
  foliageMat.onBeforeCompile=canopyLight;
  for(const [list,geo,mat,range] of [
+   [groves,makeCrossedFoliageGeo(5.1,7.9,0),foliageMat,600],
+   [heath,makeCrossedFoliageGeo(2,1.75,0),foliageMat,170],
    [shrub,makeCrossedFoliageGeo(2,1.75,0),foliageMat,95],
    [timber,new THREE.CylinderGeometry(.78,1,1,7),new THREE.MeshStandardMaterial({roughness:1}),110],
    [litter,new THREE.OctahedronGeometry(1),new THREE.MeshStandardMaterial({roughness:1}),30]]){
    const batch=new THREE.InstancedMesh(geo,mat,list.length);
    list.forEach(([m,t],i)=>{batch.setMatrixAt(i,m);batch.setColorAt(i,t)});
-   batch.castShadow=list!==litter;batch.receiveShadow=true;
-   const cells=detailCells(batch,75);
-   for(const mesh of cells.children)mesh.userData.range=range;
+   batch.castShadow=list!==litter && list!==groves;batch.receiveShadow=true;
+   const cells=detailCells(batch,list===groves ? 290 : 75);
+   for(const mesh of cells.children) {
+     mesh.userData.range=range;
+     mesh.userData.roamOnly=list===heath || list===groves;
+   }
    group.add(...cells.children.slice());
  }
  return group;

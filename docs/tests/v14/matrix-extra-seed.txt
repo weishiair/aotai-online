@@ -1,0 +1,7 @@
+=== 矩阵外种子抽查（seed=4099，managed，2026-12-24T14:43:56.589Z） ===
+trek    balanced h=6.3333 -> home      t= 42.9m cyc=2.38 vis=34 minT=37.0 camps=5 reason=已在山脚值守站报平安
+trek    balanced h=17.5  -> home      t= 42.5m cyc=2.36 vis=34 minT=34.4 camps=7 reason=已在山脚值守站报平安
+extreme extreme  h=6.3333 -> home      t= 63.0m cyc=3.50 vis=34 minT=34.4 camps=7 reason=已在山脚值守站报平安
+extreme extreme  h=17.5  -> home      t= 66.0m cyc=3.66 vis=34 minT=33.7 camps=25 reason=已在山脚值守站报平安
+roam    roam     h=6.3333 -> home      t=  7.9m cyc=0.79 vis=34 minT=37.0 camps=0 reason=已在山脚值守站报平安
+roam    roam     h=17.5  -> home      t=  8.0m cyc=0.80 vis=34 minT=36.8 camps=0 reason=已在山脚值守站报平安

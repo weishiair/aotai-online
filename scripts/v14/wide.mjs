@@ -25,6 +25,10 @@ assert.equal(rows.length,72);
 for(const r of rows){
   assert.ok(!r.posFail&&!r.failCounts,JSON.stringify(r));
   assert.ok(['home','evacuated','lost','died'].includes(r.result),JSON.stringify(r));
-  if (r.result==='home')assert.deepEqual(r.passed,GATES);
+  if (r.result==='home') {
+    assert.deepEqual(r.passed,GATES);
+    assert.deepEqual(r.alternatives, r.alternateRequested ? {wind:true, slope:true} : {},
+      `seed ${r.seed} ${r.pack} 未按指定路线通过岔口`);
+  }
 }
 console.log('PASS 72 extended runs, no timeouts, stalls or rejected actions');

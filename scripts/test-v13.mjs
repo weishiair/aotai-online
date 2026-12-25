@@ -53,6 +53,8 @@ if (targets.has('rules')) {
   runStep('rules:frame-limit', NODE, ['scripts/v14/test-frame-limit.mjs']);
   runStep('rules:budget', NODE, ['scripts/v13/test-render-budget.mjs']);
   runStep('rules:route', NODE, ['scripts/v14/test-route.mjs']);
+  runStep('rules:encounters', NODE, ['scripts/test-encounters.mjs']);
+  runStep('rules:falls', NODE, ['scripts/test-falls.mjs']);
   runStep('rules:land', NODE, ['scripts/v14/land-check.mjs','--json']);
   runStep('rules:test-rules', NODE, ['scripts/v13/test-rules.mjs']);
   runStep('rules:controls', NODE, ['scripts/v13/test-controls.mjs']);
@@ -65,7 +67,7 @@ if (targets.has('room')) {
 }
 
 if (targets.has('browser')) {
-  const scenarios = ['compat','coop','connection','map-team','watch','rescue','device','hazard-ui','input','collision','report','layout','limit-ui','lake'];
+  const scenarios = ['compat','coop','connection','map-team','watch','rescue','device','hazard-ui','input','collision','report','layout','limit-ui','lake','encounter','mountain-scenes','mobility'];
   if (!PW_PATH) {
     console.log('\n⚠ [browser] 未找到 Playwright，以下浏览器验收标为未测 (UNTESTED)');
     for (const name of scenarios) results.push({name:'browser:'+name,status:'UNTESTED',sec:'0.0'});
@@ -83,7 +85,7 @@ if (targets.has('browser')) {
     runStep('browser:perf', NODE, ['scripts/room-test.mjs', '19614', 'scripts/v13/test-perf.mjs'], env);
     for (const [i,name] of scenarios.entries()) {
       runStep('browser:'+name, NODE, ['scripts/room-test.mjs', String(19641+i), 'scripts/v14/'+name+'.mjs'], {
-        ...env, BOTS: name === 'map-team' ? '2' : '0',
+        ...env, BOTS: name === 'map-team' ? '2' : name === 'encounter' ? '1' : '0',
         OUT: path.join(ROOT, 'docs/tests/v14', name),
       });
     }
