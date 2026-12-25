@@ -10,6 +10,13 @@ const smoothstep = (t) => {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
 };
+// Low stamina/energy (<20) eases down toward ~0.55; pace() applies the same
+// curve so the combined multiplier reaches ~0.55 at zero instead of 0.30.
+const lowPenalty = (v) => {
+  const root = Math.sqrt(0.55);
+  return root + (1 - root) * smoothstep(clamp((Number(v) || 0) / 20, 0, 1));
+};
+const LOCK_PACE = { roam: 0.45, trek: 0.26, extreme: 0.22 };
 
 export function freshNeeds() {
   return {
@@ -58,12 +65,18 @@ export function injuryLabel(type) {
 export function restrictions(p) {
   let paceMul = 1, staminaRecoveryMul = 1, operationPenalty = 0, canSprint = true, canJump = true;
   const energy = p.needs?.energy ?? 100;
+  const stamina = p.needs?.stamina ?? 100;
   if (energy < 45) paceMul *= 0.86 + 0.14 * (energy / 45);
+  const low = lowPenalty(Math.min(energy, stamina));
+  if (energy < 20 || stamina < 20) paceMul *= low;
+  let untreatedSprain = false, untreatedFracture = false;
   for (const i of p.injuries || []) {
     if (i.type === 'sprain') {
+      if (!i.treated) untreatedSprain = true;
       paceMul *= i.treated ? 0.88 : 0.72;
       canSprint = false; canJump = false;
     } else if (i.type === 'fracture') {
+      if (!i.treated) untreatedFracture = true;
       paceMul *= i.treated ? 0.66 : 0.3;
       staminaRecoveryMul *= i.treated ? 0.8 : 0.55;
       canSprint = false; canJump = false; operationPenalty += i.treated ? 0.1 : 0.25;
@@ -80,18 +93,27 @@ export function restrictions(p) {
     paceMul *= [1, 0.93, 0.85, 0.76][alt];
     operationPenalty += [0, 0.08, 0.17, 0.27][alt];
   }
-  if (p.assisted) paceMul *= 0.82;
   const mode = p.mode || p.derived?.mode?.id || 'roam';
   const rules = MOBILITY[mode];
-  if (p.needs.stamina < rules.stop || p.sprintRest || p.assisted || p.lock) canSprint = false;
-  if (mode !== 'roam') {
-    if (energy <= 5 || p.needs.tempStage >= 2 || alt >= 3 || p.derived?.massG > 20000) canSprint = false;
-    if (p.assisted || p.lock || energy <= 5 || p.needs.tempStage >= 2 || alt >= 3 ||
-        p.needs.stamina < rules.stop || (mode === 'extreme' && p.derived?.massG > 20000)) canJump = false;
-  }
   // 基础鞋磨损只降低抓地与步效，永不锁死移动；最低仍可缓慢行走。
   const shoe = clamp(p.shoeDurability ?? 100, 10, 100) / 100;
   paceMul *= 0.78 + 0.22 * shoe;
+  // 力竭锁定：移速倍率降至超缓慢挪步（托底在 pace() 中同步放宽到 0.18）。
+  if (p.lock) paceMul = Math.min(paceMul, LOCK_PACE[mode] ?? 0.26);
+  if (p.assisted) {
+    const lift = [];
+    if (untreatedFracture) lift.push(0.58);
+    if (untreatedSprain) lift.push(0.82);
+    if (p.lock) lift.push(0.50);
+    if (lift.length) paceMul = Math.max(paceMul, Math.max(...lift));
+    else paceMul *= 0.82;
+  }
+  if (stamina < rules.stop || p.sprintRest || p.assisted || p.lock) canSprint = false;
+  if (mode !== 'roam') {
+    if (energy <= 5 || p.needs.tempStage >= 2 || alt >= 3 || p.derived?.massG > 20000) canSprint = false;
+    if (p.assisted || p.lock || energy <= 5 || p.needs.tempStage >= 2 || alt >= 3 ||
+        stamina < rules.stop || (mode === 'extreme' && p.derived?.massG > 20000)) canJump = false;
+  }
   return { paceMul, staminaRecoveryMul, operationPenalty: clamp(operationPenalty, 0, 0.7), canSprint, canJump, shoeGrip: 0.55 + 0.45 * shoe };
 }
 
@@ -181,6 +203,7 @@ export function updateWarnings(p) {
     else if (off) hold[key] = false;
     if (hold[key]) list.push({ key, label, value: Math.round(n[key] ?? n.temp) });
   }
+  if (p.lock) list.unshift({ key: 'exhausted', label: '力竭 · 步履维艰，停步喘息或扎营补给以恢复', value: 1 });
   if (p.altitude?.level > 0) list.push({ key: 'altitude', label: '高原反应 ' + p.altitude.level + ' 级', value: p.altitude.level });
   for (const inj of p.injuries || []) if (!inj.treated) list.push({ key: 'injury-' + inj.type, label: injuryLabel(inj.type) + '未处理', value: inj.severity });
   n.warnings = list;

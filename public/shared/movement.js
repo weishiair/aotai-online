@@ -3,6 +3,8 @@ import { DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, LIMIT_X, LIMIT_Z, b
 import { project } from './progress.js';
 import { modes } from './supplies.js';
 
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 export function gradient(h, x, z) {
   const gx = (h(x + 1.5, z) - h(x - 1.5, z)) / 3,
     gz = (h(x, z + 1.5) - h(x, z - 1.5)) / 3;
@@ -26,6 +28,18 @@ export const footing = () => ({
   sprinting: false,
   lastSlope: 0,
   speed: 0,
+  tumbling: false,
+  tumbleVx: 0,
+  tumbleVz: 0,
+  tumbleDist: 0,
+  tumbleDrop: 0,
+  tumblePeakSpeed: 0,
+  tumbleTime: 0,
+  tumbleBounce: 0,
+  fallSettled: false,
+  fallSettleSeverity: 0,
+  fallId: 0,
+  exhausted: false,
 });
 export function slopeFactor(slope, mode = 'roam') {
   if (slope < 0)
@@ -34,16 +48,33 @@ export function slopeFactor(slope, mode = 'roam') {
       : Math.max(0.64, 1 + Math.min(0.06, -slope * 0.3) + Math.min(0, slope + 0.35) * 0.48);
   return Math.max(mode === 'roam' ? 0.65 : 0.48, 1 - Math.max(0, slope - 0.08) * 0.65);
 }
+const lowSmooth = (t) => {
+  const c = clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+};
+// Split the low stamina/energy slowdown across restrictions() and pace() so
+// their product smoothly reaches ~0.55 at zero instead of stacking to 0.30.
+const lowPenalty = (v) => {
+  const root = Math.sqrt(0.55);
+  return root + (1 - root) * lowSmooth(clamp((Number(v) || 0) / 20, 0, 1));
+};
+export const LOCK_PACE = { roam: 0.45, trek: 0.26, extreme: 0.22 };
 export function pace(a, storm) {
   if (a.v13 && a.derived) {
     const d = a.derived;
+    const locked = !!a.lock;
+    const stamina = a.stamina ?? a.needs?.stamina ?? 100;
+    const energy = a.needs?.energy ?? 100;
+    const low = locked ? 1 : lowPenalty(Math.min(stamina, energy));
     const conditions =
       (1 - storm * 0.16) *
       [1, 0.88, 0.73, 0.55][a.tempStage || 0] *
-      (a.stamina < 20 ? 0.85 + a.stamina * 0.0075 : 1) *
+      low *
       (a.needs?.hydration < 25 ? 0.9 : 1);
     const mobility = (a.restrictions?.paceMul ?? 1) * (a.assisted && !a.restrictions ? 0.82 : 1);
-    const floor = a.mode === 'extreme' ? 0.45 : 0.58;
+    const untreatedFracture = (a.injuries || []).some((i) => i.type === 'fracture' && !i.treated) ||
+      (!a.injuries && a.injury === 1 && a.fracture);
+    const floor = locked || untreatedFracture ? 0.18 : a.mode === 'extreme' ? 0.45 : 0.58;
     return (
       d.pace * d.tier.speedMul *
       (a.steady ? 0.68 : a.sprinting ? MOBILITY[a.mode].boost : 1) *
@@ -54,10 +85,11 @@ export function pace(a, storm) {
     (1 - storm * 0.16) *
     [1, 0.88, 0.73, 0.55][a.tempStage] *
     (1 - a.fatigue * 0.0028) *
-    (a.mode !== 'roam' && a.stamina < 20 ? 0.76 + a.stamina * 0.012 : 1);
+    (a.mode !== 'roam' && a.stamina < 20 ? 0.76 + a.stamina * 0.012 : 1) *
+    (a.lock ? 0.55 : 1);
   // Keep the cost of deliberate footing separate from stacked weather effects.
   const mobility = a.assisted ? 0.8 : a.injury ? 0.62 : 1;
-  const floor = a.mode === 'extreme' ? 0.36 : 0.52;
+  const floor = a.lock ? 0.18 : a.mode === 'extreme' ? 0.36 : 0.52;
   return (
     modes[a.mode].pace *
     a.loadout.speedMul *
@@ -67,8 +99,16 @@ export function pace(a, storm) {
 }
 // A slip allows one last brace. A fall locks steering until the hiker stands up.
 export const FALL_SECONDS = 2.5;
+export const STANDUP_SECONDS = 1.0;
+export const ROLL_MAX_SECONDS = 6.5;
 export const criticalThreshold = (mode) => (mode === 'extreme' ? 1.94 : 2.32);
-function fall(a, severity, gx, gz) {
+const ROLL_GRAVITY = 10;
+const ROLL_FRICTION = 4.4;
+const ROLL_DRAG = 0.6;
+const ROLL_STOP_SPEED = 0.26;
+const ROLL_MIN_TIME = 0.35;
+
+function fall(a, severity, gx, gz, vx = 0, vz = 0) {
   const extreme = a.mode === 'extreme';
   a.impact = severity;
   a.critical = severity >= criticalThreshold(a.mode);
@@ -79,7 +119,39 @@ function fall(a, severity, gx, gz) {
   a.danger = 0;
   a.slideLeft = 0;
   a.stamina = Math.max(0, a.stamina - (extreme ? 36 : 24));
-  if (severity >= (extreme ? 1.32 : 1.55)) a.injury = extreme ? 20 : 12;
+  a.tumbling = true;
+  a.tumbleVx = Number.isFinite(vx) ? vx : 0;
+  a.tumbleVz = Number.isFinite(vz) ? vz : 0;
+  a.tumbleDist = 0;
+  a.tumbleDrop = 0;
+  a.tumblePeakSpeed = Math.hypot(a.tumbleVx, a.tumbleVz);
+  a.tumbleTime = 0;
+  a.tumbleBounce = 0;
+  a.tumbleStartY = a.pos?.y ?? 0;
+  a.fallSettled = false;
+  a.fallSettleSeverity = 0;
+  a.fallId = (a.fallId || 0) + 1;
+}
+
+function settleFall(a) {
+  const initial = Number.isFinite(a.impact) ? a.impact : 1.2;
+  const dist = a.tumbleDist || 0;
+  const drop = a.tumbleDrop || 0;
+  const peak = a.tumblePeakSpeed || 0;
+  // Distance, vertical drop and peak speed all add to the initial hit, while
+  // short low-speed falls stay close to their initial severity.
+  const extra = 0.015 * dist + 0.045 * drop + 0.035 * Math.max(0, peak - 1.2);
+  const final = Math.max(initial, initial + extra);
+  a.impact = final;
+  a.critical = final >= criticalThreshold(a.mode);
+  a.fallSettleSeverity = final;
+  a.fallSettled = true;
+  a.tumbling = false;
+  a.tumbleVx = 0;
+  a.tumbleVz = 0;
+  const extreme = a.mode === 'extreme';
+  if (final >= (extreme ? 1.32 : 1.55)) a.injury = Math.max(a.injury || 0, extreme ? 20 : 12);
+  a.fallLeft = STANDUP_SECONDS;
 }
 
 function crossingRisk(a, grade, cross, slope, grip, storm, ridge, sheltered) {
@@ -153,6 +225,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
   a.lastSlope = slope;
   a.sprinting = !!(
     !a.fallLeft &&
+    !a.tumbling &&
     !a.injury &&
     len &&
     input.sprint &&
@@ -170,9 +243,16 @@ export function move(a, input, dt, h, surface, storm, collision) {
   const cross = Math.abs(gx * v - gz * u);
   const ridge = !trail.branch && trail.s > RIDGE_START && trail.s < RIDGE_END;
   const loose = !trail.branch && trail.s > DESCENT_START + 12 && trail.s < DESCENT_END - 25 && trail.dist < 24;
-  const downhillRisk = loose && challenging && slope < -.07 && !a.steady ?
-    .28 + Math.max(0, a.fatigue - 55) * .009 + (a.sprinting ? .62 : 0) +
-    (a.derived?.massG > 16000 ? .21 : 0) + (a.injury ? .18 : 0) : 0;
+  const steepDown = Math.max(0, -slope - 0.18);
+  const fastDown = a.sprinting || a.fatigue > 55 || (a.wet || 0) > 0.25 || (a.derived?.massG ?? 0) > 16000 ||
+    a.injury || (a.loadout?.speedMul ?? 1) < 1 || a.stamina < 30;
+  const downhillRisk = challenging && !a.steady && slope < -.07 ? (
+    (loose ? .28 + Math.max(0, a.fatigue - 55) * .009 + (a.sprinting ? .62 : 0) +
+      (a.derived?.massG > 16000 ? .21 : 0) + (a.injury ? .18 : 0) : 0) +
+    (steepDown > 0 && fastDown ? steepDown * (a.sprinting ? 2.6 : 1.8) *
+      (1 + Math.max(0, a.fatigue - 55) * .008 + (a.wet || 0) * .5 +
+        ((a.derived?.massG ?? 0) > 16000 ? .22 : 0) + (a.injury ? .15 : 0)) : 0)
+  ) : 0;
   const stress = challenging
     ? downhillRisk + crossingRisk(
         a,
@@ -190,9 +270,9 @@ export function move(a, input, dt, h, surface, storm, collision) {
       (a.tool === 'poles' ? 0.78 : 1) *
       (a.assisted ? 0.6 : 1) *
       (a.loadout.speedMul < 1 ? 1.1 : 1);
-  if (downhillRisk > .3) a.riskCause = '碎石短坡 · 稳步或停下';
+  if (downhillRisk > .3) a.riskCause = steepDown > 0 ? '陡坡下行 · 稳步或停下' : '碎石短坡 · 稳步或停下';
   a.recover = Math.max(0, a.recover - dt);
-  if (a.grounded && !a.sliding && !a.fallLeft) {
+  if (a.grounded && !a.sliding && !a.fallLeft && !a.tumbling) {
     const threshold = !challenging ? 1.32 : a.mode === 'extreme' ? 1.02 : 1.2;
     const risk = len && !a.recover ? stress - threshold : -1;
     a.danger = Math.max(
@@ -215,7 +295,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
       }
     }
   }
-  const locked = a.fallLeft > 0 || (challenging && a.sliding);
+  const locked = a.fallLeft > 0 || a.tumbling || (challenging && a.sliding);
   const rough = challenging && a.v13 && !trail.branch && roughFooting(trail);
   const terrainPace = slopeFactor(slope, a.mode) * branchPaceFactor(trail.branchId, a.mode) *
     (rough ? (a.mode === 'extreme' ? .82 : .89) : 1);
@@ -230,14 +310,77 @@ export function move(a, input, dt, h, surface, storm, collision) {
     p.x += (a.hazardEffects.driftX || 0) * dt;
     p.z += (a.hazardEffects.driftZ || 0) * dt;
   }
+  let fallActive = false;
   if (a.fallLeft > 0) {
-    const roll = Math.max(0, 1 - (FALL_SECONDS - a.fallLeft) / 0.85);
-    const travel = roll * Math.min(6, grade * 2.5) * dt;
-    p.x -= (gx / (grade || 1)) * travel;
-    p.z -= (gz / (grade || 1)) * travel;
-    a.fallLeft = Math.max(0, a.fallLeft - dt);
-    if (a.critical && a.fallLeft < FALL_SECONDS - 0.85) a.fallLeft = 0;
-    if (!a.fallLeft) a.recover = 3;
+    fallActive = true;
+    if (a.tumbling) {
+      const oldX = p.x, oldZ = p.z;
+      const g = gradient(h, p.x, p.z);
+      const gradeNow = g.grade;
+      let vx = a.tumbleVx || 0, vz = a.tumbleVz || 0;
+      const sp0 = Math.hypot(vx, vz);
+      if (gradeNow > 0.015) {
+        const sinA = gradeNow / Math.sqrt(1 + gradeNow * gradeNow);
+        const downX = -g.gx / gradeNow, downZ = -g.gz / gradeNow;
+        const gAcc = ROLL_GRAVITY * sinA;
+        if (sp0 > 1e-4) {
+          const fr = ROLL_FRICTION + ROLL_DRAG * sp0;
+          vx += (downX * gAcc - (vx / sp0) * fr) * dt;
+          vz += (downZ * gAcc - (vz / sp0) * fr) * dt;
+        } else if (gAcc > ROLL_FRICTION) {
+          vx += downX * (gAcc - ROLL_FRICTION) * dt;
+          vz += downZ * (gAcc - ROLL_FRICTION) * dt;
+        }
+      } else if (sp0 > 1e-4) {
+        const fr = ROLL_FRICTION + ROLL_DRAG * sp0;
+        const ns = Math.max(0, sp0 - fr * dt);
+        vx *= ns / sp0;
+        vz *= ns / sp0;
+      }
+      p.x = Math.max(-LIMIT_X, Math.min(LIMIT_X, p.x + vx * dt));
+      p.z = Math.max(-LIMIT_Z, Math.min(LIMIT_Z, p.z + vz * dt));
+      let y = surface(p.x, p.z);
+      let blocked = false;
+      if (collision) {
+        const intended = Math.hypot(vx, vz) * dt;
+        y = collision.resolve(a, oldX, oldZ);
+        const movedX = p.x - oldX, movedZ = p.z - oldZ;
+        const moved = Math.hypot(movedX, movedZ);
+        if (intended > 1e-4 && moved < intended * 0.45) {
+          blocked = true;
+          const nx = moved > 1e-4 ? movedX / moved : 0, nz = moved > 1e-4 ? movedZ / moved : 0;
+          const vn = vx * nx + vz * nz;
+          vx = (vx - 2 * vn * nx) * 0.28;
+          vz = (vz - 2 * vn * nz) * 0.28;
+          a.tumbleBounce = Math.min(1, (a.tumbleBounce || 0) + Math.min(1, sp0 * 0.35));
+        }
+      }
+      const moved = Math.hypot(p.x - oldX, p.z - oldZ);
+      const newSpeed = Math.hypot(vx, vz);
+      a.tumbleVx = vx;
+      a.tumbleVz = vz;
+      a.tumbleTime = (a.tumbleTime || 0) + dt;
+      a.tumbleDist = (a.tumbleDist || 0) + moved;
+      a.tumbleDrop = Math.max(a.tumbleDrop || 0, (a.tumbleStartY ?? y) - y);
+      a.tumblePeakSpeed = Math.max(a.tumblePeakSpeed || 0, newSpeed, sp0);
+      p.y = y;
+      a.grounded = true;
+      a.vy = 0;
+      a.crossing = false;
+      a.fallLeft = Math.max(STANDUP_SECONDS, a.fallLeft - dt);
+      const stopBySpeed = newSpeed < ROLL_STOP_SPEED && (a.tumbleTime || 0) >= ROLL_MIN_TIME;
+      const stopByTime = (a.tumbleTime || 0) >= ROLL_MAX_SECONDS;
+      const stopByRope = a.v13 && a.ropePartnerStable && (a.ropeSaveCooldown || 0) <= 0 && ropeCanSave(a);
+      const stopByRock = blocked && newSpeed < 1.2;
+      if (stopBySpeed || stopByTime || stopByRope || stopByRock) settleFall(a);
+    } else {
+      const y = collision ? collision.resolve(a, x, z) : surface(p.x, p.z);
+      p.y = y;
+      a.grounded = true;
+      a.vy = 0;
+      a.fallLeft = Math.max(0, a.fallLeft - dt);
+      if (!a.fallLeft) { a.recover = 3; a.fallSettled = true; }
+    }
   } else if (a.sliding && challenging) {
     const braking = a.steady || len < 0.15;
     a.brace = braking ? a.brace + dt : 0;
@@ -250,7 +393,8 @@ export function move(a, input, dt, h, surface, storm, collision) {
       a.slideLeft = a.danger = 0;
       a.recover = 1.7;
     } else if (a.slideLeft <= 0) {
-      if (!ropeCanSave(a)) fall(a, a.impact, gx, gz);
+      const fvx = (p.x - x) / dt, fvz = (p.z - z) / dt;
+      if (!ropeCanSave(a)) fall(a, a.impact, gx, gz, fvx, fvz);
       else { a.sliding = false; a.slideLeft = a.danger = 0; a.recover = 1.7; }
     }
   } else if (a.sliding) {
@@ -263,6 +407,20 @@ export function move(a, input, dt, h, surface, storm, collision) {
       a.danger = 0;
     }
   }
+  if (fallActive) {
+    p.x = Math.max(-LIMIT_X, Math.min(LIMIT_X, p.x));
+    p.z = Math.max(-LIMIT_Z, Math.min(LIMIT_Z, p.z));
+    a.speed = Math.hypot(p.x - x, p.z - z) / dt;
+    a.vx = (p.x - x) / dt;
+    a.vz = (p.z - z) / dt;
+    if (a.v13) return trail;
+    const cap = 100 - a.fatigue * 0.46;
+    const rate = a.fallLeft ? 0 : 16 * [1, 0.6, 0.35, 0.2][a.tempStage] * (a.buddyName ? 1.2 : 1) * (a.camp ? 2 : 1);
+    a.stamina = Math.max(0, Math.min(cap, a.stamina + rate * dt));
+    if (a.stamina <= 0) a.lock = true;
+    if (a.stamina > 15) a.lock = false;
+    return trail;
+  }
   p.x = Math.max(-LIMIT_X, Math.min(LIMIT_X, p.x));
   p.z = Math.max(-LIMIT_Z, Math.min(LIMIT_Z, p.z));
   const y = collision ? collision.resolve(a, x, z) : surface(p.x, p.z);
@@ -272,6 +430,8 @@ export function move(a, input, dt, h, surface, storm, collision) {
     a.vy = 0;
   }
   a.speed = Math.hypot(p.x - x, p.z - z) / dt;
+  a.vx = (p.x - x) / dt;
+  a.vz = (p.z - z) / dt;
   if (a.v13) {
     // v1.3 体力由 needs.js 按 simSec 固定步积分（含负重 tier.moveCostMul 与坡度/疾跑），此处不重复扣减或恢复。
     if (!a.grounded) {
@@ -287,7 +447,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
         p.y = y; a.grounded = true; a.crossing = false;
         if (challenging) {
           const drop = a.takeoff - y;
-          if (drop > 2.2) { if (!ropeCanSave(a)) fall(a, 1.1 + (drop - 2.2) * 0.32, gx, gz); }
+          if (drop > 2.2) { if (!ropeCanSave(a)) fall(a, 1.1 + (drop - 2.2) * 0.32, gx, gz, a.vx || 0, a.vz || 0); }
           else a.danger = Math.min(0.9, a.danger + Math.max(0, stress - 0.8) * 0.45);
         }
         a.vy = 0;
@@ -324,7 +484,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
       a.grounded = true;
       if (challenging) {
         const drop = a.takeoff - y;
-        if (drop > 2.2) { if (!ropeCanSave(a)) fall(a, 1.1 + (drop - 2.2) * 0.32, gx, gz); }
+        if (drop > 2.2) { if (!ropeCanSave(a)) fall(a, 1.1 + (drop - 2.2) * 0.32, gx, gz, a.vx || 0, a.vz || 0); }
         else a.danger = Math.min(0.9, a.danger + Math.max(0, stress - 0.8) * 0.45);
       }
       a.vy = 0;

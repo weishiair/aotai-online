@@ -3,7 +3,11 @@
 const DELAY = 150;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 function point(p, time) {
-  return { x: p.x, y: p.y, z: p.z, ry: p.ry || 0, time, sent: p.sampleMs };
+  return {
+    x: p.x, y: p.y, z: p.z, ry: p.ry || 0,
+    motionSpeed: Number.isFinite(p.motionSpeed) ? Math.max(0, p.motionSpeed) : null,
+    time, sent: p.sampleMs,
+  };
 }
 
 export class MotionBuffer {
@@ -43,6 +47,8 @@ export class MotionBuffer {
     out.x = a.x + (b.x - a.x) * k;
     out.y = a.y + (b.y - a.y) * k;
     out.z = a.z + (b.z - a.z) * k;
+    if (a.motionSpeed != null && b.motionSpeed != null) out.motionSpeed = a.motionSpeed + (b.motionSpeed - a.motionSpeed) * k;
+    else out.motionSpeed = b.motionSpeed ?? a.motionSpeed ?? undefined;
     const delta = b.ry - a.ry;
     return a.ry + k * Math.atan2(Math.sin(delta), Math.cos(delta));
   }

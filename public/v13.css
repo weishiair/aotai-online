@@ -1972,6 +1972,15 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
   transition: opacity 2.4s ease;
   background: linear-gradient(rgba(158, 176, 196, 0.09), rgba(158, 176, 196, 0.09)), radial-gradient(ellipse at 50% 42%, rgba(205, 220, 235, 0) 46%, rgba(198, 214, 230, 0.36) 82%, rgba(185, 204, 224, 0.58) 100%);
 }
+#stormFx::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--storm-veil, 0);
+  transition: opacity 0.9s ease;
+  background: radial-gradient(ellipse at 50% 42%, rgba(240, 245, 249, 1) 0%, rgba(232, 239, 245, 0.86) 38%, rgba(224, 233, 241, 0) 76%);
+}
 #warmFx {
   inset: 0;
   opacity: 0;
@@ -2212,36 +2221,39 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
 #hud:has(#rescueBar:not([hidden])) #storyCaption { opacity: 0 !important; }
 #coopQuickBar {
   position: absolute;
-  left: 50%;
-  top: 76px;
-  transform: translateX(-50%);
+  right: 24px;
+  top: 224px;
+  left: auto;
+  transform: none;
   z-index: 22;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 10px;
-  max-width: min(92vw, 560px);
-  padding: 8px 14px;
-  border-radius: 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  max-width: min(300px, calc(100vw - 48px));
+  padding: 8px 10px 8px 12px;
+  border-radius: 12px;
   border: 1px solid rgba(255, 206, 145, 0.45);
   background: linear-gradient(155deg, rgba(11, 25, 40, 0.9), rgba(16, 33, 50, 0.88));
   color: #f8f2e8;
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   pointer-events: auto;
 }
 #coopQuickBar[hidden], #helpPhraseMenu[hidden], #targetSwitchBtn[hidden] { display: none !important; }
-#coopQuickActions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+#coopQuickText { display: block; }
+#coopQuickActions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 #coopQuickActions button {
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid rgba(225, 236, 246, 0.28);
   background: rgba(255, 255, 255, 0.08);
   color: #f6f8fa;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2250,6 +2262,7 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
   border-color: rgba(255, 206, 145, 0.72);
   color: #ffe8c7;
 }
+#coopQuickActions button.dismiss { padding: 3px 7px; opacity: 0.78; font-weight: 500; }
 #coopQuickActions button:hover { background: rgba(255, 255, 255, 0.18); }
 #helpPhraseMenu {
   position: absolute;
@@ -2612,6 +2625,7 @@ body.touch-mode #mobileActions { display: flex; }
   #hudAlerts { top: 86px; width: min(560px, calc(100vw - 28px)); }
   #rightTop { top: 16px; right: 16px; }
   #mapCard { zoom: 0.82; }
+  #coopQuickBar { right: 16px; top: 196px; max-width: min(270px, calc(100vw - 32px)); }
   #ctrls { right: 16px; bottom: 16px; }
   #ctrls .ctrl-label { display: none; }
   #quick { right: 16px; bottom: 62px; }
@@ -2635,6 +2649,7 @@ body.touch-mode #mobileActions { display: flex; }
   #brand .pill-badge { padding: 0 4px; font-size: 9px; }
   #brand .s #buddyBadge { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
   #rightTop { display: none; }
+  #coopQuickBar { right: 10px; top: 50%; transform: translateY(-50%); max-width: min(250px, calc(100vw - 20px)); }
 
   #mobileToggles { position: absolute; top: max(8px, var(--safe-top)); right: 8px; z-index: 22; display: flex; gap: 5px; }
   #mobileToggles button {
@@ -2780,6 +2795,7 @@ body.touch-mode #mobileActions { display: flex; }
   #mobileToggles button { width: 34px; height: 34px; border-radius: 9px; }
   #mobileToggles button .icon { width: 16px; height: 16px; }
   #rightTop { display: none; }
+  #coopQuickBar { right: 10px; top: 50%; transform: translateY(-50%); max-width: min(240px, calc(100vw - 20px)); }
 
   #centerHud { top: 5px; width: min(320px, 40vw); min-width: 0; }
   #compass { width: 100%; height: 24px; margin-bottom: 1px; }

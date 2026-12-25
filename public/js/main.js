@@ -385,8 +385,10 @@ function syncDerivedToLocal() {
   localActor.tempStage = n.tempStage || 0;
   localActor.wet = n.wet || 0;
   localActor.needs = n;
+  localActor.injuries = run.injuries || [];
   localActor.injury = (run.injuries || []).some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated) ? 1 : 0;
   localActor.lock = !!run.lock || n.stamina <= 0;
+  localActor.exhausted = !!localActor.lock || (n.stamina ?? 100) <= 0.01 || (n.energy ?? 100) <= 0.01;
   localActor.assisted = !!run.assisted;
   localActor.carryingId = run.carryingId || null;
   localActor.restrictions = run.restrictions || restrictions(run);
@@ -811,8 +813,10 @@ net.on('presence', (m) => {
     if (!remotes.has(p.id)) addRemote(p);
     else {
       const r=remotes.get(p.id);
-      if (r.t.runId!==p.runId || (r.t.tentId!==p.tentId) || Math.hypot(p.x-r.t.x,p.z-r.t.z)>12)
+      if (r.t.runId!==p.runId || (r.t.tentId!==p.tentId) || Math.hypot(p.x-r.t.x,p.z-r.t.z)>12) {
         r.motion.push(p,performance.now(),true);
+        r.motionSnap = true;
+      }
       updateRemoteBrief(p);
     }
   }
@@ -836,6 +840,7 @@ net.on('pos', (m) => {
   updateRemoteBrief(m);
   const snap = m.tp || (m.runId && m.runId !== previousRun) || m.mv === 4 || m.mv === 3 || Math.hypot(m.x - (r.lastSentX ?? m.x), m.z - (r.lastSentZ ?? m.z)) > 12;
   r.motion.push({ ...m, sampleMs: m.sampleMs || performance.now() }, performance.now(), snap);
+  if (snap) r.motionSnap = true;
   r.lastSentX = m.x; r.lastSentZ = m.z;
 });
 function onlineCount() {
@@ -983,7 +988,7 @@ function addRemote(p) {
   equip(hiker, p.tool || 'poles');
   hiker.root.position.set(p.x || 0, p.y || 0, p.z || 0);
   scene.add(hiker.root);
-  remotes.set(p.id, { hiker, t: { ...p }, lastX: p.x, lastZ: p.z, downed: false, motion: new MotionBuffer(p, performance.now()), isBot: !!p.bot || String(p.id).startsWith('bot') });
+  remotes.set(p.id, { hiker, t: { ...p }, lastX: p.x, lastZ: p.z, speed: 0, motionSnap: false, downed: false, motion: new MotionBuffer(p, performance.now()), isBot: !!p.bot || String(p.id).startsWith('bot') });
 }
 function removeRemote(id) {
   const r = remotes.get(id); if (!r) return;
@@ -1703,7 +1708,7 @@ function openJournal(tab = 'summary') {
   refreshJournalNow();
   if (!$('journal').open) $('journal').showModal();
 }
-function refreshJournalNow() { if (run) ui.renderJournal({ ...run, selfId: state.id, x: state.pos.x, z: state.pos.z, navOn: state.nav }, { remotes, mode: state.mode, simSec: run.simSec, offline: state.offline }); }
+function refreshJournalNow() { if (run) ui.renderJournal({ ...run, selfId: state.id, x: state.pos.x, z: state.pos.z, navOn: state.nav }, { remotes, mode: state.mode, simSec: visualTime(), offline: state.offline }); }
 
 $('journalClose')?.addEventListener('click', () => $('journal').close());
 bindClick('journalBtn', () => openJournal('summary'));
@@ -2027,7 +2032,7 @@ function canShareFood(node) {
 }
 
 let lockedCoopId = null;
-let dismissedTentInviteId = null;
+let dismissedInviteId = null;
 let lastCoopQuickKey = '';
 let coopQuickHandlers = { primary: null, secondary: null };
 
@@ -2093,6 +2098,15 @@ function interactionTarget() {
   }
   if (run.task || run.tentId) return null;
   if (!state.offline) {
+    // Injured or exhausted teammates get the quickest help path first.
+    const needy = nearbyCoopCandidates((t) => !t.tentId && !t.down && (t.injured || t.exhausted) &&
+      !run.linked && !run.carryingId && !t.linked && !t.carryingId, 12);
+    const needyPick = pickLockedCandidate(needy);
+    if (needyPick) {
+      const t = needyPick.r.t;
+      return { k:'link', label:`邀 ${t.name} 搀扶同行`, coopCount: needy.length,
+        args:{ targetId:needyPick.id, targetRun:t.runId } };
+    }
     const builders = nearbyCoopCandidates((t) => t.buildTask && !t.buildTask.assistBy, 12);
     const chosen = pickLockedCandidate(builders);
     if (chosen) {
@@ -2147,19 +2161,19 @@ function updateCoopQuickBar(s) {
     bar.hidden = true; coopQuickHandlers = { primary: null, secondary: null }; lastCoopQuickKey = '';
     return;
   }
-  const inv = s.invite;
-  if (!inv || inv.id !== dismissedTentInviteId) {
-    if (!inv) dismissedTentInviteId = null;
-  }
-  const showInv = inv && !(inv.type === 'tent' && inv.id === dismissedTentInviteId);
-  const calls = (s.activeHelpCalls || []).filter((c) => c.untilSim > s.simSec);
+  const simNow = visualTime();
+  const rawInv = s.invite;
+  const inv = rawInv && Number.isFinite(rawInv.untilSim) && rawInv.untilSim > simNow ? rawInv : null;
+  if (!inv) dismissedInviteId = null;
+  const showInv = inv && inv.id !== dismissedInviteId;
+  const calls = (s.activeHelpCalls || []).filter((c) => c.untilSim > simNow);
   const activeCall = calls.find((c) => !c.myReply) || calls[0] || null;
-  const reply = (s.helpReplies || []).find((r) => r.untilSim > s.simSec) || null;
+  const reply = (s.helpReplies || []).find((r) => r.untilSim > simNow) || null;
   const isTouch = document.body.classList.contains('touch-mode') || matchMedia('(pointer: coarse)').matches;
 
   if (showInv) {
     const labelMap = { team: '组队同行', link: '搀扶同行', rope: '系协作绳', tent: '进入同帐', transfer: `接收 ${inv.itemName}` };
-    const sec = Math.max(0, Math.ceil((inv.untilSim || 0) - s.simSec));
+    const sec = Math.max(0, Math.ceil((inv.untilSim || 0) - simNow));
     const msg = `${inv.fromName || '同伴'} 邀你${labelMap[inv.type] || inv.type}（${sec}s）`;
     const key = `inv:${inv.id}:${inv.type}:${isTouch}`;
     textEl.textContent = msg;
@@ -2173,12 +2187,12 @@ function updateCoopQuickBar(s) {
       const doAccept = () => action('accept', { inviteId: inv.id }, { force: true });
       acceptBtn.onclick = doAccept;
       actEl.appendChild(acceptBtn);
-      if (inv.type === 'tent') {
-        const stayBtn = document.createElement('button');
-        stayBtn.type = 'button'; stayBtn.textContent = '暂留帐外';
-        stayBtn.onclick = () => { dismissedTentInviteId = inv.id; updateCoopQuickBar(run); ui.toast('暂留帐外，20 秒内仍可在手记接受', 2200); };
-        actEl.appendChild(stayBtn);
-      }
+      const laterBtn = document.createElement('button');
+      laterBtn.type = 'button'; laterBtn.className = 'dismiss'; laterBtn.textContent = '稍后';
+      laterBtn.title = '先收起，20 秒内仍可在手记回应';
+      laterBtn.setAttribute('aria-label', '稍后处理邀请');
+      laterBtn.onclick = () => { dismissedInviteId = inv.id; updateCoopQuickBar(run); ui.toast('已收起邀请，20 秒内仍可在手记回应', 2200); };
+      actEl.appendChild(laterBtn);
       const rejBtn = document.createElement('button');
       rejBtn.type = 'button'; rejBtn.textContent = '婉拒' + (isTouch ? '' : ' (N)');
       const doReject = () => action('reject', { inviteId: inv.id }, { force: true });
@@ -2530,12 +2544,16 @@ function updateHeadlamp(dt) {
 function updateRemotes(dt, now) {
   const lookAt=state.spectating && remotes.get(spectatingId);
   const center=lookAt ? lookAt.t : state.pos;
+  const stormMix = clamp(Math.max(world.weather.mix || 0, world.weather.whiteout || 0), 0, 1);
+  const tagRange = 100 * (1 - 0.86 * stormMix);
+  const tagOpacity = clamp(1 - 0.68 * stormMix, 0.22, 1);
   for (const r of remotes.values()) {
     const h = r.hiker, tp = r.t;
-    r.speed=0;
+    let snapped = r.motionSnap;
+    r.motionSnap = false;
     // 远端显示缓冲只影响画面位置；施救/地图使用最新有效 tp.x/z
+    const posObj = { x: h.root.position.x, y: h.root.position.y, z: h.root.position.z };
     if (!r.isBot || tp.mv) {
-      const posObj = { x: h.root.position.x, y: h.root.position.y, z: h.root.position.z };
       h.root.rotation.y = r.motion.sample(now, posObj);
       const floor=surfaceHeightAt(posObj.x,posObj.z);
       const y=Number.isFinite(posObj.y)?clamp(posObj.y,floor,floor+6.5):floor;
@@ -2550,28 +2568,38 @@ function updateRemotes(dt, now) {
       const range=camera.position.distanceTo(h.root.position);
       const pixel=2*range/(innerHeight*camera.projectionMatrix.elements[5]);
       const w=Math.min(6.2,pixel*(innerWidth<640?82:112));
-      h.tag.visible=!r.isBot && r!==lookAt && !isDown && range>1 && d2<100*100;
+      const inTagRange = range>1 && d2 < tagRange*tagRange;
+      h.tag.visible=!r.isBot && r!==lookAt && !isDown && inTagRange;
+      const edgeFade = clamp((tagRange - range) / Math.max(4, tagRange * 0.3), 0, 1);
+      h.tag.material.opacity = tagOpacity * edgeFade;
       h.tag.scale.set(w,w*84/384,1); h.tag.position.y=HIKER_HEIGHT+.24;
     }
     const tentOwnerNear = (run?.allTents || []).find((t) => t.occupants?.some((oid) => String(oid) === String(tp.id)) && (tp.activity === 'inside' || tp.activity === 'sleeping' || tp.mv === 3));
     if (h.body) h.body.visible = !tentOwnerNear;
     if (h.tent) h.tent.visible = false;
-    if (!h.root.visible) { r.lastX = h.root.position.x; r.lastZ = h.root.position.z; continue; }
+    if (!h.root.visible) { r.lastX = h.root.position.x; r.lastZ = h.root.position.z; r.speed = 0; continue; }
     if (h.headlamp) { const lit = !!(tp.lampOn && !tentOwnerNear); h.headlamp.visible = lit; h.headlamp.material.emissiveIntensity = lit ? 2.6 : 0; }
     if (isDown !== r.downed) { r.downed = isDown; setDowned(h, isDown, tp.down?.cause === 'fall' ? 'fall' : 'cold'); }
-    if (isDown) { animateHiker(h, dt, 0); continue; }
-    if (tentOwnerNear) continue;
-    const measuredSpeed = Math.hypot(h.root.position.x - r.lastX, h.root.position.z - r.lastZ) / Math.max(dt, 1e-4);
+    if (isDown) { r.speed = 0; animateHiker(h, dt, 0); continue; }
+    if (tentOwnerNear) { r.speed = 0; r.lastX = h.root.position.x; r.lastZ = h.root.position.z; continue; }
+    const rawSpeed = Math.hypot(h.root.position.x - r.lastX, h.root.position.z - r.lastZ) / Math.max(dt, 1e-4);
+    if (snapped || rawSpeed > 80) { snapped = true; r.speed = 0; }
+    const measuredSpeed = snapped ? 0 : rawSpeed;
     r.lastX = h.root.position.x; r.lastZ = h.root.position.z;
-    h.fallLeft = tp.fallLeft || 0; h.sliding = !!tp.sliding; h.injured = !!tp.injured;
+    h.fallLeft = tp.fallLeft || 0; h.fallYaw = tp.fallYaw || 0; h.tumbling = !!tp.tumbling; h.sliding = !!tp.sliding; h.injured = !!tp.injured;
     h.shiver = !!tp.shiver;
     h.crouching = tp.activity === 'building' || tp.activity === 'assisting';
     h.steady = !!tp.steady;
     h.sprinting = tp.mv === 2;
+    h.exhausted = !!tp.exhausted || !!tp.lock;
     h.hasPoles = tp.tool !== 'none';
     h.fatigue = tp.fatigue || 0; h.reducedMotion = reduceMotion.matches;
-    const targetSpeed = Number.isFinite(tp.motionSpeed) ? tp.motionSpeed : measuredSpeed;
-    r.speed = THREE.MathUtils.damp(r.speed, Math.min(targetSpeed, 80), 6, dt);
+    h.snap = snapped;
+    const bufferedSpeed = Number.isFinite(posObj.motionSpeed) ? posObj.motionSpeed : measuredSpeed;
+    const targetSpeed = snapped ? 0 : clamp(measuredSpeed * 0.55 + bufferedSpeed * 0.45, 0, 80);
+    r.speed = THREE.MathUtils.damp(r.speed, targetSpeed, targetSpeed < r.speed ? 20 : 14, dt);
+    if (targetSpeed < 0.02 && r.speed < 0.02) r.speed = 0;
+    h.tumbleSpeed = r.speed;
     animateHiker(h, dt, r.speed, tp.slope || 0, Math.max(world.weather.mix,world.weather.crosswind), !!tp.airborne);
   }
 }
@@ -2586,9 +2614,18 @@ function encounterView() {
   const half = Math.atan(Math.hypot(1 / projection[0], 1 / projection[5]));
   return [x, y, z, dir.x, dir.y, dir.z, half];
 }
+function posFields() {
+  return {
+    sliding: !!localActor.sliding,
+    fallLeft: +Math.max(0, localActor.fallLeft || 0).toFixed(2),
+    fallYaw: +(localActor.fallYaw || 0).toFixed(3),
+    tumbling: !!localActor.tumbling,
+    exhausted: !!localActor.exhausted || !!localActor.lock,
+  };
+}
 function sendPosNow() {
   if (!run?.runId || run.tentId || state.offline || state.disconnected || state.finished || state.downed || state.spectating) return;
-  net.send({ t: 'pos', runId: run.runId, view: encounterView(), x: +state.pos.x.toFixed(2), y: +state.pos.y.toFixed(2), z: +state.pos.z.toFixed(2), ry: +state.ry.toFixed(3), mv: state.insideTent ? 3 : localActor.sprinting ? 2 : 1, sprint: localActor.sprinting, steady: state.steady, sliding: !!localActor.sliding, airborne: !localActor.grounded, slope: localActor.lastSlope || 0, motionSpeed: +Math.max(0, localActor.speed || 0).toFixed(3), sampleMs: Math.round(performance.now()) });
+  net.send({ t: 'pos', runId: run.runId, view: encounterView(), x: +state.pos.x.toFixed(2), y: +state.pos.y.toFixed(2), z: +state.pos.z.toFixed(2), ry: +state.ry.toFixed(3), mv: state.insideTent ? 3 : localActor.sprinting ? 2 : 1, sprint: localActor.sprinting, steady: state.steady, ...posFields(), airborne: !localActor.grounded, slope: localActor.lastSlope || 0, motionSpeed: +Math.max(0, localActor.speed || 0).toFixed(3), sampleMs: Math.round(performance.now()) });
 }
 
 let lastSoloPosMs = 0;
@@ -2605,7 +2642,7 @@ function updateLocal(dt) {
     // 节流至 ~45ms 同步本地玩家最新坐标与权威位置（对齐服务端 28ms 限频，避免 60fps 每帧无效调用）
     if (soloPlayer.stage === 'active' && !soloPlayer.down && !soloPlayer.tentId && nowWall - lastSoloPosMs >= 45) {
       lastSoloPosMs = nowWall;
-      solo.pos(soloPlayer, { runId: soloPlayer.runId, view: encounterView(), x: state.pos.x, z: state.pos.z, y: state.pos.y, ry: state.ry, mv: state.insideTent ? 3 : 1, sprint: localActor.sprinting, steady: state.steady, sliding:localActor.sliding, airborne: !localActor.grounded, slope: localActor.lastSlope || 0 }, nowWall);
+      solo.pos(soloPlayer, { runId: soloPlayer.runId, view: encounterView(), x: state.pos.x, z: state.pos.z, y: state.pos.y, ry: state.ry, mv: state.insideTent ? 3 : 1, sprint: localActor.sprinting, steady: state.steady, ...posFields(), airborne: !localActor.grounded, slope: localActor.lastSlope || 0 }, nowWall);
     }
   }
 
@@ -2659,7 +2696,12 @@ function updateLocal(dt) {
       if (!wasFall) {
         releaseInputs();
         moment(localActor.critical ? '滑坠重伤' : '摔倒');
+        localActor.fallSettleReported = 0;
         action('slipFall', { severity: localActor.impact }, { force:true });
+      }
+      if (localActor.fallSettled && localActor.fallSettleReported !== localActor.fallId) {
+        localActor.fallSettleReported = localActor.fallId;
+        action('slipFall', { severity: localActor.impact, settle: true }, { force:true });
       }
     } else if ((Math.abs(ix) > 0.05 || Math.abs(iz) > 0.05)) state.ry = lerpAngle(state.ry, Math.atan2(x, z), Math.min(1, dt * 10));
   } else localActor.speed = 0;
@@ -2679,8 +2721,15 @@ function updateLocal(dt) {
   self.shiver = state.temp < 34.5;
   self.crouching = run.task?.kind === 'build' || !!run.assistingId;
   self.reducedMotion = reduceMotion.matches; self.fallLeft = localActor.fallLeft; self.sliding = localActor.sliding;
+  self.fallYaw = localActor.fallYaw || 0;
+  self.tumbling = !!localActor.tumbling;
+  self.exhausted = !!localActor.exhausted || !!localActor.lock;
+  self.tumbleVx = localActor.tumbleVx || 0; self.tumbleVz = localActor.tumbleVz || 0;
+  self.tumbleTime = localActor.tumbleTime || 0; self.tumblePeakSpeed = localActor.tumblePeakSpeed || 0;
+  self.tumbleSpeed = localActor.speed || 0; self.tumbleBounce = localActor.tumbleBounce || 0;
   if (!state.insideTent) animateHiker(self, dt, localActor.speed, localActor.lastSlope, Math.max(storm,world.weather.crosswind), !localActor.grounded);
   else animateHiker(self, dt, 0);
+  localActor.phase = self.phase; localActor.stance = self.stance;
 
   if (!state.offline && (performance.now() - lastNet > 115 || !!wasFall !== !!localActor.fallLeft || wasSlide !== localActor.sliding)) { lastNet = performance.now(); sendPosNow(); }
   if (!state.offline && run.progress) visitClientEstimate();
@@ -2688,6 +2737,14 @@ function updateLocal(dt) {
 function visitClientEstimate() { /* 航点 visit 由房间收到 pos 后裁定并通过 state 快照返回 */ }
 function clampBounds() { state.pos.x = clamp(state.pos.x, -BOUND_X, BOUND_X); state.pos.z = clamp(state.pos.z, -BOUND_Z, BOUND_Z); }
 
+function updateStormFx() {
+  const el = $('stormFx'); if (!el) return;
+  const frost = Math.max(world.weather.mix, Math.max(0, (36 - state.temp) / 6) * 0.85, world.weather.whiteout * .4);
+  el.style.opacity = Math.min(0.92, frost).toFixed(3);
+  const squall = clamp(Math.max(world.weather.mix || 0, world.weather.whiteout || 0, (world.weather.crosswind || 0) * 0.6), 0, 1);
+  const veil = squall > 0.45 ? Math.min(0.20, 0.12 + ((squall - 0.45) / 0.55) * 0.08) : 0;
+  el.style.setProperty('--storm-veil', veil.toFixed(3));
+}
 function updateHUDFrame(dt, now) {
   if (state.spectating) {
     const r=remotes.get(spectatingId);
@@ -2697,7 +2754,7 @@ function updateHUDFrame(dt, now) {
       Math.round(worldYToAlt(r.hiker.root.position.y))+' m'];
     if (p.teamInfo) status.push('健康 '+p.teamInfo.health,'体温 '+p.teamInfo.temp+'°C');
     $('watchStatus').textContent=status.join(' · ');
-    $('stormFx').style.opacity=Math.min(.92,world.weather.mix);
+    updateStormFx();
     return;
   }
   const s = run;
@@ -2705,9 +2762,9 @@ function updateHUDFrame(dt, now) {
   s.x = state.pos.x; s.z = state.pos.z; s.y = state.pos.y;
   s._alt = worldYToAlt(state.pos.y);
   s._mileage = mileage(s.progress || { stage: 'ridge' }, state.pos, s.outcome === 'home') / ROUTE_LENGTH;
-  ui.updateNeedsHUD(s, { mode: state.mode, offline: state.offline, simSec: s.simSec });
   // 直接使用本帧的天气采样，避免重复扣时或改写房间快照。
   const simNow = visualTime(now);
+  ui.updateNeedsHUD(s, { mode: state.mode, offline: state.offline, simSec: simNow });
   const day = v13Day(MODES[state.mode], simNow, MODES[state.mode].startTod);
   ui.updateProgressHUD({...s, day}, state.pos, simNow, {
     phase: state.weatherPhase, remainSec: state.weatherRemainSec,
@@ -2800,8 +2857,7 @@ function updateHUDFrame(dt, now) {
   $('stationPrompt').toggleAttribute('hidden',mapView.isOpen() || targetAction?.k !== 'finish');
 
   // 环境暗角与雾
-  const frost = Math.max(world.weather.mix, Math.max(0, (36 - state.temp) / 6) * 0.85, world.weather.whiteout * .4);
-  $('stormFx').style.opacity = Math.min(0.92, frost).toFixed(3);
+  updateStormFx();
 }
 
 bindClick('rescueBar', doInteractF);

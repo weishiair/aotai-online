@@ -484,6 +484,7 @@ class RawWS {
 const BRIEF_KEYS = new Set([
   'id', 'name', 'color', 'x', 'y', 'z', 'ry', 'mv', 'runId', 'stage', 'team', 'outcome', 'connected',
   'offlineRemainSec', 'lastSyncSim', 'activity', 'down', 'tentId', 'carriedBy', 'tool', 'loadout', 'teamInfo', 'injured', 'shiver', 'fatigue', 'lampOn', 'airborne', 'steady', 'slope', 'motionSpeed',
+  'sliding', 'fallLeft', 'fallYaw', 'tumbling', 'exhausted',
   'buildTask', 'assistingId',
 ]);
 const FORBIDDEN_KEYS = new Set([

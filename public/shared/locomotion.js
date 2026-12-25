@@ -15,7 +15,7 @@ export const SLIP_PROTECTION_SECONDS = 0.2;
 export function stepLocomotion(actor, input, ctx) {
   const { dt, heightAt, surfaceHeightAt, storm = 0, collision = null } = ctx;
   const events = [];
-  const wasSliding = actor.sliding, wasFall = actor.fallLeft;
+  const wasSliding = actor.sliding, wasFall = actor.fallLeft, wasSettled = actor.fallSettled;
   const sprintWant = !!input.sprint && !actor.steady;
   const c = ctx.storm != null ? storm : 0;
 
@@ -28,6 +28,13 @@ export function stepLocomotion(actor, input, ctx) {
     const sev = actor.impact || 1.6;
     events.push({ type: 'fall', severity: sev, critical: !!actor.critical });
     if (actor.critical) events.push({ type: 'criticalDown', cause: 'fall' });
+  }
+  if (actor.fallSettled && !wasSettled) {
+    events.push({
+      type: 'fallSettle',
+      severity: actor.fallSettleSeverity ?? actor.impact ?? 1.6,
+      critical: !!actor.critical,
+    });
   }
   actor.dangerPeak = Math.max(actor.dangerPeak || 0, actor.danger || 0);
   return events;

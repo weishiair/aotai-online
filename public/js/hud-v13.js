@@ -761,7 +761,7 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
     $('rescueLog').innerHTML = (s.rescueLog || []).length ? s.rescueLog.map((x) => `<p>· ${formatStamp(stamp(v13Day(mode,x.atSim || 0)))} · ${esc(describeRescue(x))}</p>`).join('') : '<p class="journal-empty">尚无救援记录</p>';
   }
   if ($('invite')) {
-    const inv = s.invite;
+    const inv = s.invite && Number.isFinite(s.invite.untilSim) && s.invite.untilSim > simSec ? s.invite : null;
     $('invite').hidden = !inv;
     if (inv) $('invitation').textContent = `${inv.fromName || '同伴'} 邀你${({ team: '组队', link: '搀扶同行', rope: '系协作绳', tent: '进入同帐', transfer: `接收 ${inv.itemName}` })[inv.type] || inv.type}（约剩 ${Math.max(0, Math.ceil((inv.untilSim || 0) - simSec))} 秒）`;
   }

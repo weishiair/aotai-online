@@ -114,10 +114,33 @@ export function field(scene, camera, surface = groundY) {
   bank.rotation.y=Math.PI/2;
   bank.visible=false;
   scene.add(bank);
-  function trace(id, p, t, running) {
+  function placeFootprint(prev, x, z, dx, dz, side, t) {
+    const n = ++prev.step;
+    const spread = side * (.112 + .019 * Math.sin(n * 1.4)) * HUMAN_SCALE;
+    const yaw = Math.atan2(dx, dz) + side * .104 + .044 * Math.sin(n * 1.8);
+    const matrix = footprintMatrix(surface, x + dz * spread, z - dx * spread, yaw, side, HUMAN_SCALE);
+    prints.push({ matrix, t, strength: .46 + .085 * Math.sin(n * 3.6) });
+    if (prints.length > 84) prints.shift();
+  }
+  function trace(id, p, t, running, phase) {
     const prev = last.get(id);
     if (!prev || distance(prev, p) > 5) {
-      last.set(id, { x: p.x, z: p.z, side: 1, step: 0 });
+      last.set(id, { x: p.x, z: p.z, side: 1, step: 0, phaseIdx: Number.isFinite(phase) ? Math.floor(phase / Math.PI) : null });
+      return;
+    }
+    // When the gait phase is available, stamp each footprint at the support
+    // contact crossing (phase 0 / π) instead of an unrelated distance clock.
+    if (Number.isFinite(phase)) {
+      const idx = Math.floor(phase / Math.PI);
+      if (prev.phaseIdx == null) { prev.phaseIdx = idx; prev.x = p.x; prev.z = p.z; return; }
+      if (idx !== prev.phaseIdx && Math.abs(idx - prev.phaseIdx) <= 2) {
+        const dx = p.x - prev.x, dz = p.z - prev.z, d = Math.hypot(dx, dz) || 1;
+        const side = idx % 2 === 0 ? 1 : -1;
+        placeFootprint(prev, p.x, p.z, dx / d, dz / d, side, t);
+        prev.side = -side;
+      }
+      prev.phaseIdx = idx;
+      prev.x = p.x; prev.z = p.z;
       return;
     }
     const d = distance(prev, p);
@@ -126,13 +149,9 @@ export function field(scene, camera, surface = groundY) {
     const dx = (p.x - prev.x) / d, dz = (p.z - prev.z) / d;
     for (let left = d; left >= stride; left -= stride) {
       prev.x += dx * stride; prev.z += dz * stride;
-      const side = prev.side, n = ++prev.step;
+      const side = prev.side;
       prev.side = -side;
-      const spread = side * (.112 + .019 * Math.sin(n * 1.4)) * HUMAN_SCALE;
-      const yaw = Math.atan2(dx, dz) + side * .104 + .044 * Math.sin(n * 1.8);
-      const matrix = footprintMatrix(surface, prev.x + dz * spread, prev.z - dx * spread, yaw, side, HUMAN_SCALE);
-      prints.push({ matrix, t, strength: .46 + .085 * Math.sin(n * 3.6) });
-      if (prints.length > 84) prints.shift();
+      placeFootprint(prev, prev.x, prev.z, dx, dz, side, t);
     }
   }
   function update(a, e, remotes, t, dt, simSec, departingLight, isNight, actor) {
@@ -151,12 +170,12 @@ export function field(scene, camera, surface = groundY) {
       stamp = t;
       const grounded = actor ? actor.grounded && !actor.sliding && !actor.fallLeft : a.grounded && !a.sliding && !a.fallLeft;
       if (grounded && !a.downed && !a.insideTent)
-        trace(0, a.pos, t, actor?.sprinting);
+        trace(0, a.pos, t, actor?.sprinting, actor?.phase);
       else last.delete(0);
       for (const [id, r] of remotes) {
         const pos = r.hiker.root.position;
         if ((r.t.mv === 1 || r.t.mv === 2) && !r.t.sliding && !r.t.airborne && distance(a.pos, pos) < 42)
-          trace(id, pos, t, r.t.mv === 2);
+          trace(id, pos, t, r.t.mv === 2, r.hiker.phase);
         else last.delete(id);
       }
       for (const id of last.keys()) if (id && !remotes.has(id)) last.delete(id);

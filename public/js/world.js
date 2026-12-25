@@ -12,7 +12,7 @@ import { groundY } from './relief.js';
 import { groundCover,buildTerrain, buildTrailMarkers, buildWaypoints, buildRocks, buildTrees, buildCairns, buildGrass, createPlayerCairnObject } from './terrain.js';
 
 const SUNNY = { fog: 0xd8e6f2, fogDen: 0.0018, sunI: 2.6, sunC: 0xffe9c4, hemiI: 1.25, exp: 1.18 };
-const STORM = { fog: 0xb6c0c9, fogDen: 0.032, sunI: 0.28, sunC: 0xcfd8e0, hemiI: 0.5, exp: 0.95 };
+const STORM = { fog: 0xd2dce4, fogDen: 0.072, sunI: 0.18, sunC: 0xd6dee6, hemiI: 0.46, exp: 0.92 };
 const SUN_DIR = new THREE.Vector3(0.45, 0.55, 0.3).normalize();
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -36,11 +36,11 @@ const DAY_KEYS = [
   fog: new THREE.Color(k.fog), zen: new THREE.Color(k.zen), mid: new THREE.Color(k.mid),
   hor: new THREE.Color(k.hor), cloud: new THREE.Color(k.cloud), water: new THREE.Color(k.water),
 }));
-const STORM_ZEN = new THREE.Color(0x4c5661), STORM_MID = new THREE.Color(0x77828d), STORM_HOR = new THREE.Color(0xb6c0c9);
+const STORM_ZEN = new THREE.Color(0x8b98a5), STORM_MID = new THREE.Color(0xb4bfc9), STORM_HOR = new THREE.Color(0xd2dce4);
 const NIGHT_STORM_ZEN = new THREE.Color(0x060a12), NIGHT_STORM_MID = new THREE.Color(0x0b1522);
 const NIGHT_STORM_HOR = new THREE.Color(0x121c2a), NIGHT_STORM_FOG = new THREE.Color(0x0c121b);
 const NIGHT_STORM_SUN = new THREE.Color(0x8ea4bd), NIGHT_STORM_HEMI = new THREE.Color(0x1a2230);
-const STORM_HEMI = new THREE.Color(0x8f9aa5);
+const STORM_HEMI = new THREE.Color(0xb2bcc6);
 
 
 export function initWorld(container) {
@@ -404,18 +404,19 @@ export function initWorld(container) {
     }
     geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     geo.setDrawRange(0, 0);
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    const mat = new THREE.PointsMaterial({
       map: dotTex, size, transparent: true, opacity, depthWrite: false, sizeAttenuation: true,
-    }));
+    });
+    const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     scene.add(pts);
-    return { geo, count, box };
+    return { geo, count, box, pts, mat, baseOpacity: opacity, baseSize: size };
   }
-  const snowFar = makeSnow(2700, 0.48, 0.86, 135);
-  const snowNear = makeSnow(680, 0.26, 0.76, 56);
+  const snowFar = makeSnow(3000, 0.48, 0.86, 135);
+  const snowNear = makeSnow(1150, 0.30, 0.82, 54);
 
   // ---------------- 高海拔山脊地吹雪烟（Spindrift：>3120m 自动掠过山脊，极强寒风氛围） ----------------
-  const spinCount = 380;
+  const spinCount = 560;
   const spinBox = 140;
   const spinGeo = new THREE.BufferGeometry();
   const spinArr = new Float32Array(spinCount * 3);
@@ -427,7 +428,7 @@ export function initWorld(container) {
   spinGeo.setAttribute('position', new THREE.BufferAttribute(spinArr, 3));
   spinGeo.setDrawRange(0, 0);
   const spinMat = new THREE.PointsMaterial({
-    map: dotTex, size: 3.2, color: 0xf0f6fc, transparent: true, opacity: 0.24, depthWrite: false, sizeAttenuation: true,
+    map: dotTex, size: 3.4, color: 0xf0f6fc, transparent: true, opacity: 0.26, depthWrite: false, sizeAttenuation: true,
   });
   const spinPts = new THREE.Points(spinGeo, spinMat);
   spinPts.frustumCulled = false;
@@ -436,14 +437,15 @@ export function initWorld(container) {
   function updateSpindrift(dt, m, fx, fy, fz, tintColor) {
     // 在海拔约 3080–3350m 渐强或起风预警/暴风雪时激活贴地横扫的雪雾烟尘
     const altFactor = smooth01(135, 168.75, fy);
-    const strength = Math.max(altFactor * 0.72, m * 0.95);
-    const active = Math.floor(spinCount * strength);
+    const strength = Math.min(1.15, Math.max(altFactor * 0.72, m * 1.05));
+    const active = Math.floor(spinCount * Math.min(1, strength));
     spinGeo.setDrawRange(0, active);
     if (active <= 0) return;
     spinMat.color.copy(tintColor);
-    spinMat.opacity = 0.14 + strength * 0.16;
+    spinMat.opacity = 0.14 + strength * 0.22;
+    spinMat.size = 3.4 + Math.min(1.2, Math.max(0, m - 0.55) * 3.2);
     const half = spinBox / 2;
-    const vx = 24 + strength * 28, vz = 9 + strength * 12;
+    const vx = 28 + strength * 38, vz = 11 + strength * 18;
     for (let i = 0; i < active; i++) {
       const j = i * 3;
       spinArr[j] += vx * dt;
@@ -456,15 +458,17 @@ export function initWorld(container) {
     spinGeo.attributes.position.needsUpdate = true;
   }
 
-  function updateSnow(sys, dt, m, fx, fy, fz, mul) {
-    const { geo, count, box } = sys;
+  function updateSnow(sys, dt, m, fx, fy, fz, mul, boost = 0) {
+    const { geo, count, box, mat } = sys;
     // 只遍历/绘制当前可见的活跃粒子，晴天与薄雪时大幅减少 CPU 开销
-    const activeCount = Math.floor(count * m);
+    const activeCount = Math.floor(count * Math.min(1, m + boost * 0.35));
     geo.setDrawRange(0, activeCount);
+    mat.opacity = Math.min(1, sys.baseOpacity * (0.55 + 0.55 * Math.min(1, m)));
+    mat.size = sys.baseSize * (1 + Math.min(0.4, Math.max(0, m - 0.55) * 0.9));
     if (activeCount <= 0) return;
     const arr = geo.attributes.position.array;
-    const speed = (3 + 6 * m) * mul;
-    const drift = (6 + 14 * m) * mul * 0.7;
+    const speed = (3 + 6 * m + 2.5 * m * m) * mul;
+    const drift = (6 + 14 * m + (m > 0.6 ? (m - 0.6) * 16 : 0)) * mul * 0.7;
     const half = box / 2;
     for (let i = 0; i < activeCount; i++) {
       const j = i * 3;
@@ -526,7 +530,7 @@ export function initWorld(container) {
     const {whiteout,thunder,crosswind}=weather;
     const front = weather.mix * weather.mix * (3 - 2 * weather.mix);
     const m = Math.max(front,whiteout*.79,thunder*.57);
-    const squall = Math.max(front,whiteout*.76,crosswind*.12);
+    const squall = Math.max(front,whiteout*1.0,crosswind*.16);
 
     const tod = dayInfo.timeOfDay;
     sampleDay(tod, dayColors, dayNums);
@@ -558,7 +562,7 @@ export function initWorld(container) {
     // 底层昼夜色 → 与暴风雪灰蓝/深夜色按日照程度混合
     nightStormFog.copy(NIGHT_STORM_FOG).lerp(cStormFog, daylight);
     scene.fog.density = Math.max(lerp(dayNums.fogDen * .34, STORM.fogDen, front),
-      whiteout*.044, thunder*.0087);
+      whiteout*.12, thunder*.0087);
     scene.fog.color.copy(dayColors.fog).lerp(nightStormFog, m);
     stormSun.copy(NIGHT_STORM_SUN).lerp(cStormSun, daylight);
     sun.color.copy(dayColors.sun).lerp(stormSun, m);
@@ -708,9 +712,9 @@ export function initWorld(container) {
             }
           }
         }
-        // 近处 16~30 淡出、30~220 清晰、220~340 淡出；暴风雪可见距离缩短至 110
-        const farClear = lerp(lerp(220,70,m),21,whiteout);
-        const farEnd = lerp(lerp(340,110,m),38,whiteout);
+        // 近处 16~30 淡出；锋面白毛风缩至 22~36，局地 whiteout 缩至 8~16。
+        const farClear = lerp(lerp(220, 22, front), 8, whiteout);
+        const farEnd = lerp(lerp(340, 36, front), 16, whiteout);
         const opacity = Math.min(smooth01(16, 30, d), 1 - smooth01(farClear, farEnd, d));
         // 保持远处文字的最小阅读尺寸，近距离不糊满屏。
         const height = Math.max(1.4, d * 0.048);
@@ -731,9 +735,9 @@ export function initWorld(container) {
     }
 
     // 风雪与高海拔山脊地吹雪烟
-    updateSnow(snowFar, dt, squall, focus.x, focus.y, focus.z, 1);
-    updateSnow(snowNear, dt, squall, focus.x, focus.y, focus.z, 2.0);
-    updateSpindrift(dt, Math.max(squall,crosswind), focus.x, focus.y, focus.z, dayColors.cloud);
+    updateSnow(snowFar, dt, squall, focus.x, focus.y, focus.z, 1, whiteout * 0.5);
+    updateSnow(snowNear, dt, squall, focus.x, focus.y, focus.z, 2.0, whiteout * 0.8);
+    updateSpindrift(dt, Math.max(squall, crosswind, whiteout), focus.x, focus.y, focus.z, dayColors.cloud);
     reflect(presets[quality].mirror);
   }
 

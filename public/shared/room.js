@@ -93,6 +93,11 @@ export function brief(p, viewer = null, includeTrack = true) {
     down: p.down ? { id: p.down.id, cause: p.down.cause, remainingSec: Math.max(0, Math.ceil(p.down.remainingSec)), wp: p.down.wp } : null,
     tentId: p.tentId, carriedBy: p.carriedBy, tool: p.derived?.poles ? 'poles' : 'none',
     airborne: !!p.motion?.airborne, steady: !!p.motion?.steady, slope: p.lastSlope || 0,
+    sliding: !!p.motion?.sliding,
+    fallLeft: clamp(Number.isFinite(p.motion?.fallLeft) ? p.motion.fallLeft : 0, 0, 8),
+    fallYaw: clamp(Number.isFinite(p.motion?.fallYaw) ? p.motion.fallYaw : 0, -Math.PI * 2, Math.PI * 2),
+    tumbling: !!p.motion?.tumbling,
+    exhausted: !!p.motion?.exhausted || !!p.lock,
     loadout: p.massG < 10000 ? 'light' : p.massG <= 20000 ? 'balanced' : 'heavy',
     injured: (p.injuries || []).some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated),
     shiver: (p.needs?.temp ?? 37) < 34.5, fatigue: Math.round(100 - (p.needs?.energy ?? 100)),
@@ -146,7 +151,8 @@ export function snapshot(p, room) {
     activity: p.activity, task: p.task ? { ...p.task, params: plain(p.task.params) } : null,
     x: p.x, y: p.y, z: p.z, ry: p.ry, mv: p.mv, progress: plain(p.progress), stats: plain(p.stats),
     tentId: p.tentId, tent: p.tentId ? room.tentView(p.tentId, p.id) : null,
-    team: p.team, invite: plain(p.invite), meeting: p.meeting, down: plain(p.down), evac: plain(p.evac),
+    team: p.team, invite: p.invite && p.invite.untilSim > room.simSec ? plain(p.invite) : null,
+    meeting: p.meeting, down: plain(p.down), evac: plain(p.evac),
     linked: p.linked, ropePartner: p.ropePartner, carryingId: p.carryingId, carriedBy: p.carriedBy,
     assistingId: p.assistingId || null,
     assisted: p.assisted, helpUntilSim: p.helpUntilSim, helpText: p.helpText,
@@ -423,6 +429,16 @@ export class Room {
     if (stamp !== this.stateStamp) {
       this.stateStamp = stamp;
       for (const [id,mk] of this.marks) if (mk.expiresSim <= this.simSec) this.marks.delete(id);
+      for (const p of this.players.values()) {
+        if (p.invite && p.invite.untilSim <= this.simSec) {
+          const inv = p.invite;
+          p.invite = null;
+          p.lastStateSyncSim = this.simSec;
+          this.sync(p);
+          const from = this.players.get(inv.from);
+          if (from && from.stage !== 'expired') this._emit(from.id, { t: 'toast', msg: `发给 ${p.name} 的邀请已超时` });
+        }
+      }
       for (const p of this.players.values()) {
         if ((p.stage === 'active' || p.stage === 'down') && Math.floor(p.lastStateSyncSim) < stamp) {
           p.lastStateSyncSim = this.simSec;
@@ -734,22 +750,24 @@ export class Room {
       return;
     }
     if (k === 'slipFall') {
+      if (p.down || p.outcome) return;
+      if (m.settle) {
+        const last = p.lastFall;
+        if (!last || this.simSec - last.atSim > 12) return;
+        const severe = Number(m.severity);
+        if (!Number.isFinite(severe) || severe <= last.severity + 1e-6) {
+          if (Number.isFinite(severe)) last.severity = Math.max(last.severity, severe);
+          return;
+        }
+        this.applyFallPenalty(p, severe, { settle: true });
+        return;
+      }
       if (this.simSec - (p.lastFallSim ?? -99) < 2.2) return;
       const severe = m.severity ?? 1.3;
       if (!Number.isFinite(severe) || severe <= 0) return '滑坠强度无效';
       p.lastFallSim = this.simSec;
       p.stats.falls++;
-      p.needs.stamina = Math.max(0, p.needs.stamina - (severe > 2 ? 32 : 20));
-      if (this.mode !== 'roam') {
-        if (severe >= criticalThreshold(this.mode)) { this.knockDown(p, 'fall'); return; }
-        if (severe >= 1.5) addInjury(p, severe >= 2.1 ? 'fracture' : 'sprain', { severity: severe >= 2.1 ? 2 : 1, cause: '陡坡滑坠' });
-        const poles = p.inventory.find((i) => i.id === 'poles' && (i.durability ?? 0) > 0);
-        if (poles) { damageItem(poles, 3 + (severe - 1.3) * 4); if (poles.durability <= 0) this._emit(p.id, { t: 'notice', kind: 'gear', text: '登山杖在滑坠中折断！已失效。' }); }
-        p.shoeDurability = Math.max(10, (p.shoeDurability ?? 100) - 3.5);
-      }
-      recompute(p);
-      this.addDecision(p, 'fall', `滑坠摔倒（强度 ${severe.toFixed(1)}）`);
-      this.sync(p);
+      this.applyFallPenalty(p, severe, { initial: true });
       return;
     }
     if (k === 'enterTent') {
@@ -2028,6 +2046,75 @@ export class Room {
     this.sync(p);
     return;
   }
+  // ---------------- 摔伤分级与滚落结算 ----------------
+  applyFallPenalty(p, severe, { settle = false } = {}) {
+    const roam = this.mode === 'roam';
+    const critical = !roam && severe >= criticalThreshold(this.mode);
+    const grade = roam ? 'gentle' : critical ? 'critical' : severe < 1.5 ? 'light' : severe < 2.1 ? 'moderate' : 'severe';
+    let target;
+    if (roam) {
+      target = { stamina: 8, health: 0, wet: 0.03, shoe: 1.5, pole: 2, injury: null, injurySeverity: 0, knock: false };
+    } else if (critical) {
+      target = { stamina: 32, health: 0, wet: 0.12, shoe: 0, pole: 0, injury: null, injurySeverity: 0, knock: true };
+    } else if (grade === 'light') {
+      target = {
+        stamina: clamp(15 + (severe - 0.8) * 7, 15, 20), health: 0,
+        wet: clamp(0.06 + severe * 0.025, 0.06, 0.10),
+        shoe: 2, pole: 2, injury: null, injurySeverity: 0, knock: false,
+      };
+    } else if (grade === 'moderate') {
+      target = {
+        stamina: 25, health: clamp(6 + (severe - 1.5) / 0.6 * 8, 6, 14),
+        wet: 0.12, shoe: 5, pole: clamp(6 + (severe - 1.5) * 8, 6, 12),
+        injury: 'sprain', injurySeverity: 1, knock: false,
+      };
+    } else {
+      const span = Math.max(0.05, criticalThreshold(this.mode) - 2.1);
+      const seed = (((p.stats?.falls || 1) * 2654435761) ^ (Number(p.seed) || 0)) >>> 0;
+      target = {
+        stamina: 32, health: clamp(18 + (severe - 2.1) / span * 12, 18, 30),
+        wet: 0.16, shoe: 8, pole: (seed % 100) < 60 ? 100 : 55,
+        injury: 'fracture', injurySeverity: 2, knock: false,
+      };
+    }
+    const last = settle && p.lastFall ? p.lastFall : {
+      atSim: this.simSec, severity: severe, applied: { stamina: 0, health: 0, wet: 0, shoe: 0, pole: 0 }, injury: null, injuryId: null,
+    };
+    last.atSim = settle ? last.atSim : this.simSec;
+    last.severity = severe;
+    const prev = last.applied;
+    const dStamina = Math.max(0, target.stamina - prev.stamina);
+    const dHealth = Math.max(0, target.health - prev.health);
+    const dWet = Math.max(0, target.wet - prev.wet);
+    const dShoe = Math.max(0, target.shoe - prev.shoe);
+    const dPole = Math.max(0, target.pole - prev.pole);
+    if (dStamina) p.needs.stamina = Math.max(0, p.needs.stamina - dStamina);
+    if (dHealth) p.needs.health = clamp(p.needs.health - dHealth, 0, 100);
+    if (dWet) p.needs.wet = clamp((p.needs.wet || 0) + dWet, 0, 1);
+    if (dShoe) p.shoeDurability = Math.max(10, (p.shoeDurability ?? 100) - dShoe);
+    if (dPole) {
+      const poles = p.inventory.find((i) => i.id === 'poles' && (i.durability ?? 0) > 0);
+      if (poles) {
+        damageItem(poles, dPole);
+        if (poles.durability <= 0) this._emit(p.id, { t: 'notice', kind: 'gear', text: '登山杖在滑坠中折断！已失效。' });
+      }
+    }
+    // Upgrade or add the fall injury without duplicating it across settlement.
+    if (target.injury && target.injury !== last.injury) {
+      if (last.injury && last.injuryId) p.injuries = (p.injuries || []).filter((i) => i.id !== last.injuryId);
+      const inj = addInjury(p, target.injury, { severity: target.injurySeverity, cause: '陡坡滑坠' });
+      last.injury = target.injury;
+      last.injuryId = inj.id;
+    }
+    last.applied = { stamina: target.stamina, health: target.health, wet: target.wet, shoe: target.shoe, pole: target.pole };
+    p.lastFall = last;
+    recompute(p);
+    if (target.knock) { this.knockDown(p, 'fall'); return; }
+    if (p.needs.health <= 0.01) { this.knockDown(p, downCause(p)); return; }
+    const label = settle ? '滑坠滚落加重' : '滑坠摔倒';
+    this.addDecision(p, 'fall', `${label}（强度 ${severe.toFixed(1)}）`);
+    this.sync(p);
+  }
   // ---------------- 位置同步与反作弊 ----------------
   pos(p, m, now = Date.now()) {
     // Entering and leaving are explicit, acknowledged actions. An ordinary
@@ -2038,9 +2125,22 @@ export class Room {
     if (Math.abs(m.x) > LIMIT_X + 0.01 || Math.abs(m.z) > LIMIT_Z + 0.01) return false;
     // 令牌桶限速：按墙钟时间补充步速额度，拒绝任何持续高频小步洪泛；包本身也限频 >=30ms。
     const dist = Math.hypot(m.x - p.x, m.z - p.z);
-    const rush = !!m.sprint && !m.steady && !m.sliding && restrictions(p).canSprint &&
+    const clientSliding = !!m.sliding;
+    const fallLeft = clamp(Number.isFinite(m.fallLeft) ? m.fallLeft : 0, 0, 8);
+    const tumbling = !!m.tumbling;
+    const fallYaw = clamp(Number.isFinite(m.fallYaw) ? m.fallYaw : 0, -Math.PI * 2, Math.PI * 2);
+    const exhausted = !!m.exhausted;
+    const rolling = clientSliding || fallLeft > 0 || tumbling;
+    let downhill = false;
+    if (rolling && dist > 0.001) {
+      const g = gradient(heightAt, p.x, p.z);
+      if (g.grade > 0.03) downhill = (-g.gx * (m.x - p.x) - g.gz * (m.z - p.z)) > 0;
+      else downhill = heightAt(m.x, m.z) < heightAt(p.x, p.z) - 0.001;
+    }
+    const rush = !!m.sprint && !m.steady && !clientSliding && restrictions(p).canSprint &&
       (this.mode === 'roam' || (!m.airborne && canRush(this.mode, gradient(heightAt,p.x,p.z).grade, project(p,null,true))));
-    const maxSpeed = MODES[this.mode].pace * MOBILITY[this.mode].boost * 1.08 * 1.15;
+    const baseMaxSpeed = MODES[this.mode].pace * MOBILITY[this.mode].boost * 1.08 * 1.15;
+    const maxSpeed = baseMaxSpeed * (rolling && downhill ? 3.2 : 1);
     const burstCap = Math.max(1.6, maxSpeed * 0.5);
     if (p.moveBudget == null) { p.moveBudget = burstCap; p.lastMoveRefillWall = now - 100; }
     if (now - (p.lastPosProcessedWall || 0) < 28) {
@@ -2076,7 +2176,10 @@ export class Room {
     p.lastPos = this.wallNow();
     p.lastSlope = Number.isFinite(m.slope) ? clamp(m.slope, -2, 2) : 0;
     const reportedSpeed = Number.isFinite(m.motionSpeed) ? clamp(m.motionSpeed, 0, maxSpeed) : 0;
-    p.motion = { sprinting: rush, steady: !!m.steady, sliding: !!m.sliding, airborne: !!m.airborne, speed: reportedSpeed, at: this.simSec };
+    p.motion = {
+      sprinting: rush, steady: !!m.steady, sliding: clientSliding, airborne: !!m.airborne,
+      fallLeft, fallYaw, tumbling, exhausted, speed: reportedSpeed, at: this.simSec,
+    };
     if (dist > 0.005) {
       p.lastMoveSim = this.simSec; p.activity = p.task ? p.activity : this.inTent(p) ? 'inside' : 'walking';
       p.stats.distanceUnits += dist;
