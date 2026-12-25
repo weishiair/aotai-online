@@ -37,8 +37,12 @@ import { initShop } from './shop.js';
 import { trailEffects } from './trail-effects.js';
 import { renderItinerary } from './atlas.js';
 import { createMapView } from './map-view.js';
+import { prepModeGuide, formatActionableWarnings, TrekGuide } from '/shared/trek-guide.js';
 
-const { HIKER_HEIGHT, createHiker, animateHiker, showBubble, setDowned, disposeSprite } = playerApi;
+const {
+  HIKER_HEIGHT, createHiker, animateHiker, showBubble, setDowned, disposeSprite,
+  triggerHikerItemAction, clearHikerItemAction,
+} = playerApi;
 const setTent = playerApi.setTent || playerApi.setCamping;
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -125,6 +129,39 @@ const BOUND_X = WORLD_W / 2 - 20, BOUND_Z = WORLD_D / 2 - 20;
 
 function storage() { try { return window.localStorage; } catch { return null; } }
 const saves = new SaveStore(storage());
+const trekGuide = new TrekGuide({ storage: storage() });
+let lastGuideNow = 0;
+
+function renderModeGuideCard(mode) {
+  const box = $('modeGuideCard');
+  if (!box) return;
+  const g = prepModeGuide(mode);
+  const head = document.createElement('div');
+  head.className = 'mode-guide-head';
+  const title = document.createElement('b');
+  title.textContent = g.title;
+  const badge = document.createElement('span');
+  badge.className = 'mode-guide-badge';
+  badge.textContent = g.badge;
+  head.append(title, badge);
+  const list = document.createElement('ul');
+  list.className = 'mode-guide-list';
+  for (const line of g.bullets) {
+    const li = document.createElement('li');
+    li.textContent = line;
+    list.appendChild(li);
+  }
+  box.replaceChildren(head, list);
+}
+
+function syncNavUi(on) {
+  state.nav = !!on;
+  if ($('nav')) $('nav').checked = state.nav;
+  if ($('mapNavToggle')) $('mapNavToggle').checked = state.nav;
+  if ($('mapCard')) $('mapCard').hidden = !state.nav;
+  if (world.labelGroup) world.labelGroup.visible = state.nav;
+  $('labelBtn')?.setAttribute('aria-pressed', String(!!world.labelGroup?.visible));
+}
 
 // ---------------- 采购视图 ----------------
 const shop = initShop({ clickPreviewOnTry: false });
@@ -155,6 +192,7 @@ function refreshContinueButton() {
   syncSimplifyDefaultForMode(mode);
   $('classicLink').href = '/classic/index.html?mode=' + encodeURIComponent(mode);
   renderItinerary($('tripProfile'), MODES[mode]);
+  renderModeGuideCard(mode);
   $('tripLength').textContent = ROUTE_KM.toFixed(1) + ' KM';
   const res = saves.load(mode);
   const btn = $('continueBtn');
@@ -617,9 +655,10 @@ net.on('init', (msg) => {
   resumeInfo = { token: msg.resumeToken, playerId: msg.id, mode: msg.mode };
   try { sessionStorage.setItem('aotai-v14-resume', JSON.stringify(resumeInfo)); } catch {}
   climate = msg.weather?.front || msg.state.front;
-  $('nav') && ($('nav').checked = state.nav);
-  $('mapCard').hidden = !state.nav;
-  if (world.labelGroup) world.labelGroup.visible = state.nav;
+  syncNavUi(state.nav);
+  trekGuide.resetRun(state.mode, { resumed: !!msg.resumed });
+  if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
+  if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
 
   for (const id of [...remotes.keys()]) removeRemote(id);
   if (self && (self.name !== msg.name || self.color !== msg.color)) { disposeHiker(self); self = null; }
@@ -700,8 +739,10 @@ net.on('result', (m) => {
     state.pos.set(m.state.x, m.state.y, m.state.z);
     $('offlineDepartBar')?.remove();
     $('joinOverlay').hidden = true; $('hud').hidden = false; state.joined = true;
-    $('mapCard').hidden = !state.nav;
-    if (world.labelGroup) world.labelGroup.visible = state.nav;
+    syncNavUi(state.nav);
+    trekGuide.resetRun(state.mode, { resumed: false });
+    if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
+    if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
     ui.toast(`已出发 · 花费 ¥${m.receipt?.totalYuan ?? m.state.receipt?.totalYuan ?? 0}，余 ¥${m.state.receipt?.balanceYuan ?? 0} · 携行 ${(m.state.massG / 1000).toFixed(2)} kg`);
     moment('完成行前采购，自塘口启程');
     if (state.offline) maybeSaveNow('采购成功');
@@ -733,9 +774,15 @@ function handleActionSuccess(k, m) {
     state.pos.set(run.x,run.y,run.z);
     ui.toast('已回到最近一次站稳的路面');
   }
-  if (k === 'enterTent' && run?.tentId) ui.toast('已进帐 · 按 C 管理帐篷');
-  if (k === 'eat') ui.toast('干吃压缩食品：饱腹 +35');
-  if (k === 'drink') ui.toast('饮用半份水：水分 +30，负重 −500g');
+  if (k === 'enterTent' && run?.tentId) { clearHikerItemAction(self); ui.toast('已进帐 · 按 C 管理帐篷'); }
+  if (k === 'eat') { triggerHikerItemAction(self, 'eat'); trekGuide.markSurvivalAction(); ui.toast('干吃压缩食品：饱腹 +35'); }
+  if (k === 'drink') { triggerHikerItemAction(self, 'drink'); trekGuide.markSurvivalAction(); ui.toast('饮用半份水：水分 +30，负重 −500g'); }
+  if (k === 'toggleLamp') triggerHikerItemAction(self, 'lamp');
+  if (k === 'fillWater') triggerHikerItemAction(self, 'fillWater');
+  if (k === 'transfer') triggerHikerItemAction(self, 'gift');
+  if (k === 'rescue' || k === 'treat') triggerHikerItemAction(self, 'treat');
+  if (k === 'repair') triggerHikerItemAction(self, 'repair');
+  if (k === 'callEvac') triggerHikerItemAction(self, 'evac');
   if (k === 'submitPurchase' && m.state) { /* handled above */ }
   if (m.water) {
     if (m.water.addedHalf) ui.toast(`已补足 ${m.water.addedHalf} 次饮水`);
@@ -781,6 +828,8 @@ function handleResetToShop(snapState) {
 
 function freshResetUi() {
   audioSys?.setMuted(true);
+  clearHikerItemAction(self);
+  if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
   setPanorama(false);
   setMoreTools(false);
   tracking = null;
@@ -934,18 +983,37 @@ net.on('down', ({reason,retry,attempt}) => {
 });
 // 断线自动重连已由 Net 触发 resume token；成功后 net.on('init') 恢复 state.disconnected=false。
 
+function playRemoteItemAction(playerId, actionId) {
+  if (!actionId) return;
+  if (playerId === state.id) { triggerHikerItemAction(self, actionId); return; }
+  const r = remotes.get(playerId);
+  if (!r?.hiker) return;
+  const pos = r.hiker.root?.position;
+  if (pos && Math.hypot(pos.x - state.pos.x, pos.z - state.pos.z) > 60) return;
+  triggerHikerItemAction(r.hiker, actionId);
+}
+
 net.on('event', (m) => {
   if (m.kind === 'down') {
     if (m.id !== state.id) {
-      const r = remotes.get(m.id); if (r) { r.t.down = m.down; r.t.stage = 'down'; r.t.mv = 4; }
+      const r = remotes.get(m.id); if (r) { r.t.down = m.down; r.t.stage = 'down'; r.t.mv = 4; clearHikerItemAction(r.hiker); }
       ui.toast(`🆘 ${m.name} 倒地求救！位置已在地图与罗盘标出（剩 ${Math.ceil(m.down?.remainingSec || 0)} 秒）`, 7000);
       ui.chat({ system: true, text: `🆘 ${m.name} 在 ${m.down?.wp || '附近'} 倒地求救` });
       audioSys?.playCue?.('hazard');
     }
   } else if (m.kind === 'rescued') {
     const r = remotes.get(m.targetId); if (r) { r.t.down = null; r.t.stage = 'active'; r.t.mv = 0; }
+    if (m.byId != null && m.byId !== state.id) playRemoteItemAction(m.byId, 'treat');
     ui.toast(`${m.byName} 救起了 ${m.targetName}`);
     if (m.byId === state.id || m.targetId === state.id) moment(m.byId === state.id ? `救起 ${m.targetName}` : `被 ${m.byName} 救起`);
+  } else if (m.kind === 'useItem') {
+    if (m.id !== state.id) playRemoteItemAction(m.id, m.action);
+  } else if (m.kind === 'cairn') {
+    playRemoteItemAction(m.id, 'cairn');
+  } else if (m.kind === 'treat') {
+    if (m.id !== state.id) playRemoteItemAction(m.id, 'treat');
+  } else if (m.kind === 'repair') {
+    if (m.id !== state.id) playRemoteItemAction(m.id, 'repair');
   } else if (m.kind === 'finish') {
     ui.toast(`${m.name} 平安出山`);
   } else if (m.kind === 'outcome') {
@@ -968,8 +1036,10 @@ net.on('event', (m) => {
       moment(`与 ${other} 完成接应会合`);
     }
   } else if (m.kind === 'evacStart') {
+    if (m.id !== state.id) playRemoteItemAction(m.id, 'evac');
     ui.toast(`${m.name} 为 ${m.targetName} 请求卫星撤离（30 秒）`);
   } else if (m.kind === 'gift') {
+    if (m.id !== state.id) playRemoteItemAction(m.id, 'gift');
     if (m.targetId === state.id || m.id === state.id) ui.toast(`${m.name} → ${m.targetName}：${m.item}${m.qty ? ' ×' + m.qty : ''}`);
   } else if (m.kind === 'offline' && m.id !== state.id) {
     ui.toast(`${m.name} 暂时断线，保留席位 ${m.remainSec || 180} 秒`, 5000);
@@ -1196,9 +1266,11 @@ function startOffline(mode, cart = null) {
     lastSaveAt = performance.now();
   }
   const snap = snapshot(soloPlayer, solo);
-  state.mode = solo.mode; state.nav = MODES[state.mode].navDefault;
-  if (world.labelGroup) world.labelGroup.visible = state.nav;
-  $('mapCard').hidden = !state.nav;
+  state.mode = solo.mode;
+  syncNavUi(MODES[state.mode].navDefault);
+  trekGuide.resetRun(state.mode, { resumed: resume });
+  if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
+  if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
   // 构造离线 init 消息，复用联机初始流程但避免 net 重连
   state.joined = true; state.id = soloPlayer.id;
   for (const id of [...remotes.keys()]) removeRemote(id);
@@ -1213,8 +1285,7 @@ function startOffline(mode, cart = null) {
   for (const plan of solo.legacy.travellers) recovered.add(plan);
   climate = solo.front;
   applyWeatherState(solo.weatherAt(soloPlayer));
-  if (world.labelGroup) world.labelGroup.visible = state.nav;
-  $('mapCard').hidden = !state.nav;
+  syncNavUi(state.nav);
   $('joinOverlay').hidden = true; $('hud').hidden = false;
   $('saveExitBtn').textContent = '保存并退出';
   $('onlineText').hidden = true;
@@ -1233,6 +1304,16 @@ async function submitDeparture(offlineOverride = false) {
   if (!v.ok) { $('joinStatus').textContent = v.reason; ui.toast(v.reason); return; }
   if (!shop.canSubmit?.()) { ui.toast('采购单未通过校验'); return; }
   if (shop.needsRiskConfirm?.() && !shop.isAdventureConfirmed?.()) {
+    const dangers = (shop.getTotals?.().risks || []).filter((r) => r.level === 'danger').map((r) => r.title);
+    const tip = dangers.length
+      ? `当前行囊存在高危缺口：${dangers.join('、')}。\n确认带着缺口冒险出发吗？（点「取消」可打开整备行囊补齐）`
+      : '当前行囊存在高危缺口，确认仍要冒险出发吗？';
+    if (!confirm(tip)) {
+      if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
+      shop.setTab?.('bag');
+      $('joinStatus').textContent = '已打开背包，请先核对高危装备缺口。';
+      return;
+    }
     shop.confirmAdventure?.();
     ui.toast('已确认冒险出发（存在装备缺口风险提示）');
   }
@@ -1375,6 +1456,8 @@ function toggleMap(force) {
   releaseInputs();
   if (mapView.isOpen() || force === false) mapView.close();
   else {
+    trekGuide.markMapOpened();
+    if ($('mapNavToggle')) $('mapNavToggle').checked = state.nav;
     mapView.open(mapContext());
     if (tracking) mapView.selectPlayer(tracking.id);
   }
@@ -1388,6 +1471,7 @@ let previewRequest = null;
 
 function openCampDialog() {
   if (!run || state.disconnected) return;
+  trekGuide.markCampOpened();
   releaseInputs();
   if (!run.tentId) {
     const tent = (run.inventory || []).find(i => ITEMS[i.id]?.kind === 'tent');
@@ -1702,9 +1786,11 @@ selectJournalTab('summary');
 
 function openJournal(tab = 'summary') {
   if (!run) return;
+  trekGuide.markJournalOpened();
   releaseInputs();
   selectJournalTab(tab);
   $('outlook').hidden=true;
+  if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
   refreshJournalNow();
   if (!$('journal').open) $('journal').showModal();
 }
@@ -1780,9 +1866,29 @@ $('labelBtn')?.addEventListener('click', () => {
   $('labelBtn').setAttribute('aria-pressed', String(world.labelGroup.visible));
 });
 $('nav')?.addEventListener('change', () => {
-  state.nav = $('nav').checked;
-  $('mapCard').hidden = !state.nav;
-  if (world.labelGroup) world.labelGroup.visible = state.nav;
+  syncNavUi($('nav').checked);
+  trekGuide.markNavToggled();
+});
+$('mapNavToggle')?.addEventListener('change', () => {
+  syncNavUi($('mapNavToggle').checked);
+  trekGuide.markNavToggled();
+  if (mapView.isOpen()) mapView.update(mapContext());
+  ui.toast(state.nav ? '已开启导航辅助（小地图、罗盘与地标名）' : '已关闭导航辅助');
+});
+bindClick('trekGuideDismiss', () => {
+  trekGuide.dismiss();
+  if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
+  if ($('trekGuideToggle')) $('trekGuideToggle').checked = false;
+  ui.toast('已关闭沉浸引导（可在 J 手记 → 设置重新开启）');
+});
+$('trekGuideToggle')?.addEventListener('change', () => {
+  if ($('trekGuideToggle').checked) {
+    trekGuide.restore();
+    ui.toast('已重新开启沉浸情境引导');
+  } else {
+    trekGuide.dismiss();
+    if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
+  }
 });
 bindClick('nav', () => {});
 
@@ -2006,6 +2112,7 @@ function placeCairn() {
     state.localCairns.push({ id: Date.now(), ownerName: state.name, x: +(state.pos.x + Math.sin(state.ry) * 1.8).toFixed(2), z: +(state.pos.z + Math.cos(state.ry) * 1.8).toFixed(2), ry: state.ry, note });
     if (state.localCairns.length > 3) state.localCairns.shift();
     world.syncPlayerCairns(state.localCairns); scenery.signs(state.localCairns);
+    triggerHikerItemAction(self, 'cairn');
     ui.toast('已堆放路标玛尼堆');
     maybeSaveNow('玛尼堆');
   } else net.send({ t: 'cairn', note, x: +(state.pos.x + Math.sin(state.ry) * 1.8).toFixed(2), z: +(state.pos.z + Math.cos(state.ry) * 1.8).toFixed(2) });
@@ -2279,6 +2386,7 @@ function findNearbyNarrative() {
 function toggleSteady() {
   if (state.downed) return;
   state.steady = !state.steady;
+  trekGuide.markSurvivalAction();
   if (state.steady) { keys.delete('shift'); state.touchSprint = false; }
   $('steadyBtn')?.setAttribute('aria-pressed', String(state.steady));
   ui.toast(state.steady ? '稳步模式：抓地与抗风增强' : '恢复正常步速', 1500);
@@ -2436,6 +2544,7 @@ cv.addEventListener('pointerdown', (e) => { if (!state.joined || dragId !== null
 cv.addEventListener('pointermove', (e) => {
   if (e.pointerId !== dragId || state.spectating) return;
   const dx = e.clientX - px, dy = e.clientY - py; px = e.clientX; py = e.clientY;
+  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) trekGuide.markCameraTurned();
   state.yaw -= dx * 0.0045; state.pitch = clamp(state.pitch + dy * 0.0035, -0.25, 1.15);
 });
 const endDrag = (e) => { if (e.pointerId === dragId) dragId = null; };
@@ -2815,10 +2924,16 @@ function updateHUDFrame(dt, now) {
     }
   }
 
-  if (dn) ui.showAdvice(`🆘 ${dn.name} 倒地求救！距离 ${Math.round(dn.distance * ALT_SCALE)} 游戏米 · 靠近按 F 施救`, 'high');
-  else if (localActor.sliding || localActor.fallLeft || localActor.danger > 0.25) ui.showAdvice(localActor.fallLeft ? '摔倒中 · 保持稳步后起身' : localActor.sliding ? '正在滑坠！松开方向或按 V 稳步制动' : '脚下失衡风险升高 · 松开疾跑按 V 切稳步', localActor.danger > 0.6 || localActor.fallLeft ? 'high' : 'warn');
-  else if (s.pit) ui.showAdvice(`陷入雪坑 · ${s.ropePartner ? '可请绳伴拉出，或' : ''}反复挣脱加快自救 · 自行脱困约 ${Math.ceil(s.pit.remainingSec * 4)} 秒`, 'high');
-  else {
+  const touchUi = document.body.classList.contains('touch-mode') || matchMedia('(pointer: coarse)').matches;
+  let highPriorityAlert = false;
+  if (dn) { highPriorityAlert = true; ui.showAdvice(`🆘 ${dn.name} 倒地求救！距离 ${Math.round(dn.distance * ALT_SCALE)} 游戏米 · 靠近按 F 施救`, 'high'); }
+  else if (localActor.sliding || localActor.fallLeft || localActor.danger > 0.25) {
+    highPriorityAlert = true;
+    ui.showAdvice(localActor.fallLeft ? '摔倒中 · 保持稳步后起身' : localActor.sliding ? '正在滑坠！松开方向或按 V 稳步制动' : '脚下失衡风险升高 · 松开疾跑按 V 切稳步', localActor.danger > 0.6 || localActor.fallLeft ? 'high' : 'warn');
+  } else if (s.pit) {
+    highPriorityAlert = true;
+    ui.showAdvice(`陷入雪坑 · ${s.ropePartner ? '可请绳伴拉出，或' : ''}反复挣脱加快自救 · 自行脱困约 ${Math.ceil(s.pit.remainingSec * 4)} 秒`, 'high');
+  } else {
     const adv = [];
     if (s.tentId) adv.push(`帐内 · 帐篷耐久 ${Math.round(s.tent?.durability || 100)} · 打开背包/扎营面板管理`);
     else if (s.task?.kind === 'build') adv.push(s.task.params?.assistName
@@ -2829,21 +2944,68 @@ function updateHUDFrame(dt, now) {
       const rem = host?.buildTask ? `（剩 ${Math.ceil(host.buildTask.remainingSec)} 秒）` : '';
       adv.push(`正在帮 ${host?.name || '同伴'} 搭帐${rem} · 移动或按 F 取消`);
     }
-    if (s.needs?.warnings?.length) adv.unshift(s.needs.warnings.slice(0, 3).map((w) => w.label).join(' / '));
+    if (s.needs?.warnings?.length) adv.unshift(formatActionableWarnings(s.needs.warnings, { touch: touchUi, inTent: !!s.tentId }));
     if (s.sprintRest && state.mode !== 'roam' && (keys.has('shift') || state.touchSprint))
       adv.push(`体力恢复到 ${MOBILITY[state.mode].resume} 后可加速`);
-    if (s.altitude?.level) adv.push(`高反 ${s.altitude.level} 级：减缓攀升或回撤`);
+    if (s.altitude?.level && !(s.needs?.warnings || []).some((w) => w.key === 'altitude'))
+      adv.push(`高反 ${s.altitude.level} 级：减缓攀升或回撤`);
     if (!targetAction && legacyStory && !legacyStory.done && !legacyStory.walking &&
         ['npc', 'light'].includes(legacyStory.kind) && distance(legacyStory, state.pos) < 25)
       adv.push(s.derived?.food ? '附近有徒步者在求助' : '没有可分给徒步者的压缩食品');
     if (state.offline && savingDisabledReason) adv.unshift('存储不可用，关闭后进度会丢失');
-    else if (!adv.length && !state.finished && s.activitySec < 23 && s.stats?.distanceUnits < 30)
-      adv.push(matchMedia('(pointer: coarse)').matches
+    else if (!adv.length && (state.mode !== 'trek' || trekGuide.dismissed) && !state.finished && s.activitySec < 23 && s.stats?.distanceUnits < 30)
+      adv.push(touchUi
         ? '左手摇杆前进，右手滑动转向 · 沿红旗出村'
         : 'W 前进 · 按住鼠标拖动转向 · M 看图 · 沿红旗出村');
     else if (!adv.length && state.offline && lastSaveAt && now-lastSaveAt < 2000 && s.activitySec > 24 && !state.finished)
       adv.push('进度已保存');
     ui.showAdvice(adv.join('　'));
+  }
+
+  const guideBar = $('trekGuideBar');
+  if (guideBar) {
+    const guideDt = lastGuideNow ? Math.min(0.5, Math.max(0, (now - lastGuideNow) / 1000)) : 0.15;
+    lastGuideNow = now;
+    if (state.mode === 'trek' && !trekGuide.dismissed && !state.finished && !state.downed) {
+      const nearSupply = (s.campSupplies || []).find((c) => {
+        if (!c || (c.remaining || 0) <= 0) return false;
+        const wp = WAYPOINTS[c.campIndex];
+        return wp && distance(wp, state.pos) <= 42;
+      });
+      const freeWater = (s.derived?.bottles || 0) * 2 - (s.derived?.waterServings || 0);
+      const nearFullWater = freeWater <= 0
+        ? (s.waterSources || []).find((w) => w.kind !== 'snow' && !w.dry && w.remainingHalf > 0 && distance(w, state.pos) <= 30)
+        : null;
+      const offRouteUnits = !state.nav && !s.tentId ? project(state.pos).dist : 0;
+      const tip = trekGuide.update(guideDt, {
+        touch: touchUi,
+        finished: state.finished,
+        downed: state.downed,
+        inTent: !!s.tentId,
+        building: s.task?.kind === 'build' || !!s.assistingId,
+        distanceUnits: s.stats?.distanceUnits || 0,
+        activitySec: s.activitySec || 0,
+        weatherPhase: state.weatherPhase,
+        isNight: !!day.isNight,
+        headlampOn: !!state.headlampOn,
+        hasLamp: !!s.derived?.lamp,
+        nearSupplyCamp: nearSupply?.campName || null,
+        nearFullWater: nearFullWater?.name || null,
+        steady: !!state.steady,
+        slope: localActor.lastSlope || 0,
+        danger: localActor.danger || 0,
+        navOn: !!state.nav,
+        offRouteUnits,
+        altScale: ALT_SCALE,
+      });
+      const showGuide = !!tip && !highPriorityAlert && !mapView.isOpen() && !document.body.classList.contains('panorama');
+      guideBar.hidden = !showGuide;
+      if (showGuide && $('trekGuideText') && $('trekGuideText').textContent !== tip.text) {
+        $('trekGuideText').textContent = tip.text;
+      }
+    } else {
+      guideBar.hidden = true;
+    }
   }
 
   if (mapView.isOpen()) mapView.update(mapContext());

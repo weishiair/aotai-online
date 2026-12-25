@@ -120,6 +120,7 @@
         <p>拔仙台后下山 <b data-down></b>，到站报平安。</p>
         <small data-tip></small>
       </div>
+      <div id="modeGuideCard" class="mode-guide-card" aria-live="polite"></div>
     </section>
 
     <!-- 桌面整备台顶栏与摘要（点「整备行囊」展开的暖米纸装备板） -->
@@ -343,6 +344,10 @@
     <div id="weatherBanner" role="status" hidden></div>
     <div id="hazardBanner" role="status" hidden></div>
     <div id="advice" role="status" aria-live="polite"></div>
+    <div id="trekGuideBar" class="trek-guide-bar clickable" role="status" aria-live="polite" hidden>
+      <span id="trekGuideText"></span>
+      <button id="trekGuideDismiss" type="button" class="trek-guide-dismiss" title="关闭沉浸引导提示">不再提示</button>
+    </div>
     <div id="toasts" aria-live="polite" aria-atomic="false"></div>
   </div>
 
@@ -536,6 +541,12 @@
         </div>
       </div>
       <aside class="map-side" aria-label="地图名单、标记与图例">
+        <section class="map-section map-nav-section">
+          <label class="check-row map-nav-toggle" for="mapNavToggle">
+            <input type="checkbox" id="mapNavToggle">
+            <span class="check-text"><b>导航辅助</b><small>显示小地图、罗盘方向与 3D 地标名（与手记同步）</small></span>
+          </label>
+        </section>
         <section class="map-section">
           <div class="map-section-head"><h3>同行名单</h3><span class="map-badge">点击定位</span></div>
           <div id="mapTeamList"><p class="map-empty">暂未发现其他行者。组队或同房真人会显示在这里。</p></div>
@@ -787,6 +798,10 @@
       <label class="check-row journal-check" for="nav">
         <input type="checkbox" id="nav" checked>
         <span class="check-text"><b>导航辅助</b><small>沉浸穿越和极境挑战默认关闭；关闭后仍可手动打开地图查看同伴与求救。</small></span>
+      </label>
+      <label class="check-row journal-check" for="trekGuideToggle">
+        <input type="checkbox" id="trekGuideToggle" checked>
+        <span class="check-text"><b>沉浸情境引导</b><small>在沉浸穿越中显示开局微引导及首次入夜、变天、营地补给等轻提示。</small></span>
       </label>
       <label class="field" for="note"><span>玛尼堆留言</span>
         <select id="note" aria-label="玛尼堆留言">

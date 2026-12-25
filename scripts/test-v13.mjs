@@ -62,6 +62,8 @@ if (targets.has('rules')) {
   runStep('rules:coop-replay', NODE, ['scripts/v13/test-coop-replay.mjs']);
   runStep('rules:gait', NODE, ['scripts/v14/test-gait.mjs']);
   runStep('rules:motion-physics', NODE, ['scripts/v14/test-motion-physics.mjs']);
+  runStep('rules:trek-guide', NODE, ['scripts/v14/test-trek-guide.mjs']);
+  runStep('rules:item-poses', NODE, ['scripts/v14/test-item-poses.mjs']);
   runStep('rules:local-client', NODE, ['scripts/v14/test-local-client.mjs']);
 }
 
