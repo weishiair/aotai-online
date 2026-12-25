@@ -2210,6 +2210,111 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
 #storyCaption strong { display: block; font: 700 20px/1.6 var(--song); letter-spacing: 3px; }
 #storyCaption strong::before, #storyCaption strong::after { content: ""; display: inline-block; width: 26px; height: 1px; margin: 0 11px 6px; vertical-align: middle; background: var(--amber); box-shadow: 0 1px 3px #071521; }
 #hud:has(#rescueBar:not([hidden])) #storyCaption { opacity: 0 !important; }
+#coopQuickBar {
+  position: absolute;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 10px;
+  max-width: min(92vw, 560px);
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 206, 145, 0.45);
+  background: linear-gradient(155deg, rgba(11, 25, 40, 0.9), rgba(16, 33, 50, 0.88));
+  color: #f8f2e8;
+  font-size: 13px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+#coopQuickBar[hidden], #helpPhraseMenu[hidden], #targetSwitchBtn[hidden] { display: none !important; }
+#coopQuickActions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+#coopQuickActions button {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(225, 236, 246, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6f8fa;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#coopQuickActions button.primary {
+  background: rgba(244, 179, 98, 0.24);
+  border-color: rgba(255, 206, 145, 0.72);
+  color: #ffe8c7;
+}
+#coopQuickActions button:hover { background: rgba(255, 255, 255, 0.18); }
+#helpPhraseMenu {
+  position: absolute;
+  right: 24px;
+  bottom: 108px;
+  z-index: 23;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 206, 145, 0.36);
+  background: rgba(10, 22, 35, 0.92);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
+  pointer-events: auto;
+}
+#helpPhraseMenu button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: #f4eee4;
+  text-align: left;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+#helpPhraseMenu button:hover { background: rgba(255, 206, 145, 0.18); color: #ffe5bf; }
+#targetSwitchBtn {
+  position: absolute;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  z-index: 21;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(225, 236, 246, 0.28);
+  background: rgba(9, 22, 36, 0.82);
+  color: #dceaf5;
+  font-size: 12px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.tent-stove-ledger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(255, 206, 145, 0.09);
+  border: 1px solid rgba(255, 206, 145, 0.24);
+  font-size: 12px;
+  color: #ffe6c4;
+}
+.tent-stove-ledger button {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 206, 145, 0.5);
+  background: rgba(255, 206, 145, 0.16);
+  color: #fff2dc;
+  font-size: 11.5px;
+  cursor: pointer;
+}
 #rescueBar {
   position: absolute;
   left: 50%;

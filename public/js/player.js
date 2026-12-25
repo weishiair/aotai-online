@@ -230,15 +230,22 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const lean = .042 + .104*load + .088*tired;
   const climb = clamp(slope,0,.85);
   const dip = absorb * (.17 + .06*load) * reduced;
+  const crouch = hiker.crouching && !moving && !airborne ? 1 : 0;
+  hiker.crouchMix = damp(hiker.crouchMix || 0, crouch, 10, dt);
+  const cm = hiker.crouchMix;
+  const shiverAmt = hiker.shiver && !hiker.reducedMotion ? 1 : 0;
+  const shiverWave = shiverAmt ? Math.sin(wind * 11.5) : 0;
+  if ((hiker.waveLeft || 0) > 0) hiker.waveLeft = Math.max(0, hiker.waveLeft - dt);
+  const waveMix = Math.min(1, (hiker.waveLeft || 0) * 3.2) * (1 - cm);
   upper.rotation.x = damp(upper.rotation.x, lean + stride*(.06 + climb*.32 + run*.11 - descent*.14)
-    + windMix*.068 + dip + air*.09, 12, dt);
-  upper.rotation.y = (.10 + .032*run) * swing * reduced + idle * .012 * Math.sin(hiker.breathPhase * .5);
+    + windMix*.068 + dip + air*.09 + cm*.46, 12, dt);
+  upper.rotation.y = (.10 + .032*run) * swing * reduced + idle * .012 * Math.sin(hiker.breathPhase * .5) + shiverWave * .026;
   upper.rotation.z = (hiker.imbalance||0)*.28 + limp*.15 + .038*Math.sin(phase)*stride*reduced
-    + idle * .009 * Math.sin(hiker.breathPhase * .5 + .8);
-  upper.position.y = 1.035 + ((.008+tired*.015)*Math.sin(wind*.64)+(hiker.wet||0)*.009*Math.sin(wind*5))*reduced
+    + idle * .009 * Math.sin(hiker.breathPhase * .5 + .8) + shiverWave * .022;
+  upper.position.y = 1.035 + ((.008+tired*.015)*Math.sin(wind*.64)+((hiker.wet||0)*.009 + shiverAmt*.008)*Math.sin(wind*5))*reduced
     + idle * .012 * breath;
   body.position.x = -.038*Math.sin(phase)*stride*body.scale.y*reduced;
-  const hipOffset = -.018 - limp*.08 - (hiker.sliding ? .22 : 0) - dip
+  const hipOffset = -.018 - limp*.08 - (hiker.sliding ? .22 : 0) - dip - cm*.24
     - (cautious ? .052 : 0)*stride - (.059+run*.025)*swing*swing + idle * .004 * breath;
   body.position.y = hipOffset * body.scale.y;
   // 背包滞后于躯干转动，重装摆幅更小。
@@ -268,12 +275,24 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   for (const arm of arms) {
     const s = arm.side;
     const drive = s*(.18*(1-stride) + swing);
-    const pole = hiker.hasPoles !== false;
+    const pole = hiker.hasPoles !== false && cm < 0.35 && !(s > 0 && waveMix > 0.25);
     arm.stick.visible = pole;
-    arm.shoulder.rotation.z = (.15 + (hiker.imbalance||0)*.86 + air*.46 + dip)*s;
-    arm.shoulder.rotation.x = (pole ? .22 : .08) + drive*(cautious ? .26 : .41) - upper.rotation.x - air*.26;
-    arm.elbow.rotation.x = (pole ? -.91 : -.24) + drive*.15 - stride*(.07 + run*.37) - air*.2;
-    if (pole) plantPole(arm,hiker,drive,Math.max(0,s*Math.sin(phase))*stride*.14 + air*.65);
+    if (s > 0 && waveMix > 0.02) {
+      const wag = Math.sin((hiker.waveLeft || 0) * 14) * .28 * waveMix;
+      arm.shoulder.rotation.z = (.15 + .75 * waveMix + wag) * s;
+      arm.shoulder.rotation.x = -2.35 * waveMix - upper.rotation.x * (1 - waveMix);
+      arm.elbow.rotation.x = -.35 * waveMix;
+    } else if (cm > 0.05) {
+      const work = Math.sin(wind * 2.4 + s) * .09 * cm;
+      arm.shoulder.rotation.z = (.12 - .08 * cm) * s;
+      arm.shoulder.rotation.x = -.78 * cm + work - upper.rotation.x * .35;
+      arm.elbow.rotation.x = -.62 * cm - work * .6;
+    } else {
+      arm.shoulder.rotation.z = (.15 + (hiker.imbalance||0)*.86 + air*.46 + dip + shiverWave*.04)*s;
+      arm.shoulder.rotation.x = (pole ? .22 : .08) + drive*(cautious ? .26 : .41) - upper.rotation.x - air*.26;
+      arm.elbow.rotation.x = (pole ? -.91 : -.24) + drive*.15 - stride*(.07 + run*.37) - air*.2;
+      if (pole) plantPole(arm,hiker,drive,Math.max(0,s*Math.sin(phase))*stride*.14 + air*.65);
+    }
   }
 }
 

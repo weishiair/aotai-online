@@ -373,6 +373,7 @@ function accept(s, { initial = false } = {}) {
   if (s.allDrops) syncDropLayer(s.allDrops);
   if (s.memorials) renderMemorials(s.memorials);
   syncDerivedToLocal();
+  updateCoopQuickBar(s);
   if (s.progress?.visited) {
     for (const i of s.progress.visited) {
       const w = WAYPOINTS[i]; if (!w) continue;
@@ -762,6 +763,8 @@ function updateRemoteBrief(m) {
   }
   if (!m.teamInfo && !r.isBot) delete r.t.teamInfo;
   if (!m.injuries) delete r.t.injuries;
+  if (!m.buildTask) delete r.t.buildTask;
+  if (!m.assistingId) delete r.t.assistingId;
 }
 
 net.on('join', (m) => { if (m.player && m.player.id !== state.id) { addRemote(m.player); ui.setOnline(onlineCount()); refreshRoomRoster(); ui.toast(`${m.player.name} 进入了同房`); } });
@@ -848,7 +851,22 @@ net.on('event', (m) => {
   } else if (m.kind === 'outcome') {
     if (m.id !== state.id) ui.toast(`${m.name}：${m.reason || m.outcome}`, 5000);
   } else if (m.kind === 'help') {
-    if (m.id !== state.id) { ui.toast(`${m.name}：${m.text || '等我一下'}`, 5000); audioSys?.playCue?.('hazard'); }
+    const r = remotes.get(m.id);
+    if (r?.hiker) { r.hiker.waveLeft = 1.2; showBubble(r.hiker, m.text || '等我一下'); }
+    if (m.id !== state.id) { ui.toast(`${m.name}：「${m.text || '等我一下'}」`, 5000); audioSys?.playCue?.('hazard'); }
+  } else if (m.kind === 'helpReply') {
+    const r = remotes.get(m.id);
+    if (r?.hiker) { r.hiker.waveLeft = 1.0; showBubble(r.hiker, m.text || '收到'); }
+    if (m.targetId === state.id || m.id === state.id) ui.toast(`${m.name}：${m.text}`, 5000);
+  } else if (m.kind === 'assistBuild') {
+    if (m.targetId === state.id || m.id === state.id) ui.toast(`${m.name} 正在帮 ${m.targetName} 搭帐（剩约 ${Math.ceil(m.remainingSec || 3)} 秒）`, 3600);
+  } else if (m.kind === 'assistEnd') {
+    if (m.targetId === state.id) ui.toast(`${m.name || '同伴'} 中断协助，按单人速率继续搭帐（剩约 ${Math.ceil(m.remainingSec || 0)} 秒）`, 3600);
+  } else if (m.kind === 'rendezvous') {
+    if (m.callerId === state.id || m.replierId === state.id) {
+      const other = m.callerId === state.id ? m.replierName : m.callerName;
+      moment(`与 ${other} 完成接应会合`);
+    }
   } else if (m.kind === 'evacStart') {
     ui.toast(`${m.name} 为 ${m.targetName} 请求卫星撤离（30 秒）`);
   } else if (m.kind === 'gift') {
@@ -896,8 +914,9 @@ function buildTentMesh(t) {
   const col = t.tentId === 'alpineTent' ? 0xd96b2b : 0x3e7f8f;
   const geo = new THREE.SphereGeometry(1.55, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52);
   geo.scale(1.05, 0.88, 1.3);
-  const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.85, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.85, side: THREE.DoubleSide, emissive: 0xffa84a, emissiveIntensity: (t.occupants?.length || 0) > 0 ? 0.28 : 0 });
   const dome = new THREE.Mesh(geo, mat); dome.position.y = 0.04; dome.castShadow = true; g.add(dome);
+  g.userData.domeMat = mat;
   const archMat = new THREE.MeshStandardMaterial({ color: 0x252a30, roughness: 0.5, metalness: 0.3 });
   const archGeo = new THREE.TorusGeometry(1.58, 0.038, 6, 18, Math.PI);
   archGeo.scale(1.06, 0.9, 1);
@@ -922,6 +941,7 @@ function syncTentLayer(allTents = []) {
       sceneRemoveDisposeGroup(g); tentModels.delete(t.id); g = null;
     }
     if (!g) { g = buildTentMesh(t); g.userData.brokenKey = brokenKey; tentLayer.add(g); tentModels.set(t.id, g); }
+    if (g.userData.domeMat) g.userData.domeMat.emissiveIntensity = (t.occupants?.length || 0) > 0 ? 0.28 : 0;
     g.visible = true;
   }
   for (const [id, g] of [...tentModels]) if (!seen.has(id)) { sceneRemoveDisposeGroup(g); tentModels.delete(id); }
@@ -1360,11 +1380,17 @@ function renderTentPanel() {
       btn.querySelector('small').textContent = sec+' 秒 · '+(f.breakSec ? '可能破损' : '余耐久约 '+f.left);
     }
   }
-  const occNames = (t.occupants || []).map((id) => {
-    if (id === state.id || String(id) === String(state.id)) return state.name + '(你)';
-    return remotes.get(id)?.t?.name || remotes.get(Number(id))?.t?.name || `同伴 #${id}`;
+  const occNames = (t.occupantDetails?.length ? t.occupantDetails : (t.occupants || []).map((id) => ({ id }))).map((item) => {
+    const id = item.id;
+    const isSelf = id === state.id || String(id) === String(state.id);
+    const name = isSelf ? state.name + '(你)' : (item.name || remotes.get(id)?.t?.name || remotes.get(Number(id))?.t?.name || `同伴 #${id}`);
+    const tags = [];
+    if (item.isOwner) tags.push('帐主');
+    if (item.busy && item.taskKind) tags.push(`${taskLabel(item.taskKind)}中·${item.remainSec}s`);
+    if (item.hasStove) tags.push(`炉${item.fuel}格${item.stoveBusyBy ? '·占用' : (!isSelf && item.stoveAuthorized ? '·已授权' : '')}`);
+    return tags.length ? `${name}（${tags.join('，')}）` : name;
   });
-  $('tentOccupants').textContent = occNames.join('、') || '仅你一人';
+  $('tentOccupants').textContent = occNames.join(' · ') || '仅你一人';
   const sel = $('tentTarget');
   const choices = [['self', `自己（${state.name}）`]];
   for (const id of t.occupants || []) {
@@ -1393,13 +1419,46 @@ function renderTentPanel() {
   const selected = pickStove(stoves, picker.value);
   $('tentStoveRow').hidden = !stoves.some(stove => stove.id !== state.id);
   const options = stoves.map(stove => [String(stove.id),
-    `${stove.id === state.id ? '自己' : stove.name} · ${stove.fuel} 格${stove.busy ? '（占用中）' : ''}`]);
+    `${stove.id === state.id ? '自己' : stove.name} · ${stove.fuel} 格${stove.busy ? `（${stove.busyByName || '他人'}使用中）` : ''}`]);
   if (picker.dataset.key !== JSON.stringify(options) || picker.options.length !== options.length) {
     picker.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
     picker.dataset.key = JSON.stringify(options);
     if (selected) picker.value = String(selected.id);
   }
   $('tentFuel').textContent = selected ? selected.fuel + ' 格' : '无可用炉具';
+  const ledger = $('tentStoveLedger');
+  if (ledger) {
+    const mateId = (t.occupants || []).find((id) => String(id) !== String(state.id));
+    const mate = mateId != null ? (remotes.get(mateId)?.t || remotes.get(Number(mateId))?.t) : null;
+    const canShare = !!(s.derived?.stove && mate && s.team && mate.team === s.team);
+    const shared = canShare && (s.stoveAccess || []).some((id) => String(id) === String(mate.id));
+    const benName = sel.value === 'self' || !sel.value ? '自己' : (remotes.get(Number(sel.value))?.t?.name || '同伴');
+    const ledgerParts = [];
+    if (selected) {
+      const ownerLabel = selected.id === state.id ? '自己' : selected.name;
+      ledgerParts.push(`用 ${ownerLabel} 的炉与气（余 ${selected.fuel} 格${selected.busyByName ? ` · ${selected.busyByName} 使用中` : ''}）· 煮食优先耗 ${benName} 压缩食品`);
+    } else if (mate) {
+      ledgerParts.push('当前没有可用炉具（若同帐队友带了炉具，可请对方授权共用）');
+    }
+    ledger.hidden = !ledgerParts.length && !canShare;
+    if (!ledger.hidden) {
+      const keyLedger = `${ledgerParts.join('|')}|${canShare}|${shared}|${mate?.id || ''}`;
+      if (ledger.dataset.key !== keyLedger) {
+        ledger.dataset.key = keyLedger;
+        ledger.replaceChildren();
+        const span = document.createElement('span');
+        span.textContent = ledgerParts.join(' · ') || '可授权同帐队友共用你的炉具与燃气';
+        ledger.appendChild(span);
+        if (canShare) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = shared ? `收回 ${mate.name} 用炉授权` : `授权 ${mate.name} 用炉`;
+          btn.onclick = () => action(shared ? 'revokeStove' : 'grantStove', { targetId: mate.id, targetRun: mate.runId }, { force: true });
+          ledger.appendChild(btn);
+        }
+      }
+    }
+  }
   if ($('tentTaskStatus')) $('tentTaskStatus').textContent = s.task
     ? `进行中：${taskLabel(s.task.kind)} · 剩余 ${Math.ceil(s.task.remainingSec)} 秒${s.task.kind === 'sleep' ? '（离线可快进，联机按实时时长等待）' : ''}`
     : '当前没有进行中的帐内任务。';
@@ -1568,7 +1627,35 @@ bindClick('supplyBtn', () => action('drink', {}, { force: true }));
 bindClick('eatBtn', () => action('eat', {}, { force: true }));
 bindClick('campBtn', () => toggleCampAction());
 bindClick('steadyBtn', () => toggleSteady());
-bindClick('helpBtn', () => action('help', {}, { force: true }));
+let helpHoldTimer = null, helpHoldOpened = false, qPressed = false;
+function closeHelpPhraseMenu() {
+  if ($('helpPhraseMenu')) $('helpPhraseMenu').hidden = true;
+}
+function openHelpPhraseMenu() {
+  if (!run || state.offline || run.stage !== 'active') return;
+  if ($('helpPhraseMenu')) $('helpPhraseMenu').hidden = false;
+}
+function sendHelpPhrase(kind = 'wait') {
+  closeHelpPhraseMenu();
+  if (self) self.waveLeft = 1.1;
+  action('help', { kind }, { force: true });
+}
+const helpBtnEl = $('helpBtn');
+helpBtnEl?.addEventListener('pointerdown', () => {
+  helpHoldOpened = false;
+  clearTimeout(helpHoldTimer);
+  helpHoldTimer = setTimeout(() => { helpHoldOpened = true; openHelpPhraseMenu(); }, 280);
+});
+helpBtnEl?.addEventListener('pointerup', () => clearTimeout(helpHoldTimer));
+helpBtnEl?.addEventListener('pointercancel', () => clearTimeout(helpHoldTimer));
+bindClick('helpBtn', () => {
+  if (helpHoldOpened) { helpHoldOpened = false; return; }
+  sendHelpPhrase('wait');
+});
+$('helpPhraseMenu')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-help-kind]');
+  if (btn) sendHelpPhrase(btn.dataset.helpKind);
+});
 bindClick('lampBtn', () => {
   if (!run?.derived?.lamp) { ui.toast('你没有头灯！夜间也不会自动点亮（出发前请采购头灯）'); return; }
   action('toggleLamp', {}, { force: true });
@@ -1844,6 +1931,54 @@ function canShareFood(node) {
   return range < 14 && (!node || node.investigated || range <= node.distance);
 }
 
+let lockedCoopId = null;
+let dismissedTentInviteId = null;
+let lastCoopQuickKey = '';
+let coopQuickHandlers = { primary: null, secondary: null };
+
+function nearestCampIndexFor(pos) {
+  let best = 0, bestD = Infinity;
+  camps.forEach((c, i) => { const d = distance(c, pos); if (d < bestD) { bestD = d; best = i; } });
+  return best;
+}
+
+function nearbyCoopCandidates(predicate, maxDist = 12) {
+  const list = [];
+  const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
+  for (const [id, r] of remotes) {
+    if (r.isBot || !r.t || r.t.connected === false || r.t.stage !== 'active' || r.t.outcome || r.t.down) continue;
+    const dx = r.t.x - state.pos.x, dz = r.t.z - state.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > maxDist) continue;
+    if (predicate && !predicate(r.t, d)) continue;
+    const dot = d > 0.01 ? (dx * fx + dz * fz) / d : 1;
+    list.push({ id, r, d, score: d - dot * 3.5 });
+  }
+  list.sort((a, b) => a.score - b.score || a.id - b.id);
+  return list;
+}
+
+function pickLockedCandidate(list) {
+  if (!list.length) return null;
+  if (lockedCoopId != null) {
+    const found = list.find((c) => c.id === lockedCoopId);
+    if (found) return found;
+  }
+  lockedCoopId = list[0].id;
+  return list[0];
+}
+
+function cycleCoopTarget() {
+  const builds = nearbyCoopCandidates((t) => t.buildTask && !t.buildTask.assistBy, 12);
+  const pool = builds.length > 1 ? builds : nearbyCoopCandidates((t) => !t.tentId, 12);
+  if (pool.length < 2) return;
+  const idx = pool.findIndex((c) => c.id === lockedCoopId);
+  lockedCoopId = pool[(idx + 1) % pool.length].id;
+  const picked = pool[(idx + 1) % pool.length];
+  ui.toast(`已锁定同行者：${picked.r.t.name}`, 1400);
+}
+bindClick('targetSwitchBtn', cycleCoopTarget);
+
 // Use the same priority order for the prompt, F and the touch button.
 function interactionTarget() {
   if (!run || state.downed || state.finished || state.disconnected || run.evac) return null;
@@ -1856,7 +1991,21 @@ function interactionTarget() {
     return { k:'ropePull', label:`用协作绳拉出 ${partner.name}`, urgent:true,
       args:{ targetId:run.ropePartner, targetRun:partner.runId } };
   }
+  if (run.assistingId) {
+    const host = remotes.get(run.assistingId)?.t;
+    const rem = host?.buildTask ? ` · 剩 ${Math.ceil(host.buildTask.remainingSec)} 秒` : '';
+    return { k:'cancelAction', label:`正在帮 ${host?.name || '同伴'} 搭帐${rem}（按 F 取消）` };
+  }
   if (run.task || run.tentId) return null;
+  if (!state.offline) {
+    const builders = nearbyCoopCandidates((t) => t.buildTask && !t.buildTask.assistBy, 12);
+    const chosen = pickLockedCandidate(builders);
+    if (chosen) {
+      const rem = Math.ceil(chosen.r.t.buildTask.remainingSec || 3);
+      return { k:'assistBuild', label:`帮 ${chosen.r.t.name} 搭帐 · 剩 ${rem} 秒`, coopCount: builders.length,
+        args:{ targetId:chosen.id, targetRun:chosen.r.t.runId } };
+    }
+  }
   if (canFinish(run.progress, state.pos)) return { k:'finish' };
   const drop = (run.allDrops || []).find(d => d.ownerId === state.id && d.runId === run.runId && distance(d,state.pos) < 8);
   if (drop) return { k:'pickup', label:'拾回 ' + (ITEMS[drop.itemId]?.name || '放下的物品'), args:{ dropId:drop.id } };
@@ -1872,7 +2021,124 @@ function interactionTarget() {
   }
   if (node && !run.journal?.memorialized?.includes(node.id))
     return { k:'leaveMemorial', label:'留下纪念 · ' + node.title, args:{ nodeId:node.id } };
+  if (!state.offline) {
+    const peers = nearbyCoopCandidates((t) => !t.tentId, 12);
+    const chosen = pickLockedCandidate(peers);
+    if (chosen) {
+      const t = chosen.r.t;
+      const call = (run.activeHelpCalls || []).find((c) => c.fromId === chosen.id);
+      if (call && !call.myReply) {
+        return { k:'replyHelp', label:`回应 ${t.name}：「我回来接你」`, coopCount: peers.length,
+          args:{ callId:call.callId, replyKind:'coming' } };
+      }
+      if (!run.team && !t.team) {
+        return { k:'team', label:`邀 ${t.name} 组队同行`, coopCount: peers.length,
+          args:{ targetId:chosen.id, targetRun:t.runId } };
+      }
+      const food = (run.inventory || []).find((i) => i.id === 'food' && i.qty > 0);
+      if (food) {
+        return { k:'transfer', label:`递 1 份干粮给 ${t.name}`, coopCount: peers.length,
+          args:{ targetId:chosen.id, targetRun:t.runId, uid:food.uid, qty:1 } };
+      }
+    }
+  }
   return null;
+}
+
+function updateCoopQuickBar(s) {
+  const bar = $('coopQuickBar'), textEl = $('coopQuickText'), actEl = $('coopQuickActions');
+  if (!bar || !textEl || !actEl) return;
+  if (!s || state.offline || state.finished || state.downed || state.disconnected || mapView.isOpen() || document.body.classList.contains('panorama')) {
+    bar.hidden = true; coopQuickHandlers = { primary: null, secondary: null }; lastCoopQuickKey = '';
+    return;
+  }
+  const inv = s.invite;
+  if (!inv || inv.id !== dismissedTentInviteId) {
+    if (!inv) dismissedTentInviteId = null;
+  }
+  const showInv = inv && !(inv.type === 'tent' && inv.id === dismissedTentInviteId);
+  const calls = (s.activeHelpCalls || []).filter((c) => c.untilSim > s.simSec);
+  const activeCall = calls.find((c) => !c.myReply) || calls[0] || null;
+  const reply = (s.helpReplies || []).find((r) => r.untilSim > s.simSec) || null;
+  const isTouch = document.body.classList.contains('touch-mode') || matchMedia('(pointer: coarse)').matches;
+
+  if (showInv) {
+    const labelMap = { team: '组队同行', link: '搀扶同行', rope: '系协作绳', tent: '进入同帐', transfer: `接收 ${inv.itemName}` };
+    const sec = Math.max(0, Math.ceil((inv.untilSim || 0) - s.simSec));
+    const msg = `${inv.fromName || '同伴'} 邀你${labelMap[inv.type] || inv.type}（${sec}s）`;
+    const key = `inv:${inv.id}:${inv.type}:${isTouch}`;
+    textEl.textContent = msg;
+    bar.hidden = false;
+    if (lastCoopQuickKey !== key) {
+      lastCoopQuickKey = key;
+      actEl.replaceChildren();
+      const acceptBtn = document.createElement('button');
+      acceptBtn.type = 'button'; acceptBtn.className = 'primary';
+      acceptBtn.textContent = (inv.type === 'tent' ? '进帐' : '接受') + (isTouch ? '' : ' (Y)');
+      const doAccept = () => action('accept', { inviteId: inv.id }, { force: true });
+      acceptBtn.onclick = doAccept;
+      actEl.appendChild(acceptBtn);
+      if (inv.type === 'tent') {
+        const stayBtn = document.createElement('button');
+        stayBtn.type = 'button'; stayBtn.textContent = '暂留帐外';
+        stayBtn.onclick = () => { dismissedTentInviteId = inv.id; updateCoopQuickBar(run); ui.toast('暂留帐外，20 秒内仍可在手记接受', 2200); };
+        actEl.appendChild(stayBtn);
+      }
+      const rejBtn = document.createElement('button');
+      rejBtn.type = 'button'; rejBtn.textContent = '婉拒' + (isTouch ? '' : ' (N)');
+      const doReject = () => action('reject', { inviteId: inv.id }, { force: true });
+      rejBtn.onclick = doReject;
+      actEl.appendChild(rejBtn);
+      coopQuickHandlers = { primary: doAccept, secondary: doReject };
+    }
+    return;
+  }
+
+  if (activeCall) {
+    const campIdx = nearestCampIndexFor(state.pos);
+    const campName = camps[campIdx]?.name || '营地';
+    const doneTag = activeCall.myReply ? ` · 已回：${activeCall.myReply.replyKind === 'coming' ? '回来接你' : activeCall.myReply.campName + '等'}` : '';
+    const msg = `${activeCall.fromName}：「${activeCall.text}」${doneTag}`;
+    const key = `call:${activeCall.callId}:${campIdx}:${activeCall.myReply?.replyKind || ''}:${isTouch}`;
+    textEl.textContent = msg;
+    bar.hidden = false;
+    if (lastCoopQuickKey !== key) {
+      lastCoopQuickKey = key;
+      actEl.replaceChildren();
+      const comeBtn = document.createElement('button');
+      comeBtn.type = 'button'; comeBtn.className = 'primary';
+      comeBtn.textContent = '我回来接你' + (isTouch ? '' : ' (Y)');
+      const doCome = () => { if (self) self.waveLeft = 1.0; action('replyHelp', { callId: activeCall.callId, replyKind: 'coming' }, { force: true }); };
+      comeBtn.onclick = doCome;
+      const campBtn = document.createElement('button');
+      campBtn.type = 'button';
+      campBtn.textContent = `在${campName}等` + (isTouch ? '' : ' (N)');
+      const doCamp = () => { if (self) self.waveLeft = 1.0; action('replyHelp', { callId: activeCall.callId, replyKind: 'camp', campIndex: campIdx }, { force: true }); };
+      campBtn.onclick = doCamp;
+      actEl.append(comeBtn, campBtn);
+      coopQuickHandlers = { primary: doCome, secondary: doCamp };
+    }
+    return;
+  }
+
+  if (reply) {
+    const msg = reply.replyKind === 'coming'
+      ? `${reply.fromName}：正在回来接你`
+      : `${reply.fromName}：在 ${reply.campName || '营地'} 等你`;
+    const key = `reply:${reply.callId}:${reply.fromId}:${reply.replyKind}:${reply.campName || ''}`;
+    textEl.textContent = msg;
+    bar.hidden = false;
+    if (lastCoopQuickKey !== key) {
+      lastCoopQuickKey = key;
+      actEl.replaceChildren();
+      coopQuickHandlers = { primary: null, secondary: null };
+    }
+    return;
+  }
+
+  bar.hidden = true;
+  coopQuickHandlers = { primary: null, secondary: null };
+  lastCoopQuickKey = '';
 }
 
 function doInteractF() {
@@ -1931,6 +2197,7 @@ addEventListener('keydown', (e) => {
   if ($('fitting').open || $('keepsake').open) return;
   if (e.key === 'Escape') {
     if ($('journal').open || $('campDialog').open) return; // Native dialog cancel.
+    if (!$('helpPhraseMenu')?.hidden) { closeHelpPhraseMenu(); return; }
     if (!$('roomRosterPopover')?.hidden) { ui.setRosterOpen(false); return; }
     if (!$('registryModal').hidden || !$('guideModal').hidden) { ui.closeModals(); return; }
     if (document.body.classList.contains('panorama')) { setPanorama(false); return; }
@@ -1955,7 +2222,21 @@ addEventListener('keydown', (e) => {
   if (k === '?') { ui.setGuideOpen($('guideModal')?.hidden); return; }
   if (k === 'j') { openJournal('summary'); return; }
   if (k === 'm') { e.preventDefault(); toggleMap(); return; }
-  if (k === 'q') { action('help', {}, { force: true }); return; }
+  if (k === 'q') {
+    qPressed = true;
+    helpHoldOpened = false;
+    clearTimeout(helpHoldTimer);
+    helpHoldTimer = setTimeout(() => { helpHoldOpened = true; openHelpPhraseMenu(); }, 260);
+    return;
+  }
+  if (!$('helpPhraseMenu')?.hidden && ['1', '2', '3', '4'].includes(k)) {
+    const kinds = ['wait', 'follow', 'needFood', 'danger'];
+    sendHelpPhrase(kinds[Number(k) - 1]);
+    return;
+  }
+  if (k === 'y' && coopQuickHandlers.primary) { coopQuickHandlers.primary(); return; }
+  if (k === 'n' && coopQuickHandlers.secondary) { coopQuickHandlers.secondary(); return; }
+  if (k === ']') { cycleCoopTarget(); return; }
   if (k === 'v') { toggleSteady(); return; }
   if (k === 'c') { toggleCampAction(); return; }
   if (k === 'g') { action('drink', {}, { force: true }); return; }
@@ -1973,7 +2254,18 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   }
 });
-addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'q' && qPressed) {
+    qPressed = false;
+    clearTimeout(helpHoldTimer);
+    if (!helpHoldOpened && !anyOverlayBlocking() && !isTypingTarget(e) && !state.downed && !state.finished && run?.stage === 'active') {
+      sendHelpPhrase('wait');
+    }
+    helpHoldOpened = false;
+  }
+  keys.delete(k);
+});
 addEventListener('blur',releaseInputs);
 function pauseOffline() {
   if (state.offline && solo && run && saveDirty && !run.outcome) maybeSaveNow('离开页面');
@@ -2177,6 +2469,8 @@ function updateRemotes(dt, now) {
     const measuredSpeed = Math.hypot(h.root.position.x - r.lastX, h.root.position.z - r.lastZ) / Math.max(dt, 1e-4);
     r.lastX = h.root.position.x; r.lastZ = h.root.position.z;
     h.fallLeft = tp.fallLeft || 0; h.sliding = !!tp.sliding; h.injured = !!tp.injured;
+    h.shiver = !!tp.shiver;
+    h.crouching = tp.activity === 'building' || tp.activity === 'assisting';
     h.steady = !!tp.steady;
     h.sprinting = tp.mv === 2;
     h.hasPoles = tp.tool !== 'none';
@@ -2287,6 +2581,8 @@ function updateLocal(dt) {
   self.fatigue = state.fatigue; self.wet = reduceMotion.matches ? 0 : state.wet;
   self.imbalance = reduceMotion.matches ? 0 : localActor.danger;
   self.injured = state.injuries.some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated);
+  self.shiver = state.temp < 34.5;
+  self.crouching = run.task?.kind === 'build' || !!run.assistingId;
   self.reducedMotion = reduceMotion.matches; self.fallLeft = localActor.fallLeft; self.sliding = localActor.sliding;
   if (!state.insideTent) animateHiker(self, dt, localActor.speed, localActor.lastSlope, Math.max(storm,world.weather.crosswind), !localActor.grounded);
   else animateHiker(self, dt, 0);
@@ -2340,7 +2636,11 @@ function updateHUDFrame(dt, now) {
     const name = [...tracked.name].slice(0, 6).join('');
     $('buddyBadge').textContent = `${name} · ${tracked.connected === false ? '离线，上次位置 ' : ''}${meters ? meters + 'm' : '就在身边'}`;
   }
-  ui.drawCompass({ yaw: state.yaw, pos: state.pos, nextWp, tracked: meters && !tracked.down ? tracked : null, nearestCamp: (state.weatherPhase !== 'sunny' || (s.needs?.temp ?? 37) < 35.5) ? nearestCamp : null, downed });
+  const beaconCamp = s.tempBeacon ? { x: s.tempBeacon.x, z: s.tempBeacon.z, name: s.tempBeacon.campName }
+    : (s.meeting != null && camps[s.meeting] ? camps[s.meeting] : null);
+  ui.drawCompass({ yaw: state.yaw, pos: state.pos, nextWp, tracked: meters && !tracked.down ? tracked : null, nearestCamp: beaconCamp || ((state.weatherPhase !== 'sunny' || (s.needs?.temp ?? 37) < 35.5) ? nearestCamp : null), downed });
+
+  updateCoopQuickBar(s);
 
   // 建议与优先提示：求救 > 平衡风险 > 身体异常 > 环境氛围
   const targetAction = interactionTarget(), dn = targetAction?.dn;
@@ -2353,6 +2653,15 @@ function updateHUDFrame(dt, now) {
     if (bar.dataset.kind !== targetAction.k) bar.dataset.kind = targetAction.k;
     bar.classList.toggle('urgent', !!targetAction.urgent);
   }
+  const swBtn = $('targetSwitchBtn');
+  if (swBtn) {
+    const showSw = !bar.hidden && (targetAction?.coopCount || 0) > 1;
+    swBtn.hidden = !showSw;
+    if (showSw) {
+      const swText = `切换目标 (${targetAction.coopCount} 人) ]`;
+      if (swBtn.textContent !== swText) swBtn.textContent = swText;
+    }
+  }
 
   if (dn) ui.showAdvice(`🆘 ${dn.name} 倒地求救！距离 ${Math.round(dn.distance * ALT_SCALE)} 游戏米 · 靠近按 F 施救`, 'high');
   else if (localActor.sliding || localActor.fallLeft || localActor.danger > 0.25) ui.showAdvice(localActor.fallLeft ? '摔倒中 · 保持稳步后起身' : localActor.sliding ? '正在滑坠！松开方向或按 V 稳步制动' : '脚下失衡风险升高 · 松开疾跑按 V 切稳步', localActor.danger > 0.6 || localActor.fallLeft ? 'high' : 'warn');
@@ -2360,7 +2669,14 @@ function updateHUDFrame(dt, now) {
   else {
     const adv = [];
     if (s.tentId) adv.push(`帐内 · 帐篷耐久 ${Math.round(s.tent?.durability || 100)} · 打开背包/扎营面板管理`);
-    else if (s.task?.kind === 'build') adv.push(`正在搭建帐篷 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒），移动将取消`);
+    else if (s.task?.kind === 'build') adv.push(s.task.params?.assistName
+      ? `${s.task.params.assistName} 正在帮你搭帐 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒）`
+      : `正在搭建帐篷 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒），移动将取消`);
+    else if (s.assistingId) {
+      const host = remotes.get(s.assistingId)?.t;
+      const rem = host?.buildTask ? `（剩 ${Math.ceil(host.buildTask.remainingSec)} 秒）` : '';
+      adv.push(`正在帮 ${host?.name || '同伴'} 搭帐${rem} · 移动或按 F 取消`);
+    }
     if (s.needs?.warnings?.length) adv.unshift(s.needs.warnings.slice(0, 3).map((w) => w.label).join(' / '));
     if (s.sprintRest && state.mode !== 'roam' && (keys.has('shift') || state.touchSprint))
       adv.push(`体力恢复到 ${MOBILITY[state.mode].resume} 后可加速`);

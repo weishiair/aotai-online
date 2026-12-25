@@ -351,7 +351,18 @@
 
   <aside id="incidentNote" aria-live="polite" hidden><strong></strong><p></p><small></small></aside>
   <div id="storyCaption" aria-live="polite"></div>
+  <div id="coopQuickBar" class="clickable" role="status" aria-live="polite" hidden>
+    <span id="coopQuickText"></span>
+    <span id="coopQuickActions"></span>
+  </div>
+  <div id="helpPhraseMenu" class="clickable" role="menu" aria-label="快捷招呼短句" hidden>
+    <button type="button" data-help-kind="wait">1 · 等我一下</button>
+    <button type="button" data-help-kind="follow">2 · 跟我来</button>
+    <button type="button" data-help-kind="needFood">3 · 缺食物</button>
+    <button type="button" data-help-kind="danger">4 · 这里危险</button>
+  </div>
   <button id="rescueBar" type="button" aria-keyshortcuts="F" hidden></button>
+  <button id="targetSwitchBtn" type="button" class="clickable" title="切换附近同行者 (])" hidden></button>
 
   <div id="quick" class="clickable" role="group" aria-label="快速行动">
     <button id="steadyBtn" type="button" title="稳步 V" aria-keyshortcuts="V"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg><span>稳步</span></button>
@@ -614,6 +625,7 @@
       <label for="tentStove">炉具与燃气</label>
       <select id="tentStove"></select>
     </div>
+    <div id="tentStoveLedger" class="tent-stove-ledger" hidden></div>
     <div id="tentActions" class="tent-actions">
       <button type="button" class="tent-action" data-tent-action="sleep1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg><span>睡 1 小时</span><small>恢复 · 耗食水</small></button>
       <button type="button" class="tent-action" data-tent-action="sleep2"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5ZM15 4h3l-3 3h3"/></svg><span>睡 2 小时</span><small>恢复 · 耗食水</small></button>

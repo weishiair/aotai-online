@@ -674,7 +674,11 @@ export function showFinish(s, meta = {}) {
   $('finishRescueLog').innerHTML = (s.rescueLog || []).slice(-5).map(x => {
     return `<p>· ${esc(describeRescue(x))}</p>`;
   }).join('') || '<p>无救援记录</p>';
-  if ($('records')) $('records').textContent = `负重 ${(s.massG / 1000).toFixed(2)} kg · 摔倒 ${s.stats?.falls || 0} · 倒地 ${s.stats?.downs || 0} · 调查线索 ${s.stats?.clues || 0}`;
+  if ($('records')) {
+    const rdv = s.stats?.rendezvous ? ` · 接应会合 ${s.stats.rendezvous} 次` : '';
+    const ab = s.stats?.assistedBuilds ? ` · 协作搭帐 ${s.stats.assistedBuilds} 次` : '';
+    $('records').textContent = `负重 ${(s.massG / 1000).toFixed(2)} kg · 摔倒 ${s.stats?.falls || 0} · 倒地 ${s.stats?.downs || 0} · 调查线索 ${s.stats?.clues || 0}${rdv}${ab}`;
+  }
   $('finishAgain').textContent = s.team && !r.teamStatus ? '离队重开' : '再次启程';
   const hasMate = !!meta.hasMate;
   if ($('spectateBtn')) $('spectateBtn').hidden = !hasMate;
