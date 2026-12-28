@@ -110,6 +110,8 @@ function makeAltimeter() {
 export function createOutdoorFpRig(camera) {
   const root = new THREE.Group();
   root.name = 'outdoorFpRig';
+  // 以镜头为原点同步缩短手臂和杖柄的距离与尺寸，保持屏幕占比，低头时避开地面。
+  root.scale.setScalar(.5);
   root.visible = false;
   camera.add(root);
 

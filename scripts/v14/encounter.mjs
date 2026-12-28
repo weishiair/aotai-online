@@ -125,7 +125,18 @@ try {
       quality: '0',
     });
     await start(page, { mode: 'trek', wait: 600 });
-    await page.waitForFunction(() => game.remotes.get('bot-0')?.hiker.root.visible);
+    await page.waitForFunction(() => game.remotes.get('bot-0')?.hiker.root.visible &&
+      game.camera.getObjectByName('outdoorFpRig')?.visible);
+    const view = await page.evaluate(() => {
+      const npc = game.remotes.get('bot-0').hiker;
+      return {
+        eyeHeight: game.camera.position.y - game.state.pos.y,
+        playerScale: game.hiker.root.scale.y * game.hiker.body.scale.y,
+        npcScale: npc.root.scale.y * npc.body.scale.y,
+      };
+    });
+    assert.equal(view.playerScale, view.npcScale);
+    assert.ok(view.eyeHeight > .83 * height && view.eyeHeight < .94 * height, JSON.stringify(view));
     if (mobile) {
       const session = await page.context().newCDPSession(page);
       const button = await page.locator('#helpBtn').boundingBox();
