@@ -548,7 +548,7 @@ export function initWorld(container, foothills) {
 
   function update(dt, focus, feet, localAir) {
     terrain.userData.focus(feet);
-    grass.update(feet,focus,presets[quality].density);
+    grass.update(feet,focus,presets[quality].density,weather.mode);
     for (const site of districts)
       site.visible = site.userData.center.distanceToSquared(focus) < (site.userData.drawRadius * presets[quality].range) ** 2;
     sight.value.copy(feet).sub(focus);
@@ -684,8 +684,6 @@ export function initWorld(container, foothills) {
       grass.uniforms.uHemiSky.value.copy(hemi.color);
       grass.uniforms.uHemiGround.value.copy(hemi.groundColor);
       grass.uniforms.uHemiIntensity.value = hemi.intensity;
-      grass.uniforms.uFogColor.value.copy(scene.fog.color);
-      grass.uniforms.uFogDensity.value = scene.fog.density;
     }
 
     // 阴影灯 + 天空跟随焦点

@@ -13,39 +13,63 @@ export { buildRocks } from './bedrock.js';
 export { buildTrees, groundCover } from './woodland.js';
 
 const smoothstep = (a,b,x) => THREE.MathUtils.smoothstep(x,a,b);
-// One texel spans the same distance in both axes. Include both variants
-// and allow a clear rim so ClampToEdge cannot paint the whole mountainside.
-const maskW = 8192, maskH = 4096;
-const bounds = trails.flat().reduce((a,[x,,z]) =>
-  [Math.min(a[0],x),Math.min(a[1],z),Math.max(a[2],x),Math.max(a[3],z)],
-  [Infinity,Infinity,-Infinity,-Infinity]);
-const xOrigin = Math.floor(bounds[0]-20), zOrigin = Math.floor(bounds[1]-20);
-const px = Math.max((bounds[2]+20-xOrigin)/maskW,(bounds[3]+20-zOrigin)/maskH);
-function trailMask() {
-  const width=maskW, height=maskH;
-  const data = new Uint8Array(width * height);
-  for(const line of trails)for(let i=1;i<line.length;i++){
-    const [x,,z]=line[i-1],[bx,,bz]=line[i];
-    const dx = bx - x, dz = bz - z;
-    const r = 1.02 + .14 * Math.sin(i * .86);
-    const left = Math.floor((Math.min(x, bx) - xOrigin - r) / px);
-    const top = Math.floor((Math.min(z, bz) - zOrigin - r) / px);
-    for (let row = top; row * px < Math.max(z, bz) - zOrigin + r; row++) {
-      for (let col = left; col * px < Math.max(x, bx) - xOrigin + r; col++) {
-        const u = (col + 0.5) * px + xOrigin - x, v = (row + 0.5) * px + zOrigin - z;
-        const t = THREE.MathUtils.clamp((u * dx + v * dz) / (dx * dx + dz * dz || 1), 0, 1);
-        const d = Math.hypot(u - dx * t, v - dz * t);
-        const j = row * width + col;
-        data[j] = Math.max(data[j], 255 * (1 - smoothstep(.16, r, d)));
-      }
+// Align the tread with the local shadows. An integer number of texels per
+// scene unit keeps the narrow edges stationary when the grid shifts.
+const pathScale = 12, pathSize = shadeOrigin.z * pathScale;
+const tread = new Uint8Array(pathSize * pathSize);
+const path = new THREE.DataTexture(tread, pathSize, pathSize, THREE.RedFormat);
+path.magFilter = THREE.LinearFilter;
+path.minFilter = THREE.LinearMipmapLinearFilter;
+path.generateMipmaps = true;
+
+// Long stretches of bare rock carry no dirt. In open grass, remnants of
+// tread follow the same bends on every visit, regardless of the weather.
+function trailWear(s, trees, rock, mode) {
+  if (mode === 'roam' || s < 45 || s > byId.fields.s - 42) return 1;
+  const patches = .5 + .25*Math.sin(s*.143) + .16*Math.sin(s*.347) + .09*Math.sin(s*1.03);
+  const wear = patches + .5*trees - .46*rock - (mode === 'extreme' ? .13 : 0);
+  return smoothstep(.33,.77,wear) * (1-smoothstep(.5,.76,rock));
+}
+
+function paintTrail(a, b, mode) {
+  const [x,y,z,s] = a, [bx,by,bz,end] = b;
+  const {x: left, y: top} = shadeOrigin;
+  const x0 = Math.max(0, Math.floor((Math.min(x,bx)-left-.4)*pathScale));
+  const x1 = Math.min(pathSize, Math.ceil((Math.max(x,bx)-left+.4)*pathScale));
+  const z0 = Math.max(0, Math.floor((Math.min(z,bz)-top-.4)*pathScale));
+  const z1 = Math.min(pathSize, Math.ceil((Math.max(z,bz)-top+.4)*pathScale));
+  if (x0 >= x1 || z0 >= z1) return;
+  const startCover = coverAt(x,z,y), endCover = coverAt(bx,bz,by);
+  const dx = bx-x, dz = bz-z, lengthSq = dx*dx + dz*dz || 1;
+  for (let row = z0; row < z1; row++) {
+    const v = top + (row+.5)/pathScale - z;
+    for (let col = x0; col < x1; col++) {
+      const u = left + (col+.5)/pathScale - x;
+      const t = THREE.MathUtils.clamp((u*dx + v*dz)/lengthSq, 0, 1);
+      const distance = Math.hypot(u-dx*t, v-dz*t);
+      if (distance >= .4) continue;
+      const along = THREE.MathUtils.lerp(s,end,t);
+      const trees = THREE.MathUtils.lerp(startCover.trees,endCover.trees,t);
+      const rock = THREE.MathUtils.lerp(startCover.rock,endCover.rock,t);
+      const wear = trailWear(along,trees,rock,mode);
+      const radius = (mode === 'roam' ? .34 : .13 + .12*wear) + .033*Math.sin(along*2.63);
+      const index = row*pathSize + col;
+      tread[index] = Math.max(tread[index], 255*wear*(1-smoothstep(.035,radius,distance)));
     }
   }
-  const mask = new THREE.DataTexture(data, width, height, THREE.RedFormat);
-  mask.magFilter = THREE.LinearFilter;
-  mask.minFilter = THREE.LinearMipmapLinearFilter;
-  mask.generateMipmaps = true;
-  mask.needsUpdate = true;
-  return mask;
+}
+
+let pathMode;
+function focusGround(feet, mode) {
+  const {x,y} = shadeOrigin;
+  focusShadows(feet);
+  if (x === shadeOrigin.x && y === shadeOrigin.y && mode === pathMode) return;
+  pathMode = mode;
+  tread.fill(0);
+  for (const line of trails) {
+    for (let i=1; i<line.length; i++) paintTrail(line[i-1],line[i],mode);
+  }
+  path.needsUpdate = true;
 }
 
 export function setStoneImage(image) {
@@ -66,7 +90,7 @@ function mountainMaterial() {
   normalMap.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({roughness:.97});
   mat.userData.feet = new THREE.Vector3();
-  const path = trailMask(), talus = talusMap();
+  const talus = talusMap();
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
       uShadeOrigin: {value:shadeOrigin}, uContact:{value:contactMap},
@@ -86,7 +110,7 @@ function mountainMaterial() {
       vec3 p = vAlpine;
       vec2 xz = p.xz;
       float range = distance(cameraPosition,p);
-      vec2 pathUV = (xz - vec2(${xOrigin}.0,${zOrigin}.0)) / vec2(${maskW*px},${maskH*px});
+      vec2 contactUV = (xz-uShadeOrigin.xy)/uShadeOrigin.z;
       vec2 surveyUV = xz/vec2(${WORLD_W.toFixed(5)},${WORLD_D.toFixed(5)})+.5;
       vec4 survey = texture2D(uNormals,(surveyUV*vec2(2048.,1024.)+.5)/vec2(2049.,1025.));
       vec3 dem = normalize(vec3(survey.r*2.-1.,max(survey.b,.01),survey.g*2.-1.));
@@ -336,9 +360,17 @@ function mountainMaterial() {
       float street = (1.-smoothstep(1.27,1.49,abs(lane.x)+.07*clast.g)) * (1.-smoothstep(29.,42.,abs(lane.y)));
       vec2 yard = xz-vec2(${byId.exit.x},${byId.exit.z});
       float square = 1.-smoothstep(2.31,5.62,length(yard)+.67*(clump.g-.52));
-      float track = texture2D(uPath,pathUV).r;
-      float worn = smoothstep(.42,.87,track+.29*(clast.g-.46)+.15*(fibres.g-.5));
-      float trail = worn*mix(.52,.93,uRoam)*(1.-.64*granite);
+      float groundRange = length(xz-uFeet.xz);
+      float localFade = 1.-smoothstep(20.,30.,groundRange);
+      float track = texture2D(uPath,contactUV).r * localFade;
+      float worn = track*smoothstep(.08,.68,track+.32*(clast.g-.51)+.22*(fibres.g-.5));
+      // Keep the nearest footfalls legible longer than the bend ahead.
+      float contrast = (1.-.32*uRain)*(1.-.27*uTempest)*(1.-smoothstep(.04,.53,uSnowCover));
+      #if defined(USE_FOG) && defined(FOG_EXP2)
+        contrast *= 1.-.48*smoothstep(.012,.18,fogDensity);
+        contrast *= 1.-smoothstep(.16,.95,groundRange*fogDensity);
+      #endif
+      float trail = worn*mix(.47*contrast*(1.-.9*granite),.79*(1.-.48*granite),uRoam);
       vec3 dirt = mix(vec3(.102,.068,.032),vec3(.36,.25,.136),.3*clast.r+.7*grain);
       dirt *= (.51+.58*chips.g)*(.87+.28*chips.b);
       float ruts = smoothstep(.06,.43,track)*(1.-smoothstep(.53,.87,track));
@@ -357,9 +389,8 @@ function mountainMaterial() {
       float snow = (1.-smoothstep(.13,.42,slope))*max(blanket,frost*.23*(1.-uWeatherEnabled));
       base = mix(base,vec3(.79,.82,.83)*(.74+.41*clump.g),snow);
       float light = (.82+.33*survey.a)*clamp(1.15-.49*(horizon.a-.4)-.29*horizon.b,.71,1.18);
-      vec2 contactUV = (xz-uShadeOrigin.xy)/uShadeOrigin.z;
       vec2 margin = min(contactUV,1.-contactUV);
-      float shadeWeight = (1.-smoothstep(21.,31.,length(xz-uFeet.xz)))*smoothstep(.01,.082,min(margin.x,margin.y));
+      float shadeWeight = (1.-smoothstep(21.,31.,groundRange))*smoothstep(.01,.082,min(margin.x,margin.y));
       float ambient = texture2D(uContact,contactUV).r;
       light *= 1.-.87*shadeWeight*ambient;
       vec3 delta = p-uFeet;
@@ -720,11 +751,11 @@ export function buildGrass() {
     uHemiSky: { value: new THREE.Color(0x9ac6ff) },
     uHemiGround: { value: new THREE.Color(0x59493a) },
     uHemiIntensity: { value: 1.2 },
-    uFogColor: { value: new THREE.Color(0xcbe0f2) },
-    uFogDensity: { value: 0.0015 },
+    ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: grassUniforms,
+    fog: true,
     side: THREE.DoubleSide,
     vertexShader: `
       uniform float uTime;
@@ -732,7 +763,7 @@ export function buildGrass() {
       uniform vec2 uWindDir;
       varying vec2 vUv;
       varying vec3 vTint;
-      varying float vFogDepth;
+      #include <fog_pars_vertex>
       void main() {
         vUv = uv;
         #ifdef USE_INSTANCING_COLOR
@@ -758,9 +789,9 @@ export function buildGrass() {
         float disp2 = dx * dx + dz * dz;
         worldPos.xz += uWindDir*dx + vec2(-uWindDir.y,uWindDir.x)*dz;
         worldPos.y -= min(0.18 * bend, disp2 * 1.55);
-        vec4 mvPos = viewMatrix * worldPos;
-        vFogDepth = -mvPos.z;
-        gl_Position = projectionMatrix * mvPos;
+        vec4 mvPosition = viewMatrix * worldPos;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader: `
       uniform sampler2D uMap;
@@ -771,11 +802,9 @@ export function buildGrass() {
       uniform vec3 uHemiSky;
       uniform vec3 uHemiGround;
       uniform float uHemiIntensity;
-      uniform vec3 uFogColor;
-      uniform float uFogDensity;
+      #include <fog_pars_fragment>
       varying vec2 vUv;
       varying vec3 vTint;
-      varying float vFogDepth;
       void main() {
         vec4 tex = texture2D(uMap, vUv);
         if (tex.a < 0.42) discard;
@@ -788,11 +817,10 @@ export function buildGrass() {
         vec3 light = uSunColor * (uSunIntensity * 0.38 * sunLit)
                    + mix(uHemiGround, uHemiSky, 0.55 + 0.40 * vUv.y) * (uHemiIntensity * 0.95);
         vec3 col = base * max(light, vec3(0.24)) * mix(.62,.95,smoothstep(.03,.5,uSunDir.y));
-        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
-        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        #include <fog_fragment>
       }`,
   });
 
@@ -819,7 +847,7 @@ export function buildGrass() {
     const height = (.57+rand()*.61)*(1-.57*smoothstep(118,181,y));
     for (let k=0; k<6 && placed<count; k++) {
       const u = x+(rand()-.5)*1.68, w = z+(rand()-.5)*1.68;
-      if (routeDistance(u,w)<.48) continue;
+      if (routeDistance(u,w)<.18) continue;
       placed += tuftAt(inst,placed,u,groundY(u,w),w,rand()*6.28,height*(.61+.54*rand()),.61+.46*rand(),
         shade+.048*(rand()-.5),.37+.17*rand(),.152+.143*rand());
     }
@@ -843,7 +871,7 @@ export function buildGrass() {
   }
   inst.count = placed;
   const fine = new THREE.ShaderMaterial({
-    uniforms: grassUniforms, defines: { FINE_GRASS: 1 }, side: THREE.DoubleSide,
+    uniforms: grassUniforms, defines: { FINE_GRASS: 1 }, side: THREE.DoubleSide, fog: true,
     vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader,
   });
   const near = new THREE.Group();
@@ -868,21 +896,28 @@ function nearCover(group, tuft, grass, tuftAt) {
   function fill(cell, col, row) {
     cell.col = col;
     cell.row = row;
+    cell.mode = pathMode;
     const rand = seededRand(Math.imul(col,57163) ^ Math.imul(row,77191));
     const { tufts, stones } = cell;
     const cx = (col+.5)*width, cz = (row+.5)*width;
     const zone = coverAt(cx,cz);
+    const scree = smoothstep(.49,.86,zone.rock);
     tufts.count = stones.count = 0;
     for (let i=0; i<count; i++) {
       const x = (col+rand())*width, z = (row+rand())*width;
       if (reserved(x,z,0,true) || lakeShoreDistance(x,z)<1.85) continue;
-      const path = routeDistance(x,z);
+      // Where the tread breaks, let the same grass and gravel cross it.
+      const u = Math.floor((x-shadeOrigin.x)*pathScale);
+      const v = Math.floor((z-shadeOrigin.y)*pathScale);
+      const wear = tread[v*pathSize+u]/255;
       const y = groundY(x,z);
       const cluster = .16*Math.sin(2.5*x+.6*z)+.13*Math.sin(3*z-1.53*x);
-      if (rand()<zone.rock + cluster - .09 || path < .41) {
-        if (stones.count>=count/3 || rand()>.65 || path<.09) continue;
-        const size = (.037+.19*rand()**2)*Math.min(path,1);
-        transform.scale.set(size,size*(.31+.34*rand()),size*(.49+.37*rand()));
+      if (rand()<zone.rock + cluster - .09 || wear > .36) {
+        if (stones.count>=count/3 || rand()>.65) continue;
+        const size = (.037+.19*rand()**2)*(1-.91*wear);
+        // Flat fragments span the gaps between the solid boulders in stone fields.
+        const span = size*(1+1.55*scree);
+        transform.scale.set(span,size*(.31+.34*rand()),span*(.49+.37*rand()));
         transform.position.set(x,y,z);
         transform.rotation.set(rand()*.37-.08,rand()*Math.PI*2,rand()*.46-.23,'YXZ');
         transform.updateMatrix();
@@ -902,15 +937,15 @@ function nearCover(group, tuft, grass, tuftAt) {
       mesh.computeBoundingSphere();
     }
   }
-  return (feet, eye, density) => {
-    focusShadows(feet);
+  return (feet, eye, density, mode) => {
+    focusGround(feet,mode);
     group.visible = eye.y-feet.y < 18;
     if (!group.visible) return;
     const i = Math.floor(feet.x/width), j = Math.floor(feet.z/width);
     for (let col=i-2; col<=i+2; col++) for (let row=j-2; row<=j+2; row++) {
       const slot = ((col%5+5)%5)*5 + (row%5+5)%5;
       const cell = cells[slot] ??= { tufts:instances(tuft,grass,count), stones:instances(bed[1],gravel,count/3) };
-      if (col!==cell.col || row!==cell.row) fill(cell,col,row);
+      if (col!==cell.col || row!==cell.row || mode!==cell.mode) fill(cell,col,row);
       cell.tufts.count = Math.ceil(cell.tufts.userData.total*density);
       cell.stones.count = Math.ceil(cell.stones.userData.total*density);
     }
