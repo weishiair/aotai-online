@@ -621,7 +621,6 @@ export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
     seal.classList.toggle('done', !!done);
     setAttr(seal, 'title', done ? formatStamp(done) : '尚未抵达');
   }
-  setText($('wpAlt'), `${Math.round(s._alt || 2500)} m`);
   setText($('progText'), `${((s._mileage || 0) * ROUTE_KM).toFixed(1)} / ${ROUTE_KM.toFixed(1)} km`);
   if ($('progFill')) $('progFill').style.width = `${Math.min(100, (s._mileage || 0) * 100).toFixed(1)}%`;
   if ($('mountainTime')) {
@@ -638,17 +637,29 @@ export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
     if (span) setText(span, s.tentId ? '帐内' : s.task?.kind === 'build' ? '搭建中' : '扎营');
   }
   const wPhase = weather?.phase || 'sunny';
+  let reading = Math.round(s._alt || 2500) + ' m';
+  if (weather?.wind) {
+    reading += ' · ' + Math.round(weather.temperature) + '℃';
+    if (innerWidth >= 980) reading += ' · ' + Math.round(weather.wind.speed) + ' m/s';
+  }
+  setText($('wpAlt'), reading);
   $('stormBadge')?.toggleAttribute('hidden', wPhase !== 'storm');
   if ($('weatherBanner')) {
     const b = $('weatherBanner');
-    if (wPhase === 'sunny') b.toggleAttribute('hidden', true);
+    if (wPhase === 'sunny' && weather?.visibility < 200) {
+      b.toggleAttribute('hidden', false);
+      setAttr(b, 'class', 'warning');
+      const cause = weather.blowing > .35 ? '地吹雪' : '山雾';
+      setText(b, cause + ' · 能见度 ' + weather.visibility + ' m · 留意路标');
+    } else if (wPhase === 'sunny') b.toggleAttribute('hidden', true);
     else {
       b.toggleAttribute('hidden', false); setAttr(b, 'class', wPhase);
       const seconds = countdownSeconds(weather?.remainSec);
       const advice = s.tentId ? '留意帐篷耐久' : '找背风处扎营';
       const kind = weather?.precip?.label || '风雪';
+      const duration = weather?.wind ? '降水约剩' : '强风持续';
       const text = wPhase === 'storm'
-        ? `🌧 ${kind} · 强风持续 ${seconds} 秒 · ${advice}`
+        ? `${kind} · ${duration} ${seconds} 秒 · ${advice}`
         : `⚠ ${kind}预警 · 约 ${seconds} 秒后到达`;
       if (b.textContent !== text) b.textContent = text;
     }

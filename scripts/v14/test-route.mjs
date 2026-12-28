@@ -13,6 +13,7 @@ import {GATES,LEGACY_GATES_14,legacyStageOf14,camps,visit,stamp,goal,canFinish,f
 import {AI_RANGE,walkingPoint} from '../../public/shared/encounters.js';
 import {qtyOf} from '../../public/shared/inventory.js';
 import {v13Day,v13Front,sampleV13} from '../../public/shared/weather.js';
+import {terrainWind} from '../../public/shared/climate.js';
 import {rockLane,lanePoint,nearHazard,inHazard,pitRadius} from '../../public/shared/hazard-shape.js';
 import {applyHazards} from '../../public/shared/hazards.js';
 import {crossingStep, canRush} from '../../public/shared/mobility.js';
@@ -434,6 +435,78 @@ test('a seed-stable shower falls as valley rain and ridge snow before the main f
   assert.equal(rain.precip.kind,'rain');
   assert.equal(snow.precip.kind,'snow');
   assert.equal(sampleV13(f,stormTime,valley).precip.kind,rain.precip.kind);
+});
+
+// Synthetic dates and seeds reproduce the observed sequence of phenomena.
+// The magnitudes and times below belong to the game clock.
+test('May cold front warns before ridge snowfall and blowing snow',()=>{
+  const front={...v13Front(1,'trek'),startDay:121};
+  const ridge=t=>sampleV13(front,t,byId.ao);
+  const snow=ridge(780), warning=ridge(snow.onset-11);
+  assert.equal(warning.phase,'warning');
+  assert.equal(warning.rainRate,0);
+  assert.equal(warning.precip.kind,'snow');
+  assert.ok(snow.on && snow.precip.kind==='snow' && snow.blowing>.5);
+  assert.ok(ridge(snow.onset-40).temperature-snow.temperature>4);
+});
+
+test('June lake shore thaws after dawn and keeps fresh snow after a separate shower',()=>{
+  const early={...v13Front(7,'trek'),startDay:153};
+  const dawn=sampleV13(early,2140,byId.lake);
+  assert.ok(!dawn.on && dawn.lakeIce>0 && dawn.ground.snow>0 && dawn.ground.snow<.6);
+  assert.equal(sampleV13(early,2430,byId.lake).lakeIce,0);
+  const front={...v13Front(3,'trek'),startDay:161};
+  const snow=sampleV13(front,320,byId.lake);
+  const after=sampleV13(front,snow.onset+snow.duration+5,byId.lake);
+  assert.ok(snow.on && snow.precip.kind==='snow');
+  assert.ok(!after.on && after.ground.snow>snow.ground.snow);
+});
+
+test('July lake thunderstorm turns from rain to hail at night',()=>{
+  const front={...v13Front(79,'trek'),startDay:197};
+  const rain=sampleV13(front,1783,byId.lake);
+  const hail=sampleV13(front,1799,byId.lake);
+  assert.ok(v13Day(front,1799).isNight);
+  assert.ok(rain.on && rain.precip.kind==='rain' && rain.thunder>.4);
+  assert.ok(hail.on && hail.precip.kind==='hail' && hail.thunder>.8);
+  assert.equal(hail.blowing,0);
+});
+
+test('October rain returns after a wet pause and intensifies on day three',()=>{
+  const front={...v13Front(21,'trek'),startDay:274};
+  const totals=[0,0,0];
+  for(let t=0;t<3*front.dayLen;t+=15){
+    const w=sampleV13(front,t,byId.taibai);
+    if(w.on && w.precip.kind==='rain') totals[Math.floor(t/front.dayLen)]+=w.rainRate;
+  }
+  const pause=sampleV13(front,1605,byId.taibai);
+  assert.ok(!pause.on && pause.ground.wet>.2);
+  assert.ok(totals.every(value=>value>0) && totals[2]>totals[1]);
+});
+
+test('opposite winds reverse terrain shelter and dry ridge fog never raises snow',()=>{
+  const {x,z}=byId.saddle;
+  assert.ok(terrainWind(x,z,1,0).shelter>terrainWind(x,z,-1,0).shelter+.4);
+  const fog=sampleV13({...v13Front(64,'trek'),startDay:171},165,byId.highGate);
+  assert.ok(!fog.on && fog.sky.label==='山雾' && fog.visibility<100);
+  assert.equal(fog.ground.snow,0);
+  assert.equal(fog.blowing,0);
+});
+
+test('weather survives out-of-order forecasts and 1.4.4 retains its snow line',()=>{
+  const room=newRoom(), player=add(room);
+  room.simSec=770;
+  const now=room.weatherAt(byId.lake);
+  for(const point of WAYPOINTS) sampleV13(room.front,room.simSec+9000,point);
+  assert.deepEqual(room.weatherAt(byId.lake),now);
+  const save=room.exportSave(player);
+  const restored=Room.restore(parseSave(wrapSave(save)),()=>{},20000,{offline:true});
+  assert.deepEqual(restored.room.weatherAt(byId.lake),now);
+  delete save.room.front.startDay;
+  const legacy=Room.restore(parseSave(wrapLegacy(save,'1.4.4')),()=>{},20000,{offline:true});
+  const old=legacy.room.weatherAt({x:-2400,alt:3753});
+  assert.equal(old.precip.kind,'snow');
+  assert.equal(old.ground,undefined);
 });
 
 test('34 landmarks, real order (lake -> summit -> north slope) and ordered core milestones',()=>{

@@ -290,8 +290,14 @@ export class NarrativeAudio {
     const whistleTarget = (0.004 + wm * 0.028) * (1 - suppressEnv) * (0.7 + 0.3 * Math.sin(t * 0.43));
     this._paramTarget(this._nodes.gustGain?.gain, Math.max(0, whistleTarget), 0.5);
 
-    // A low roll shares the existing noise source. Its slow envelope stays in
-    // phase across clients and never needs a flash, timer or a new source.
+    // Rain hiss and the sharper rattle of hail on the flysheet.
+    const rain = clamp(numOr(s.rain, 0), 0, 1);
+    const patter = s.hail ? 1.3 + .55 * Math.sin(t * 59) * Math.sin(t * 37) : 1;
+    const rainGain = rain * patter * (inShelter ? .095 : .062) * (1 - suppressEnv * .6);
+    this._paramTarget(this._nodes.rainGain?.gain, rainGain, .06);
+    this._paramTarget(this._nodes.rainFilter?.frequency, s.hail ? 3800 : inShelter ? 1650 : 2600, .12);
+
+    // The low roll follows the flash by 0.63 seconds on the shared clock.
     const thunder=clamp(numOr(s.thunder,0),0,1);
     const cycle=(numOr(s.simSec,t)+1.3)%7.6;
     const rumble=.16+.84*Math.exp(-.94*cycle)*(.78+.22*Math.sin(12*cycle));
@@ -552,6 +558,11 @@ export class NarrativeAudio {
     connectChain([windSrc, windFilter, windGain, master]);
     this._nodes.windFilter = windFilter;
     this._nodes.windGain = windGain;
+    const rainFilter = makeFilter('bandpass', 2600, .75);
+    const rainGain = makeGain(0);
+    connectChain([windSrc, rainFilter, rainGain, master]);
+    this._nodes.rainFilter = rainFilter;
+    this._nodes.rainGain = rainGain;
     const thunderFilter=makeFilter('lowpass',138,1.5);
     const thunderGain=makeGain(0);
     connectChain([windSrc,thunderFilter,thunderGain,master]);
@@ -839,7 +850,7 @@ export class NarrativeAudio {
   _zeroAllNow(now) {
     if (this._nodes.master) this._paramImmediate(this._nodes.master.gain, 0, now);
     const gainKeys = [
-      'windGain', 'gustGain', 'thunderGain', 'fireGain', 'footGain', 'heartGain', 'clothGain',
+      'windGain', 'gustGain', 'rainGain', 'thunderGain', 'fireGain', 'footGain', 'heartGain', 'clothGain',
       'lampGain', 'breathGain', 'voidGain', 'distantGain', 'cueGain',
       'stoveGain', 'boilGain', 'tentFxGain',
     ];

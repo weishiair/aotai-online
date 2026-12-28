@@ -1,4 +1,5 @@
 import { smooth01 } from './util.js';
+import { sampleClimate, travelTime } from './climate.js';
 import { SX, worldYToAlt } from './mountain.js';
 // A front takes at most 68 s to cross the western ridge and the river camp.
 export function front(seed, epoch, mode) {
@@ -41,6 +42,7 @@ export function v13Front(seed, modeId) {
   const stormSec = Math.round(mode.dayLen * mode.weather.storm);
   return {
     v13: true, seed, mode: modeId, dayLen: mode.dayLen,
+    startDay: (seed * 17 + 36) % 365,
     direction: seed % 2 ? 1 : -1,
     range: [-2400, 2400],
     clearSec, warningSec, stormSec,
@@ -63,6 +65,8 @@ function precipitation(f, cycle, time, p, strength) {
 }
 
 export function sampleV13(f, simSec, p = { x: 0, z: 0 }) {
+  // Saves predating seasonal weather retain their original clock and snow line.
+  if (Number.isFinite(f.startDay)) return sampleClimate(f, simSec ?? 0, p);
   const [west, east] = f.range || [-2400, 2400];
   const u = Math.min(1, Math.max(0, ((p.x ?? 0) - west) / (east - west)));
   const lag = (f.delaySec || 0) * (f.direction === 1 ? u : 1 - u);
@@ -120,8 +124,9 @@ export function manualV13(f, simSec, on, at = { x: 0 }) {
   const [west, east] = f.range;
   const u = Math.min(1, Math.max(0, ((at.x ?? 0) - west) / (east - west)));
   const lag = (f.delaySec || 0) * (f.direction === 1 ? u : 1 - u);
+  const travel = Number.isFinite(f.startDay) ? travelTime(f, at.x, at.z) : lag;
   const want = on ? f.clearSec + f.warningSec + 1 : 1;
-  return { ...f, phaseOffset: want - (simSec - lag), manualAtSim: simSec };
+  return { ...f, phaseOffset: want - (simSec - travel), manualAtSim: simSec };
 }
 
 // 表现层只读锋面。按山谷尺度平移水汽带，云顶以场景高度表示，与地表共用坐标。

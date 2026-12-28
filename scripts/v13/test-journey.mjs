@@ -77,7 +77,7 @@ try {
     if (!await a.isVisible('#weatherBtn')) await a.click('#moreBtn');
     await a.click('#weatherBtn');
   }
-  await a.waitForFunction(() => /强风持续 \d+ 秒/.test(document.querySelector('#weatherBanner').innerText));
+  await a.waitForFunction(() => /降水约剩 \d+ 秒/.test(document.querySelector('#weatherBanner').innerText));
   await a.screenshot({ path: out + '/hud.png' });
   await build(a);
   await a.waitForFunction(() => document.querySelector('#weatherBanner').innerText.includes('留意帐篷耐久'));

@@ -798,6 +798,7 @@ function glacialLake(group) {
     fog: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uLakeIce: { value: 0 }, uLakeWind: { value: new THREE.Vector2(1,0) },
       uTime: { value: 0 }, uStorm: { value: 0 }, uSkyColor: { value: new THREE.Color() },
       uGrain: { value: stone }, uSunDir: { value: new THREE.Vector3() },
       uMirror: { value: null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uReflection: { value: 0 },
@@ -815,7 +816,8 @@ function glacialLake(group) {
     fragmentShader:`
       #include <fog_pars_fragment>
       varying float depth;
-      uniform float uTime, uStorm, uReflection;
+      uniform float uTime, uStorm, uReflection, uLakeIce;
+      uniform vec2 uLakeWind;
       uniform mat4 uMirrorMatrix;
       uniform sampler2D uMirror, uGrain;
       uniform vec3 uSunDir, uSkyColor;
@@ -830,7 +832,11 @@ function glacialLake(group) {
         float fetch = texture2D(uGrain,q*.008 + t*.073).g;
         vec2 ripple = vec2(texture2D(uGrain,uv1-vec2(t*.07,t*.36)).g,
           texture2D(uGrain,uv2+vec2(.28*t,.16*t)).g) - vec2(.32);
-        vec2 wave = ripple*(1.36+4.1*fetch)*(.92+.88*uStorm);
+        float iceNoise=texture2D(uGrain,q*.048).g;
+        float margin=1.-smoothstep(.07,.85,depth+iceNoise*.27);
+        float ice=clamp(uLakeIce*(margin+.48*iceNoise),0.,1.);
+        vec2 wave = ripple*(1.36+4.1*fetch)*(.92+.88*uStorm)*(1.-ice*.96);
+        wave+=uLakeWind*sin(dot(q,uLakeWind)*5.-t*24.)*uStorm*.75*(1.-ice);
         vec3 n = normalize(vec3(wave.x*.039,1.,wave.y*.053));
         vec3 eye=normalize(cameraPosition-p);
         vec3 reflected=reflect(-eye,n);
@@ -850,7 +856,9 @@ function glacialLake(group) {
         vec3 body=mix(shallows,vec3(.009,.068,.086),depth)*sunlit*(.865+.29*fetch+.073*wave.x);
         float glint=pow(max(0.,dot(reflected,uSunDir)),344.);
         vec3 colour=mix(body,sky,fresnel)+vec3(.97,.87,.62)*glint*.74*(1.-uStorm);
-        gl_FragColor=vec4(mix(colour,vec3(.14,.19,.22),uStorm*.78),1.);
+        colour=mix(colour,vec3(.14,.19,.22),uStorm*.78);
+        vec3 frozen=mix(vec3(.1,.22,.26),vec3(.59,.76,.8),iceNoise)*sunlit;
+        gl_FragColor=vec4(mix(colour,frozen,ice),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>

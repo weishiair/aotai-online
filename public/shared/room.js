@@ -16,7 +16,7 @@ import {
 import { MOBILITY, canRush, crossingStep } from './mobility.js';
 import { fallThresholds, gradient } from './movement.js';
 import { v13Front, sampleV13, v13Day } from './weather.js';
-import { hazardPlan, hazardStateAt, applyHazards, freshHazardFlags } from './hazards.js';
+import { hazardPlan, currentHazards, applyHazards, freshHazardFlags } from './hazards.js';
 import {
   WATER_SOURCES, WATER_BY_ID, withinReach, waterOffer, waterView, waterIsDry, nearestWaterSources,
   campSupplyList, STORY_NODE_BY_ID, STORY_NODES, STORIES, ENV_TRACES, narrativeNodes, nearNarrativeNode,
@@ -165,7 +165,7 @@ export function snapshot(p, room) {
     journal: plain(p.journal), waterUsed: plain(p.waterUsed), claims: plain(p.claims), decisions: plain(p.decisions),
     rescueLog: plain(p.rescueLog), altitudeEvents: plain(p.altitudeEvents), stoveAccess: plain(p.stoveAccess),
     stoves, hazardEffects: plain(p.hazardEffects ?? null),
-    pit: p.hazardFlags?.pit ? plain(p.hazardFlags.pit) : null, hazards: plain(hazardStateAt(room.hazardPlan, room.simSec, p)),
+    pit: p.hazardFlags?.pit ? plain(p.hazardFlags.pit) : null, hazards: plain(currentHazards(room, p)),
     weather: room.weatherAt(p), day: room.dayAt(), front: plain(room.front),
     waterSources: WATER_SOURCES.map((w) => waterView(w, room.seed, p.waterUsed[w.id] || 0)),
     campSupplies: campSupplyList(room.mode).map((c) => ({ ...c, remaining: Math.max(0, c.qty - (p.claims[c.campIndex] || 0)) })),
@@ -204,7 +204,7 @@ export class Room {
     this.uidSeq = 0;
     this.offline = !!opts.offline;
     this.front = v13Front(this.seed, this.mode);
-    this.hazardPlan = hazardPlan(this.seed, this.mode);
+    this.hazardPlan = hazardPlan(this.seed, this.mode, this.front);
     this.tents = new Map();
     this.drops = [];
     this.marks = new Map();
@@ -453,7 +453,7 @@ export class Room {
   envContext(p, dt) {
     const weather = this.weatherAt(p);
     const day = this.dayAt();
-    const label = terrainLabel(p).label;
+    const label = terrainLabel(p, weather).label;
     const tent = p.tentId ? this.tents.get(p.tentId) : null;
     const inTent = !!(tent && tent.occupants.has(p.id));
     const camp = camps.find((c) => distance(c, p) < 40);
@@ -474,7 +474,7 @@ export class Room {
       sleeping: p.task?.kind === 'sleep', inTent, shelter, exposed: !inTent && !(camp || label === '背风山坳' || label === '林间空地'),
       tentType: tent?.tentId || null, slope: p.lastSlope || 0, carrying: !!p.carryingId,
       groundSlope: moving ? p.motion?.groundSlope || 0 : 0,
-      assisted: !!p.linked, hazards: hazardStateAt(this.hazardPlan, this.simSec, p), label,
+      assisted: !!p.linked, hazards: currentHazards(this, p), label,
       derived: p.derived, nearTeammate: [...this.players.values()].some((q) => q !== p && !q.down && q.connected && q.stage === 'active' && distance(q, p) < 22),
       waterExposure: (distance(p,BRIDGE)<16 && p.y < BRIDGE.y-1.1) ||
         (p.y < LAKE_WATER_Y && lakeShoreDistance(p.x, p.z) < .3),
@@ -602,8 +602,8 @@ export class Room {
   advanceTents(dt) {
     for (const t of [...this.tents.values()]) {
       const w = this.weatherAt(t);
-      const label = terrainLabel(t).label;
-      const wear = wearPerSecond(t.tentId, w.intensity, label) * dt;
+      const label = terrainLabel(t, w).label;
+      const wear = wearPerSecond(t.tentId, w.intensity, label, w) * dt;
       if (wear > 0) {
         t.durability = Math.max(0, t.durability - wear);
         const item = this.players.get(t.ownerId)?.inventory.find((i) => i.uid === t.uid);
@@ -1320,6 +1320,10 @@ export class Room {
     const patch = WATER_SOURCES.find(w => w.kind === 'snow' && withinReach(ground, w));
     if (patch) return waterView(patch, this.seed, p.waterUsed[patch.id]).remainingHalf >= 2 ? patch.id : null;
     const weather = this.weatherAt(ground);
+    if (weather.ground) {
+      const snowing = weather.on && weather.precip.kind === 'snow';
+      return weather.ground.snow >= .12 || snowing ? 'ambient' : null;
+    }
     return alt >= 3200 || (weather.on && weather.precip.kind === 'snow') ? 'ambient' : null;
   }
   hasSnow(p) {
