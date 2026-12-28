@@ -3715,6 +3715,10 @@ const shoulder = new THREE.Vector3();
 const boomEnd = new THREE.Vector3();
 let boomLength = 0, cameraLift = 0;
 
+// 站姿雪镜中心约在身高的 87% 处。用固定眼高，避免把呼吸和步态传给镜头。
+const FP_EYE_HEIGHT = HIKER_HEIGHT * .87;
+const FP_EYE_FORWARD = HIKER_HEIGHT * .15;
+
 let fpPrevYaw = START_YAW, fpPrevPitch = 0.08, camNearNow = 0.1, selfFpBodyOn = false, selfFpBodyTarget = null;
 function setCameraNear(near) {
   if (Math.abs(camNearNow - near) < 0.002) return;
@@ -3735,7 +3739,6 @@ function setSelfFirstPersonBody(on) {
   for (const arm of self.arms || []) {
     if (arm.shoulder) arm.shoulder.visible = !next;
   }
-  self.root.scale.setScalar(next ? 1.48 : 1);
 }
 
 function updateCamera(dt) {
@@ -3751,15 +3754,15 @@ function updateCamera(dt) {
   setSelfFirstPersonBody(fpActive);
 
   if (fpActive) {
-    // 室外第一人称：提高眼高以匹配道路/地标尺度，仅在失衡时轻微侧倾
-    const baseEye = target.y + HIKER_HEIGHT * 1.75;
-    const aheadFloor = groundY(target.x + fx * 0.34, target.z + fz * 0.34) + 0.28;
-    const wantY = Math.max(baseEye, aheadFloor);
+    const baseEye = target.y + FP_EYE_HEIGHT;
+    const x = target.x + fx * FP_EYE_FORWARD, z = target.z + fz * FP_EYE_FORWARD;
+    // 只在镜头近裁面附近避让地形，避免上坡时被前方路面提前抬高。
+    const floor = groundY(x + fx * camera.near, z + fz * camera.near);
+    const wantY = Math.max(baseEye, floor + .1);
     const eyeY = snap ? wantY : THREE.MathUtils.damp(shoulder.y, wantY, 14, dt);
-    shoulder.set(target.x, clamp(eyeY, baseEye - 0.10, baseEye + 0.36), target.z);
+    shoulder.set(target.x, clamp(eyeY, baseEye - .04, baseEye + .08), target.z);
     boomLength = 0.01;
-    // 相机相对躯干前移 0.102 单位：低头可完整看到冲锋衣前襟、裤腿与行走中的登山靴，且领口落在视野下缘之外
-    camera.position.set(shoulder.x + fx * 0.102, shoulder.y, shoulder.z + fz * 0.102);
+    camera.position.set(x, shoulder.y, z);
     const pitch1P = clamp(state.pitch, -0.92, 1.40);
     const roll = reduceMotion.matches || state.mode === 'roam' ? 0 : self.balanceSway * .04;
     camera.rotation.set(-pitch1P, state.yaw + Math.PI, roll, 'YXZ');

@@ -315,7 +315,7 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const runTarget = Math.max(sprintTarget, speedRun * speedRun * (3 - 2 * speedRun));
   hiker.runMix = damp(hiker.runMix || 0, runTarget, 5.5, dt);
   const run = hiker.runMix;
-  // 第一人称会单独缩放根节点。落脚距离用世界比例，骨盆偏移用父节点比例。
+  // 落脚距离用世界比例，骨盆偏移用父节点比例。
   const scale = body.scale.y * root.scale.y;
   const grade = clamp(slope, -.5, .5);
   let phaseStep = 0;
