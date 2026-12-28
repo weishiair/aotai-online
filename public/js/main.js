@@ -37,6 +37,7 @@ import { evaluateCamp, taskDuration, sleepSimSeconds, tentForecast, terrainLabel
 import { waterOffer, withinReach, STORIES, STORY_NODE_BY_ID, INCIDENTS, nearNarrativeNode } from '/shared/sites.js';
 import { SaveStore } from '/shared/saves.js';
 import { initShop } from './shop.js';
+import { createPackPhysics } from './pack-physics.js';
 import { resupplyView } from './resupply-view.js';
 import { trailEffects } from './trail-effects.js';
 import { renderItinerary } from './atlas.js';
@@ -259,8 +260,39 @@ function syncNavUi(on) {
 }
 
 // ---------------- 采购视图 ----------------
-const shop = initShop({ clickPreviewOnTry: false });
+const packPhysics = createPackPhysics($('bagPhysicsCanvas'));
+$('shakeBagBtn')?.addEventListener('click', () => packPhysics.shake());
+function syncGearModeButtons(mode) {
+  document.querySelectorAll('.gear-mode-btn[data-gear-mode]').forEach((b) => {
+    const on = b.dataset.gearMode === mode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+const shop = initShop({
+  clickPreviewOnTry: false,
+  onChange: ({ cart }) => packPhysics.syncCart(cart),
+  onTabChange: (tab) => {
+    const ov = $('joinOverlay');
+    const visible = !!(ov && !ov.hidden);
+    const active = visible && (ov.dataset.prepStage === 'gear' || tab === 'bag');
+    packPhysics.setActive(active);
+    if (active) packPhysics.syncCart(shop.getCart());
+  },
+});
 shop.applyDefaultPreset?.();
+packPhysics.syncCart(shop.getCart());
+document.querySelectorAll('.gear-mode-btn[data-gear-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const m = btn.dataset.gearMode;
+    if (!m || !MODES[m]) return;
+    shop.setMode(m, { applyDefault: true });
+    syncGearModeButtons(m);
+    refreshContinueButton();
+    renderLobbyNow();
+  });
+});
+syncGearModeButtons($('mode')?.value || 'trek');
 const outfitIds = { light: 'light', balanced: 'balanced', heavy: 'heavy' };
 let outfitChoice = 'balanced';
 function applyOutfitChoice(id) {
@@ -308,7 +340,7 @@ function refreshContinueButton() {
   }
   $('resumeNote').dataset.mode = mode;
 }
-$('mode').addEventListener('change', () => { refreshContinueButton(); renderLobbyNow(); });
+$('mode').addEventListener('change', () => { syncGearModeButtons($('mode').value); refreshContinueButton(); renderLobbyNow(); });
 
 // ---------------- 准备页：实时查询联机房间人数与本地客户端更新 ----------------
 let lobbySnapshot = null;
@@ -883,7 +915,8 @@ net.on('result', (m) => {
     accept(m.state, { initial: true });
     state.pos.set(m.state.x, m.state.y, m.state.z);
     $('offlineDepartBar')?.remove();
-    $('joinOverlay').hidden = true; $('hud').hidden = false; state.joined = true;
+    $('joinOverlay').hidden = true; $('hud').hidden = false;
+  packPhysics.setActive(false); state.joined = true;
     syncNavUi(state.nav);
     trekGuide.resetRun(state.mode, { resumed: false });
     if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
@@ -1461,6 +1494,7 @@ function startOffline(mode, cart = null) {
   applyWeatherState(solo.weatherAt(soloPlayer));
   syncNavUi(state.nav);
   $('joinOverlay').hidden = true; $('hud').hidden = false;
+  packPhysics.setActive(false);
   $('saveExitBtn').textContent = '保存并退出';
   $('onlineText').hidden = true;
   ui.setSessionMode('offline');
@@ -1492,7 +1526,7 @@ async function submitDeparture(offlineOverride = false) {
         ? `当前行囊存在高危缺口：${dangers.join('、')}。\n确认带着缺口冒险出发吗？（点「取消」可打开整备行囊补齐）`
         : '当前行囊存在高危缺口，确认仍要冒险出发吗？';
       if (!confirm(tip)) {
-        if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
+        setPrepStage('gear');
         shop.setTab?.('bag');
         $('joinStatus').textContent = '已打开背包，请先核对高危装备缺口。';
         return;
@@ -2661,7 +2695,96 @@ function anyOverlayBlocking() {
   return $('mapOverlay') && !$('mapOverlay').hidden ||
     $('journal')?.open || $('campDialog')?.open || $('fitting')?.open || $('keepsake')?.open ||
     !$('registryModal')?.hidden || !$('guideModal')?.hidden || !$('finishOverlay')?.hidden ||
+    !$('radialOverlay')?.hidden || !$('pauseOverlay')?.hidden ||
     document.activeElement === $('chatInput');
+}
+
+function setRadialOpen(open) {
+  const el = $('radialOverlay');
+  if (!el) return;
+  const next = !!open && state.joined && !state.finished && !state.spectating;
+  el.hidden = !next;
+  if (next) {
+    exitPointerLock();
+    keys.clear();
+    if ($('radialTitle')) $('radialTitle').textContent = '生存行动';
+    if ($('radialSub')) $('radialSub').textContent = '点选或按 Tab 关闭';
+  }
+}
+
+function syncPauseToggles() {
+  if ($('pauseViewBtn')) $('pauseViewBtn').textContent = state.firstPerson ? '第一人称' : '第三人称';
+  if ($('pauseHudBtn')) $('pauseHudBtn').textContent = state.minimalHud ? '开启' : '详细';
+  if ($('pauseLabelBtn')) $('pauseLabelBtn').textContent = world.labelGroup?.visible ? '开启' : '关闭';
+  if ($('pauseMuteBtn')) $('pauseMuteBtn').textContent = $('muteBtn')?.getAttribute('aria-pressed') === 'true' ? '静音' : '开启';
+  if ($('pauseFlyRow')) $('pauseFlyRow').hidden = !state.offline;
+}
+
+function setPauseOpen(open) {
+  const el = $('pauseOverlay');
+  if (!el) return;
+  const next = !!open && state.joined;
+  el.hidden = !next;
+  if (next) {
+    exitPointerLock();
+    keys.clear();
+    syncPauseToggles();
+  }
+}
+
+// 绑定 Tab 辐射生存轮盘（6 节点环排）与 Esc 暂停菜单
+{
+  const wheelNodes = document.querySelectorAll('#radialWheel .radial-node');
+  const radius = 144;
+  wheelNodes.forEach((btn, idx) => {
+    const ang = (idx / wheelNodes.length) * Math.PI * 2 - Math.PI / 2;
+    const tx = Math.cos(ang) * radius;
+    const ty = Math.sin(ang) * radius;
+    btn.style.setProperty('--tx', tx.toFixed(1) + 'px');
+    btn.style.setProperty('--ty', ty.toFixed(1) + 'px');
+    btn.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
+    btn.addEventListener('mouseenter', () => {
+      if ($('radialTitle')) $('radialTitle').textContent = btn.dataset.title || '生存行动';
+      if ($('radialSub')) $('radialSub').textContent = btn.dataset.sub || '';
+    });
+  });
+  $('radialOverlay')?.addEventListener('click', (e) => {
+    if (e.target.id === 'radialOverlay') { setRadialOpen(false); return; }
+    const btn = e.target.closest('[data-radial]');
+    if (!btn) return;
+    const act = btn.dataset.radial;
+    setRadialOpen(false);
+    if (act === 'camp') $('campBtn')?.click();
+    else if (act === 'water') $('supplyBtn')?.click();
+    else if (act === 'eat') $('eatBtn')?.click();
+    else if (act === 'lamp') $('lampBtn')?.click();
+    else if (act === 'cairn') $('cairnBtn')?.click();
+    else if (act === 'map') { handheld.setOpen(false); toggleMap(); }
+    else if (act === 'steady') $('steadyBtn')?.click();
+    else if (act === 'help') $('helpBtn')?.click();
+    else if (act === 'journal') openJournal('summary');
+    else if (act === 'gps') handheld.toggle();
+  });
+  $('wheelTopBtn')?.addEventListener('click', () => setRadialOpen($('radialOverlay')?.hidden));
+  $('pauseTopBtn')?.addEventListener('click', () => setPauseOpen($('pauseOverlay')?.hidden));
+  $('pauseOverlay')?.addEventListener('click', (e) => {
+    if (e.target.id === 'pauseOverlay') { setPauseOpen(false); return; }
+    const btn = e.target.closest('[data-pause]');
+    if (!btn) return;
+    const act = btn.dataset.pause;
+    if (act === 'resume') setPauseOpen(false);
+    else if (act === 'journal') { setPauseOpen(false); openJournal('summary'); }
+    else if (act === 'map') { setPauseOpen(false); handheld.setOpen(false); toggleMap(); }
+    else if (act === 'registry') { setPauseOpen(false); ui.setRegistryOpen(true); }
+    else if (act === 'guide') { setPauseOpen(false); ui.setGuideOpen(true); }
+    else if (act === 'view') { setFirstPerson(!state.firstPerson); syncPauseToggles(); }
+    else if (act === 'hud') { setMinimalHud(!state.minimalHud); syncPauseToggles(); }
+    else if (act === 'label') { $('labelBtn')?.click(); syncPauseToggles(); }
+    else if (act === 'mute') { $('muteBtn')?.click(); syncPauseToggles(); }
+    else if (act === 'fly') { setPauseOpen(false); setFlyMode(!fly.active); }
+    else if (act === 'restart') { setPauseOpen(false); $('restartBtn')?.click(); }
+    else if (act === 'saveExit') { setPauseOpen(false); $('saveExitBtn')?.click(); }
+  });
 }
 
 function canShareFood(node) {
@@ -2960,7 +3083,7 @@ addEventListener('keydown', (e) => {
   if (!$('joinOverlay').hidden) {
     if (e.key === 'Escape') {
       if ($('joinOverlay').dataset.prepStage === 'gear') {
-        $('joinOverlay').dataset.prepStage = 'title';
+        setPrepStage('title');
         return;
       }
       ui.closeModals();
@@ -2974,6 +3097,8 @@ addEventListener('keydown', (e) => {
   if ($('fitting').open || $('keepsake').open) return;
   if (e.key === 'Escape') {
     if ($('journal').open || $('campDialog').open) return; // Native dialog cancel.
+    if (!$('radialOverlay')?.hidden) { setRadialOpen(false); return; }
+    if (!$('pauseOverlay')?.hidden) { setPauseOpen(false); return; }
     if (handheld.isOpen()) { handheld.setOpen(false); return; }
     if (!$('tentPropMenu')?.hidden) { closeTentPropMenu(); return; }
     if (!$('helpPhraseMenu')?.hidden) { closeHelpPhraseMenu(); return; }
@@ -2981,13 +3106,15 @@ addEventListener('keydown', (e) => {
     if (!$('registryModal').hidden || !$('guideModal').hidden) { ui.closeModals(); return; }
     if (fly.active) { setFlyMode(false); return; }
     if (document.body.classList.contains('panorama')) { setPanorama(false); return; }
-    if (state.finished && $('finishOverlay').hidden) returnToReport();
+    if (state.finished && $('finishOverlay').hidden) { returnToReport(); return; }
+    if (state.joined && !state.finished && !state.downed) { setPauseOpen(true); return; }
     return;
   }
   if (anyOverlayBlocking()) {
     if (!e.repeat && k === '?' && !$('guideModal').hidden) ui.setGuideOpen(false);
-    if (!e.repeat && e.key === 'Tab' && !$('registryModal').hidden) {
-      e.preventDefault(); ui.setRegistryOpen(false);
+    if (!e.repeat && e.key === 'Tab') {
+      if (!$('radialOverlay')?.hidden) { e.preventDefault(); setRadialOpen(false); }
+      else if (!$('registryModal').hidden) { e.preventDefault(); ui.setRegistryOpen(false); }
     }
     return;
   }
@@ -2998,7 +3125,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   if (state.finished && k !== 'p') return;
-  if (e.key === 'Tab') { e.preventDefault(); if ($('registryModal')?.hidden) exitPointerLock(); ui.setRegistryOpen($('registryModal')?.hidden); return; }
+  if (e.key === 'Tab') { e.preventDefault(); setRadialOpen($('radialOverlay')?.hidden); return; }
   if (k === '?') { if ($('guideModal')?.hidden) exitPointerLock(); ui.setGuideOpen($('guideModal')?.hidden); return; }
   if (k === 'j') { openJournal('summary'); return; }
   if (k === 't') { e.preventDefault(); setFirstPerson(!state.firstPerson); return; }
@@ -4078,7 +4205,7 @@ function measureFrames(now) {
 let pingMs = null;
 net.on('pong', (m) => { pingMs = Math.round(performance.now() - m.ts); ui.setPing(pingMs); });
 setInterval(() => { if (!state.offline && net.joined) net.send({ t: 'ping', ts: performance.now() }); }, 2500);
-addEventListener('resize', () => { if (!$('fitting').open) world.resize(); mapView?.resize?.(); });
+addEventListener('resize', () => { if (!$('fitting').open) world.resize(); mapView?.resize?.(); packPhysics.resize(); });
 
 // 离线试玩前：即使尚未点离线独行，也把 #continueBtn 状态准备好
 $('joinStatus').textContent = '山脉已就绪 · 请选择模式与采购清单';
@@ -4089,15 +4216,18 @@ pollLobbyRooms();
 setInterval(pollLobbyRooms, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) probeLocalClient();
 pollLobbyRooms(); });
-$('openGearBtn')?.addEventListener('click', () => {
-  if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'gear';
-});
-$('closeGearBtn')?.addEventListener('click', () => {
-  if ($('joinOverlay')) $('joinOverlay').dataset.prepStage = 'title';
-});
+function setPrepStage(stage) {
+  const ov = $('joinOverlay');
+  if (!ov) return;
+  ov.dataset.prepStage = stage;
+  packPhysics.setActive(stage === 'gear' && !ov.hidden);
+  if (stage === 'gear') packPhysics.syncCart(shop.getCart());
+}
+$('openGearBtn')?.addEventListener('click', () => setPrepStage('gear'));
+$('closeGearBtn')?.addEventListener('click', () => setPrepStage('title'));
 $('joinOverlay')?.addEventListener('click', (e) => {
   if ($('joinOverlay').dataset.prepStage === 'gear' && e.target === $('joinOverlay')) {
-    $('joinOverlay').dataset.prepStage = 'title';
+    setPrepStage('title');
   }
 });
 // 若本页 sessionStorage 有联机恢复 token 且 URL 带 resume 参数则自动恢复（正常刷新不会自动跳走，留给用户选）
@@ -4131,15 +4261,41 @@ addEventListener('pointerdown', () => {
   if (state.joined && (!audioSys || audioSys.ctx?.state === 'suspended')) initAudioOnce();
 });
 
-// Prepare the terrain and programs behind the opaque shop. No player or room is advanced.
+let titlePreviewCam = null;
+let titlePreviewFeet = null;
+let titlePreviewPhase = 0;
+
+function updateTitlePreview(dt) {
+  if (!titlePreviewCam || !titlePreviewFeet) return;
+  if (!reduceMotion.matches) titlePreviewPhase += dt * 0.16;
+  const yaw = START_YAW + Math.sin(titlePreviewPhase) * 0.16;
+  titlePreviewCam.position.set(
+    titlePreviewFeet.x - 10.5 * Math.sin(yaw),
+    titlePreviewFeet.y + 4.4 + Math.sin(titlePreviewPhase * 0.7) * 0.35,
+    titlePreviewFeet.z - 10.5 * Math.cos(yaw),
+  );
+  titlePreviewCam.lookAt(
+    titlePreviewFeet.x + 26 * Math.sin(START_YAW + 0.12),
+    titlePreviewFeet.y + 6.2,
+    titlePreviewFeet.z + 26 * Math.cos(START_YAW + 0.12),
+  );
+  world.syncDayTime(0.275, 1080);
+  world.update(dt, titlePreviewCam.position, titlePreviewFeet);
+  renderer.render(scene, titlePreviewCam);
+}
+
+// Prepare the terrain and programs behind the live title screen. No player or room is advanced.
 async function warmSpawn() {
   const inShop = () => !state.joined && !$('fitting').open && !document.hidden;
   if (!inShop()) return;
   const p = routePointByDist(8);
   const feet = new THREE.Vector3(p.x, surfaceHeightAt(p.x, p.z), p.z);
   const preview = camera.clone();
-  preview.position.copy(feet).add(new THREE.Vector3(-6 * Math.sin(START_YAW), 2.5, -6 * Math.cos(START_YAW)));
-  preview.lookAt(feet.x, feet.y + 1.5, feet.z);
+  titlePreviewCam = preview;
+  titlePreviewFeet = feet;
+  preview.position.set(feet.x - 10.5 * Math.sin(START_YAW), feet.y + 4.4, feet.z - 10.5 * Math.cos(START_YAW));
+  preview.lookAt(feet.x + 26 * Math.sin(START_YAW + 0.12), feet.y + 6.2, feet.z + 26 * Math.cos(START_YAW + 0.12));
+  world.syncDayTime(0.275, 1080);
   world.update(0, preview.position, feet);
   await renderer.compileAsync(scene, preview);
   if (inShop()) { renderer.render(scene, preview); diagnostics.prewarmed(); }
@@ -4187,7 +4343,12 @@ function tick(frameTime) {
   requestAnimationFrame(tick);
   const rawDt = clock.getDelta();
   const dt = Math.max(0.0001, Math.min(rawDt, 0.05));
-  if (!state.joined || !self || run?.stage === 'shopping') return;
+  if (!state.joined || !self || run?.stage === 'shopping') {
+    if (prepared && !$('joinOverlay')?.hidden && !$('fitting')?.open && !document.hidden) {
+      if (frameGate.take(frameTime)) updateTitlePreview(dt);
+    }
+    return;
+  }
 
   const workStart = performance.now();
   const draw = frameGate.take(frameTime);

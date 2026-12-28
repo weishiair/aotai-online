@@ -5,6 +5,7 @@ import {
   ITEMS, ITEM_ORDER, PRESETS, PRESET_BY_ID, ROAM_PRESET, MODES,
   BASE_MASS_G, LIMIT_G, validateCart, derive, massTier,
 } from '../shared/catalog.js';
+import { GEAR_ICONS } from './pack-physics.js';
 
 // ───────────────────────────── 常量与纯函数 ─────────────────────────────
 
@@ -327,6 +328,7 @@ export class ShopView {
     this._mode = 'trek';
     this._category = 'all';
     this._tab = 'shop';
+    this._inspectedId = 'alpineTent';
     this._selectedPreset = null;
     this._undoStack = [];
     this._adventureConfirmed = false;
@@ -470,14 +472,19 @@ export class ShopView {
     if (!target) return;
     const el = this._closest(target, (n) => {
       if (typeof n.getAttribute !== 'function') return false;
-      return !!(n.getAttribute('data-shop-action') || n.getAttribute('data-shop-category') || n.getAttribute('data-shop-tab') || n.id === 'cartUndo' || n.id === 'cartClear' || n.id === 'applyPresetBtn');
+      return !!(n.getAttribute('data-shop-action') || n.getAttribute('data-shop-category') || n.getAttribute('data-shop-tab') || n.getAttribute('data-shop-preset') || n.id === 'cartUndo' || n.id === 'cartClear' || n.id === 'applyPresetBtn' || (n.classList && n.classList.contains('shop-item')));
     });
     if (!el) return;
     if (el.disabled === true || el.getAttribute('aria-disabled') === 'true') return;
     const action = el.getAttribute('data-shop-action');
     const category = el.getAttribute('data-shop-category');
     const tab = el.getAttribute('data-shop-tab');
+    const presetChip = el.getAttribute('data-shop-preset');
     const itemId = el.getAttribute('data-item-id');
+    if (presetChip != null && action == null) {
+      this.setPreset(presetChip);
+      return;
+    }
     if (tab != null && action == null && category == null) { this.setTab(tab); return; }
     if (category != null) {
       this._focusKey = { kind: 'category', value: category };
@@ -507,11 +514,17 @@ export class ShopView {
     }
     if (action === 'inc' || action === 'dec' || action === 'remove') {
       if (!itemId) return;
+      this._inspectedId = itemId;
       this._focusKey = { kind: 'item', action, itemId };
       if (action === 'inc') this.inc(itemId);
       else if (action === 'dec') this.dec(itemId);
       else this.remove(itemId);
       this._restoreFocus();
+      return;
+    }
+    if (el.classList && el.classList.contains('shop-item') && itemId && ITEMS[itemId]) {
+      this._inspectedId = itemId;
+      this.refresh();
     }
   }
 
@@ -636,6 +649,7 @@ export class ShopView {
       this._renderPresets(d, mode);
       this._renderCategories(d);
       this._renderList(d, cart);
+      this._renderInspect(d, cart);
       this._renderCart(d, cart);
       this._renderSummary(d, totals);
       this._renderRisks(d, totals);
@@ -897,6 +911,13 @@ export class ShopView {
     if (sel.value !== want) { try { sel.value = ''; } catch { /* noop */ } }
     const btn = this._el('applyPresetBtn');
     if (btn) { btn.disabled = presets.length === 0; btn.setAttribute('aria-disabled', presets.length === 0 ? 'true' : 'false'); }
+    const chips = this._el('gearPresetChips');
+    if (chips) {
+      chips.innerHTML = presets.map((p) => {
+        const on = p.id === this._selectedPreset;
+        return `<button type="button" class="gear-preset-chip${on ? ' active' : ''}" data-shop-preset="${esc(p.id)}" aria-pressed="${on ? 'true' : 'false'}">${esc(p.name)}</button>`;
+      }).join('');
+    }
   }
 
   _renderCategories(d) {
@@ -934,9 +955,13 @@ export class ShopView {
     const incLabel = replace ? `用${item.name}替换${ITEMS[altId].name}` : `增加${item.name}`;
     const state = qty > 0 ? 'in-cart' : replace ? 'replace' : 'none';
     const warn = item.warn ? `<p class="shop-item-warn">${esc(item.warn)}</p>` : '';
-    return `<article class="shop-item${qty > 0 ? ' in-cart' : ''}${atMax ? ' at-max' : ''}" role="listitem" data-item-id="${esc(id)}" data-category="${esc(ITEM_CATEGORY[id] || '')}" data-slot="${esc(item.slot || '')}" data-qty="${esc(String(qty))}" data-max="${item.maxQty}" data-in-cart="${qty > 0 ? 'true' : 'false'}" data-state="${state}">`
+    const inspected = this._inspectedId === id;
+    const icon = GEAR_ICONS[id] || '';
+    const massLabel = item.massG >= 1000 ? `${(item.massG / 1000).toFixed(1)}kg` : `${item.massG}g`;
+    return `<article class="shop-item${qty > 0 ? ' in-cart' : ''}${atMax ? ' at-max' : ''}${inspected ? ' inspected' : ''}" role="listitem" data-item-id="${esc(id)}" data-category="${esc(ITEM_CATEGORY[id] || '')}" data-slot="${esc(item.slot || '')}" data-qty="${esc(String(qty))}" data-max="${item.maxQty}" data-in-cart="${qty > 0 ? 'true' : 'false'}" data-state="${state}">`
+      + `<span class="shop-item-icon">${icon}</span>`
       + `<div class="shop-item-main">`
-      + `<div class="shop-item-head"><h3 class="shop-item-name">${esc(item.name)}</h3><span class="shop-item-tag">${esc(cat ? cat.name : '')}</span><span class="shop-item-price-inline"><span class="price">¥${item.priceYuan}</span><span class="shop-item-mass">${item.massG} g</span></span></div>`
+      + `<div class="shop-item-head"><h3 class="shop-item-name">${esc(item.name)}</h3><span class="shop-item-tag">${esc(cat ? cat.name : '')}</span><span class="shop-item-price-inline"><span class="price">¥${item.priceYuan}</span><span class="shop-item-mass">${massLabel}</span></span></div>`
       + `<p class="shop-item-desc">${esc(item.desc)}</p>${warn}`
       + `<details class="shop-item-more"><summary>细节与对比 · ${esc(itemUnitText(item))}</summary><p class="shop-item-diff">${esc(itemCompareText(id))}</p></details>`
       + `</div>`
@@ -945,6 +970,30 @@ export class ShopView {
       + `<span class="qty-value" data-qty="${esc(String(qty))}" aria-live="polite">${esc(String(qty))}</span>`
       + `<button type="button" class="qty-btn qty-plus${replace ? ' qty-replace' : ''}" data-shop-action="inc" data-item-id="${esc(id)}" aria-label="${esc(incLabel)}" title="${esc(incLabel)}"${incDisabled ? ' disabled aria-disabled="true"' : ''}>＋</button>`
       + `</div></article>`;
+  }
+
+  _renderInspect(d, cart) {
+    const box = this._el('shopInspectBar');
+    if (!box) return;
+    const id = ITEMS[this._inspectedId] ? this._inspectedId : ITEM_ORDER[0];
+    const item = ITEMS[id];
+    if (!item) return;
+    const qty = num(cart[id]);
+    const atMax = qty >= item.maxQty;
+    const altId = ITEM_ORDER.find((o) => o !== id && ITEMS[o].slot === item.slot && !ITEMS[o].stackable);
+    const replace = !!(altId && num(cart[altId]) > 0 && item.slot && !item.stackable && qty <= 0);
+    const icon = GEAR_ICONS[id] || '';
+    const warn = item.warn ? ` · ${item.warn}` : '';
+    box.innerHTML = `<span class="inspect-icon">${icon}</span>`
+      + `<div class="inspect-info">`
+      + `<div class="inspect-head"><strong>${esc(item.name)}</strong><span>¥${item.priceYuan} · ${item.massG} g · ${esc(itemUnitText(item))}</span></div>`
+      + `<p>${esc(item.desc)}${esc(warn)}</p>`
+      + `</div>`
+      + `<div class="inspect-ctrl">`
+      + `<button type="button" class="qty-btn" data-shop-action="dec" data-item-id="${esc(id)}" aria-label="减少${esc(item.name)}"${qty <= 0 ? ' disabled aria-disabled="true"' : ''}>−</button>`
+      + `<span class="inspect-qty">${esc(String(qty))}</span>`
+      + `<button type="button" class="qty-btn qty-plus${replace ? ' qty-replace' : ''}" data-shop-action="inc" data-item-id="${esc(id)}" aria-label="增加${esc(item.name)}"${atMax ? ' disabled aria-disabled="true"' : ''}>＋</button>`
+      + `</div>`;
   }
 
   _renderCart(d, cart) {

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1c332d">
+<meta name="theme-color" content="#0a0c0e">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
 <title>鳌太线 v1.4.1 · 归途</title>
 <style>
   /* Keep the retry control reachable even if a stylesheet fails. */
-  #boot { position: fixed; inset: 0; z-index: 210; background: #132520; color: #f7f1e3; }
+  #boot { position: fixed; inset: 0; z-index: 210; background: #0a0c0e; color: #f2f5f7; }
 </style>
 <link rel="stylesheet" href="/v13.css">
 <link rel="stylesheet" href="/return.css">
@@ -61,7 +61,21 @@
     <!-- 左栏：行前资料 -->
     <section class="shop-panel shop-setup" data-shop-panel="shop" aria-label="行前资料">
       <header class="masthead">
-        <h1 id="gameTitle">鳌太线<span>归途</span></h1>
+        <h1 id="gameTitle" aria-label="鳌太线 归途">
+          <svg class="title-mark-svg" viewBox="0 0 360 108" aria-hidden="true">
+            <defs>
+              <filter id="titleRoughEdge">
+                <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" result="noise"/>
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.1" xChannelSelector="R" yChannelSelector="G"/>
+              </filter>
+            </defs>
+            <g filter="url(#titleRoughEdge)" fill="currentColor">
+              <text x="2" y="82" font-family="'PingFang SC','Hiragino Sans GB','Noto Sans SC',sans-serif" font-weight="900" font-size="84" letter-spacing="14">鳌太线</text>
+              <path d="M4 100 L196 98 L212 102 L322 100" stroke="currentColor" stroke-width="2.4" opacity="0.52" fill="none"/>
+            </g>
+          </svg>
+          <span>归途</span>
+        </h1>
         <div class="itinerary"><span>塘口村</span><i></i><b id="tripLength">68.6 KM</b><i></i><span>山脚值守站</span></div>
         <p class="masthead-copy">抵达大爷海，登顶拔仙台，再沿北坡西线下山。给最后 18 公里留些干粮，回到灯火里。</p>
       </header>
@@ -123,10 +137,15 @@
       <div id="modeGuideCard" class="mode-guide-card" aria-live="polite"></div>
     </section>
 
-    <!-- 桌面整备台顶栏与摘要（点「整备行囊」展开的暖米纸装备板） -->
+    <!-- 桌面整备台顶栏与摘要（点「整备行囊」展开的极寒物理背包整备台） -->
     <div class="ledger-head" aria-label="行囊整备台">
       <div class="ledger-title-group">
-        <strong class="ledger-board-title">秦岭入山 · 行囊整备单</strong>
+        <strong class="ledger-board-title">行囊整备</strong>
+        <div class="gear-mode-bar" role="group" aria-label="快捷切换模式">
+          <button type="button" class="gear-mode-btn" data-gear-mode="roam">风景漫游</button>
+          <button type="button" class="gear-mode-btn active" data-gear-mode="trek">沉浸穿越</button>
+          <button type="button" class="gear-mode-btn" data-gear-mode="extreme">极境挑战</button>
+        </div>
         <div class="ledger-tabs" role="tablist" aria-label="整备分页">
           <button type="button" class="ledger-tab active" role="tab" data-shop-tab="shop" aria-selected="true" aria-controls="shopPanels">装备货架</button>
           <button type="button" class="ledger-tab" role="tab" data-shop-tab="bag" aria-selected="false" aria-controls="shopPanels">已装背包<span id="bagCountBadge" class="ledger-count"></span></button>
@@ -134,7 +153,7 @@
       </div>
       <div class="ledger-head-right">
         <span class="ledger-unit">元 · 克</span>
-        <button id="closeGearBtn" type="button" class="gear-close-btn">完成整备 · 返回出发</button>
+        <button id="closeGearBtn" type="button" class="gear-close-btn">完成并返回</button>
       </div>
     </div>
     <div id="shopSummary" class="shop-summary" aria-live="polite">
@@ -153,6 +172,7 @@
         <span class="panel-badge">元 · 克</span>
       </header>
       <div class="catalog-toolbar">
+        <div id="gearPresetChips" class="gear-preset-chips" role="group" aria-label="快速套用预设"></div>
         <div id="shopCategories" role="tablist" aria-label="商品分类"></div>
         <span class="catalog-tip">同类耐用品择一 · 消耗品可叠加</span>
       </div>
@@ -165,6 +185,7 @@
           </div>
         </div>
       </div>
+      <div id="shopInspectBar" class="shop-inspect-bar" aria-live="polite"></div>
       <footer class="catalog-foot">
         <span>出发后余款封存，不可途中补购。</span>
         <span>以结算回执为准</span>
@@ -183,6 +204,10 @@
         </div>
       </header>
       <div class="bag-scroll">
+        <div id="bagPhysicsWrap" class="bag-physics-wrap" aria-label="实体背包堆叠示意">
+          <canvas id="bagPhysicsCanvas"></canvas>
+          <button id="shakeBagBtn" type="button" class="bag-shake-btn">抖动整理</button>
+        </div>
         <div class="bag-subhead"><span>已选清单</span><small>出发前可随时增减</small></div>
         <div id="cartList">
           <div class="empty-state bag-empty">
@@ -291,6 +316,7 @@
 <div id="hud" hidden>
   <div id="filmVignette" aria-hidden="true"></div>
   <div id="stormFx" aria-hidden="true"></div>
+  <div id="frostFx" aria-hidden="true"></div>
   <div id="warmFx" aria-hidden="true"></div>
   <div id="topScrim" aria-hidden="true"></div>
 
@@ -377,6 +403,8 @@
       <button id="guideBtn" type="button" class="pill-btn" title="操作指南 (?)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg><span>指南</span>
       </button>
+      <button id="wheelTopBtn" type="button" class="pill-btn" title="生存行动轮盘 (Tab)" aria-keyshortcuts="Tab"><span>轮盘</span></button>
+      <button id="pauseTopBtn" type="button" class="pill-btn" title="暂停与设置 (Esc)" aria-keyshortcuts="Escape"><span>菜单</span></button>
       <button id="flyBtn" type="button" class="pill-btn ctrl-secondary" title="飞天巡览地形 (O)" aria-keyshortcuts="O" hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14 21 5l-5 15-4-5-9-1Zm9 1 9-10"/></svg><span class="ctrl-label">飞天</span>
       </button>
@@ -479,7 +507,11 @@
     <section id="needsPanel" class="clickable" aria-label="身体状态与需求">
       <div id="needsMinimalBar" class="needs-minimal-bar" title="点击展开详细身体状态">
         <div id="minAlertPills" class="min-alert-pills"></div>
-        <div id="minStamWrap" class="min-stam-wrap" aria-hidden="true"><span id="minStamFill" class="min-stam-fill" style="width:100%"></span></div>
+        <div class="min-stam-row">
+          <div id="minStamWrap" class="min-stam-wrap" aria-hidden="true"><span id="minStamFill" class="min-stam-fill" style="width:100%"></span></div>
+          <span id="minWeightText" class="min-weight-text">13.8 kg</span>
+        </div>
+        <div id="tldVitalOrbs" class="tld-vital-orbs" aria-hidden="true"></div>
       </div>
       <div class="needs-head">
         <span class="needs-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>身体状态</span></span>
@@ -574,6 +606,71 @@
   <div id="mobileActions">
     <button id="btnJump" type="button" aria-label="跳">跳</button>
     <button id="btnSprint" type="button" aria-label="疾跑">疾跑</button>
+  </div>
+
+  <!-- Tab 辐射生存轮盘（The Long Dark 风格） -->
+  <div id="radialOverlay" class="radial-overlay clickable" hidden role="dialog" aria-modal="true" aria-label="生存行动轮盘">
+    <div class="radial-wheel" id="radialWheel">
+      <div class="radial-center">
+        <strong id="radialTitle">生存行动</strong>
+        <small id="radialSub">点选或按 Tab 关闭</small>
+      </div>
+      <button type="button" class="radial-node" data-radial="camp" data-title="扎营 / 帐内" data-sub="预览营地或进入帐内 (C)">
+        <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M5 33C6 16 12 8 20 8s14 8 15 25H24l-4-11-4 11H5zm15-21c-4 0-7 5-8 14h16c-1-9-4-14-8-14z"/></svg>
+        <span>扎营</span>
+      </button>
+      <button type="button" class="radial-node" data-radial="water" data-title="饮水" data-sub="补充水分并减轻背负 (G)">
+        <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M16 5h8v4h-8V5zm-3 6h14l2 5v16c0 2-1.5 3-3 3H14c-1.5 0-3-1-3-3V16l2-5z"/></svg>
+        <span>喝水</span>
+      </button>
+      <button type="button" class="radial-node" data-radial="eat" data-title="进食" data-sub="食用随身压缩食品">
+        <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M7 11h26v18H7V11zm4 4v10h18V15H11zm4 3h10v4H15v-4z"/></svg>
+        <span>进食</span>
+      </button>
+      <button type="button" class="radial-node" data-radial="lamp" data-title="头灯开关" data-sub="夜间与雾雪照明 (H)">
+        <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M7 16h14v10H7V16zm16 1l10-6v20l-10-6v-8z"/></svg>
+        <span>头灯</span>
+      </button>
+      <button type="button" class="radial-node" data-radial="cairn" data-title="堆放路标" data-sub="在脚下留下玛尼堆 (B)">
+        <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M11 6h4l2 28h-3L11 6zm14 0h4l-3 28h-3l2-28zM10 27h9v3h-9v-3zm11 0h9v3h-9v-3z"/></svg>
+        <span>路标</span>
+      </button>
+      <button type="button" class="radial-node" data-radial="map" data-title="地形全图" data-sub="查看路线、标记与同行者 (Shift+M)">
+        <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M24 4h3v10h-3V4zM13 12h14v22H13V12zm3 4v7h8v-7h-8z"/></svg>
+        <span>全图</span>
+      </button>
+    </div>
+    <div class="radial-quick-links">
+      <button type="button" data-radial="steady">稳步切换 (V)</button>
+      <button type="button" data-radial="help">呼唤同行 (Q)</button>
+      <button type="button" data-radial="journal">山行手记 (J)</button>
+      <button type="button" data-radial="gps">手持轨迹 (M)</button>
+    </div>
+  </div>
+
+  <!-- Esc 电影感暂停菜单（收纳所有低频系统项） -->
+  <div id="pauseOverlay" class="pause-overlay clickable" hidden role="dialog" aria-modal="true" aria-label="暂停菜单">
+    <div class="pause-col">
+      <h2>山行暂停</h2>
+      <ul class="pause-menu">
+        <li><button type="button" class="pause-item is-primary" data-pause="resume">继续穿越</button></li>
+        <li><button type="button" class="pause-item" data-pause="journal">山行手记与背包 <span>J</span></button></li>
+        <li><button type="button" class="pause-item" data-pause="map">炭笔地形全图 <span>Shift+M</span></button></li>
+        <li><button type="button" class="pause-item" data-pause="registry">平安出山名录</button></li>
+        <li><button type="button" class="pause-item" data-pause="guide">穿越指南与画质 <span>?</span></button></li>
+      </ul>
+      <div class="pause-toggles">
+        <div class="pause-row"><span>视角模式 (T)</span><button type="button" id="pauseViewBtn" data-pause="view">第一人称</button></div>
+        <div class="pause-row"><span>极简液位界面</span><button type="button" id="pauseHudBtn" data-pause="hud">开启</button></div>
+        <div class="pause-row"><span>航点浮标文字 (L)</span><button type="button" id="pauseLabelBtn" data-pause="label">关闭</button></div>
+        <div class="pause-row"><span>风雪环境音效</span><button type="button" id="pauseMuteBtn" data-pause="mute">开启</button></div>
+        <div class="pause-row" id="pauseFlyRow"><span>飞天地形巡览 (O)</span><button type="button" data-pause="fly">进入</button></div>
+      </div>
+      <div class="pause-danger-row">
+        <button type="button" data-pause="restart">重新自塘口启程 (K)</button>
+        <button type="button" data-pause="saveExit">保存并退出</button>
+      </div>
+    </div>
   </div>
 
   <div id="collapseOverlay" class="clickable" role="alertdialog" aria-modal="true" aria-labelledby="collapseTitle" hidden>
@@ -1065,7 +1162,8 @@
       <div class="guide-item"><span>互动 / 施救 / 报平安</span><span><kbd>F</kbd></span></div>
       <div class="guide-item"><span>紧急脱困回落脚点</span><span><kbd>R</kbd></span></div>
       <div class="guide-item"><span>航点文字开关</span><span><kbd>L</kbd></span></div>
-      <div class="guide-item"><span>平安出山名录</span><span><kbd>Tab</kbd></span></div>
+      <div class="guide-item"><span>生存行动轮盘</span><span><kbd>Tab</kbd></span></div>
+      <div class="guide-item"><span>暂停菜单 / 名录 / 设置</span><span><kbd>Esc</kbd></span></div>
       <div class="guide-item"><span>发言 / 收起</span><span><kbd>Enter</kbd> <kbd>Esc</kbd></span></div>
       <div class="guide-item"><span>观景 / 恢复界面</span><span><kbd>P</kbd></span></div>
       <div class="guide-item"><span>环视 / 缩放</span><span>左键拖拽 / 滚轮</span></div>

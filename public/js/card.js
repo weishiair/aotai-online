@@ -7,8 +7,8 @@ import { modes as legacyModes } from '../shared/supplies.js';
 
 const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 const W = 960, H = 1220;
-const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-const SERIF = 'STSong, "Songti SC", serif';
+const FONT = '"PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif';
+const SERIF = FONT;
 
 const OUTCOME_LABEL = {
   home: '平安出山',
@@ -307,29 +307,32 @@ function draw() {
   const vm = formatPostcardData(saved, hideNames);
 
   try {
-    ctx.fillStyle = '#0f2232';
+    ctx.fillStyle = '#0d1014';
     ctx.fillRect(0, 0, W, H);
 
     if (backdrop && backdrop.naturalWidth) {
+      ctx.save();
+      ctx.filter = 'grayscale(82%) contrast(114%) brightness(74%)';
       ctx.drawImage(backdrop, 0, 0, W, 560);
+      ctx.restore();
     } else {
       const bg = ctx.createLinearGradient(0, 0, W, 560);
-      bg.addColorStop(0, '#264e6e');
-      bg.addColorStop(0.55, '#547c9b');
-      bg.addColorStop(1, '#d8b58b');
+      bg.addColorStop(0, '#161c22');
+      bg.addColorStop(0.55, '#252e36');
+      bg.addColorStop(1, '#0d1014');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, 560);
     }
     const shade = ctx.createLinearGradient(0, 0, 0, 560);
-    shade.addColorStop(0, '#061320aa');
-    shade.addColorStop(0.5, '#08172633');
-    shade.addColorStop(1, '#0f2232');
+    shade.addColorStop(0, '#090c0faa');
+    shade.addColorStop(0.5, '#090c0f44');
+    shade.addColorStop(1, '#0d1014');
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, W, 560);
 
-    const gold = '#ffcf8e';
-    const soft = '#c3d3df';
-    const white = '#fff7ea';
+    const gold = '#f2f5f7';
+    const soft = '#99a5af';
+    const white = '#f2f5f7';
 
     function text(content, x, y, size, color = white, weight = 500, font = FONT, maxWidth = 836) {
       ctx.font = `${weight} ${size}px ${font}`;
@@ -340,22 +343,22 @@ function draw() {
     }
 
     // 标题区
-    text(`A O T A I   /   秦 岭      ${vm.modeName}`, 60, 70, 24, gold, 600);
-    ctx.font = `600 23px ${FONT}`;
-    ctx.fillStyle = gold;
+    text(`秦岭主脊 · ${vm.modeName}`, 60, 70, 22, soft, 700);
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillStyle = soft;
     ctx.textAlign = 'right';
     ctx.fillText(vm.version, W - 60, 70);
     ctx.textAlign = 'left';
-    text('鳌太线 · 归途', 60, 162, 68, white, 700, SERIF);
-    text(vm.title, 60, 240, 38, white, 600, SERIF);
-    text(`${vm.weather}   ·   用时 ${vm.timeText}${vm.walkedKm!=null ? "   ·   实走 "+vm.walkedKm.toFixed(2)+" km":""}`, 60, 298, 27, soft, 500);
+    text('鳌太线 · 归途', 60, 162, 68, white, 900, FONT);
+    text(vm.title, 60, 238, 36, white, 700, FONT);
+    text(`${vm.weather}   ·   用时 ${vm.timeText}${vm.walkedKm!=null ? "   ·   实走 "+vm.walkedKm.toFixed(2)+" km":""}`, 60, 296, 25, soft, 500);
 
     // 结局 / 死因或撤离原因条
-    ctx.fillStyle = 'rgba(9, 21, 32, 0.56)';
-    roundRectPath(ctx, 56, 322, W - 112, 92, 16);
+    ctx.fillStyle = 'rgba(242, 245, 247, 0.06)';
+    roundRectPath(ctx, 56, 322, W - 112, 92, 2);
     ctx.fill();
-    ctx.fillStyle = gold;
-    ctx.fillRect(56, 322, 5, 92);
+    ctx.fillStyle = '#f2f5f7';
+    ctx.fillRect(56, 322, 4, 92);
     text(vm.causeOrExit, 80, 363, 27, white, 600);
     text(vm.seals.join('    ·    '), 80, 398, 20, soft, 500);
 
@@ -432,14 +435,14 @@ function draw() {
     text(vm.rescueSummary + (vm.visitedLine ? `   ·   ${vm.visitedLine}` : ''), 60, 1134, 20, soft, 400);
 
     // 底部 v1.4.1 标识与声明
-    ctx.strokeStyle = 'rgba(255, 207, 142, 0.3)';
+    ctx.strokeStyle = 'rgba(242, 245, 247, 0.22)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(60, 1154);
     ctx.lineTo(W - 60, 1154);
     ctx.stroke();
     text('游戏内虚拟轨迹 · 仅作纪念 · 严禁非法穿越真实鳌太线', 60, 1188, 19, soft, 400);
-    text(vm.version, W - 140, 1188, 21, gold, 600);
+    text(vm.version, W - 140, 1188, 21, white, 700);
 
     const link = $('download');
     if (link) {

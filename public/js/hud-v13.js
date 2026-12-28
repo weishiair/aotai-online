@@ -368,32 +368,35 @@ export function reliefCanvas() {
   const scale = Math.min(360 / (maxX - minX + 160), 160 / (maxZ - minZ + 180));
   const ox = 208 - (minX + maxX) * .5 * scale, oy = 100 - (minZ + maxZ) * .5 * scale;
   const wx = (x) => ox + x * scale, wz = (z) => oy + z * scale;
-  ctx.fillStyle='#0b1e2b'; ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle='#14181c'; ctx.fillRect(0,0,c.width,c.height);
   if (ready) {
-    ctx.globalAlpha = .76;
+    ctx.save();
+    ctx.globalAlpha = .58;
+    ctx.filter = 'grayscale(100%) contrast(125%)';
     ctx.drawImage(tile,wx(-WORLD_W / 2),wz(-WORLD_D / 2),WORLD_W*scale,WORLD_D*scale);
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
-  ctx.strokeStyle = '#ffcb8e'; ctx.lineWidth = 1.8; ctx.beginPath();
+  ctx.strokeStyle = '#f2f5f7'; ctx.lineWidth = 1.8; ctx.beginPath();
   for (const [x, , z, s] of ROUTE_SAMPLES) {
     ctx.lineTo(wx(x), wz(z));
     if (s === byId.summit.s) {
-      ctx.stroke();ctx.beginPath();ctx.moveTo(wx(x),wz(z));ctx.strokeStyle='#83e3cd';
+      ctx.stroke();ctx.beginPath();ctx.moveTo(wx(x),wz(z));ctx.strokeStyle='#7ac7e8';
     }
   }
   ctx.stroke();
-  ctx.strokeStyle = '#91d8ee'; ctx.setLineDash([3,2]);
+  ctx.strokeStyle = 'rgba(242,245,247,0.52)'; ctx.setLineDash([3,2]);
   for (const b of branches) {
     ctx.beginPath(); for (const [x,,z] of b.line) ctx.lineTo(wx(x),wz(z)); ctx.stroke();
   }
   ctx.setLineDash([]);
-  ctx.font = '13px "PingFang SC", sans-serif'; ctx.textAlign = 'center'; ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
-  ctx.fillStyle = '#ffefd8';
+  ctx.font = '600 13px "PingFang SC", sans-serif'; ctx.textAlign = 'center'; ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
+  ctx.fillStyle = '#f2f5f7';
   for (const id of ['village', 'ao', 'plane', 'scree', 'summit', 'forest', 'exit']) {
     const w = byId[id];
     const x = wx(w.x), y = wz(w.z);
-    ctx.fillStyle = '#ffefd8';
-    ctx.beginPath(); ctx.arc(x,y,2.35,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = id === 'summit' ? '#d43b3b' : '#f2f5f7';
+    ctx.beginPath(); ctx.arc(x,y,2.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#f2f5f7';
     ctx.fillText(w.name, x, y - 7);
   }
   reliefCache = { canvas: c, wx, wz, ready };
@@ -433,9 +436,9 @@ function normDelta(a) { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * M
 export function drawCompass({ yaw = 0, pos = { x: 0, z: 0 }, nextWp = null, nearestCamp = null, downed = [], tracked = null } = {}) {
   const ctx = compassCtx; if (!ctx) return;
   ctx.setTransform(2, 0, 0, 2, 0, 0); ctx.clearRect(0, 0, COMPASS_W, COMPASS_H);
-  ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.moveTo(8, 31); ctx.lineTo(312, 31); ctx.stroke();
-  ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const c of [{ t: '北', b: Math.PI, col: '#ffada0' }, { t: '东', b: Math.PI / 2, col: '#d5e4f0' }, { t: '南', b: 0, col: '#d5e4f0' }, { t: '西', b: -Math.PI / 2, col: '#d5e4f0' }]) {
+  ctx.strokeStyle = 'rgba(242,245,247,.22)'; ctx.beginPath(); ctx.moveTo(8, 31); ctx.lineTo(312, 31); ctx.stroke();
+  ctx.font = '700 11px "PingFang SC", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const c of [{ t: '北', b: Math.PI, col: '#d43b3b' }, { t: '东', b: Math.PI / 2, col: '#f2f5f7' }, { t: '南', b: 0, col: '#f2f5f7' }, { t: '西', b: -Math.PI / 2, col: '#f2f5f7' }]) {
     const d = normDelta(c.b - yaw); if (Math.abs(d) > SPAN) continue;
     ctx.fillStyle = c.col; ctx.fillText(c.t, CX - d * PX, 22);
   }
@@ -448,18 +451,18 @@ export function drawCompass({ yaw = 0, pos = { x: 0, z: 0 }, nextWp = null, near
     ctx.fillText(icon || label, x, 10);
     if (target.labelText) { ctx.font = '10px sans-serif'; ctx.fillText(target.labelText, Math.max(24, Math.min(296, x)), 29); }
   };
-  marker(nearestCamp, '⛺', '#ffb56b', '⛺');
-  marker(nextWp, '◆', '#ffd07a', '◆');
+  marker(nearestCamp, '△', '#dce3e8', '△');
+  marker(nextWp, '◆', '#f2f5f7', '◆');
   if (nextWp && Number.isFinite(nextWp.x)) {
     const meters = nextWp.routeMeters ?? Math.round(Math.hypot(nextWp.x - pos.x, nextWp.z - pos.z) * ALT_SCALE);
-    ctx.fillStyle = '#fff4dd'; ctx.font = '10px sans-serif';
+    ctx.font = '600 10px "PingFang SC", sans-serif';
     const line = nextWp.name + '  ' + (meters >= 1000 ? (meters / 1000).toFixed(1) + ' km' : meters + ' m');
-    const tw=ctx.measureText(line).width;
-    ctx.fillStyle = 'rgba(6,18,24,.68)'; ctx.fillRect(CX-tw*.5-6,20,tw+12,14);
-    ctx.fillStyle = '#fff4dd'; ctx.fillText(line, CX, 27);
+    const tw = ctx.measureText(line).width;
+    ctx.fillStyle = 'rgba(10,13,16,.72)'; ctx.fillRect(CX - tw * .5 - 6, 20, tw + 12, 14);
+    ctx.fillStyle = '#f2f5f7'; ctx.fillText(line, CX, 27);
   }
-  for (const t of downed) marker(t, '🆘', '#ff5a5a', '🆘');
-  if (tracked) marker(tracked, '追', '#7fdcff', '◎');
+  for (const t of downed) marker(t, '!', '#d43b3b', '!');
+  if (tracked) marker(tracked, '追', '#7ac7e8', '◎');
 }
 
 const NEED_DEFS = [
@@ -540,19 +543,44 @@ export function updateNeedsHUD(s, { mode, offline, simSec }) {
     $('minStamWrap')?.classList.toggle('is-active', stamActive);
     $('minStamWrap')?.classList.toggle('is-low', stam < 28 || !!s.lock);
   }
+  if ($('minWeightText')) {
+    const kg = (s.massG / 1000).toFixed(1);
+    setText($('minWeightText'), `${kg} kg`);
+  }
+  // 极寒失温边缘冻霜
+  const curTemp = Number(n.temp ?? 37);
+  document.body.classList.toggle('is-freezing', curTemp < 35.3);
+  if ($('tldVitalOrbs')) {
+    const tempPct = Math.max(0, Math.min(100, ((curTemp - 29.5) / 8) * 100));
+    const orbs = [
+      { id: 'temp', name: '体温', pct: tempPct, text: `${curTemp.toFixed(1)}°`, drop: (n.change || 0) < -0.0002, cold: curTemp < 35.5, danger: curTemp < 33.8, path: 'M14 5a2 2 0 114 0v12.2a5.5 5.5 0 11-4 0V5z' },
+      { id: 'hydration', name: '水分', pct: Number(n.hydration ?? 100), text: `${Math.round(n.hydration ?? 100)}%`, drop: (n.trends?.perSec?.hydration || 0) < -0.02, warn: (n.hydration ?? 100) < 35, danger: (n.hydration ?? 100) < 20, path: 'M16 4S7 14 7 20a9 9 0 0018 0C25 14 16 4 16 4z' },
+      { id: 'satiety', name: '饱腹', pct: Number(n.satiety ?? 100), text: `${Math.round(n.satiety ?? 100)}%`, drop: (n.trends?.perSec?.satiety || 0) < -0.02, warn: (n.satiety ?? 100) < 35, danger: (n.satiety ?? 100) < 20, path: 'M8 9h16c1.5 0 2 2 2 4 0 7-4 13-10 13S6 20 6 13c0-2 .5-4 2-4z' },
+      { id: 'energy', name: '精力', pct: Number(n.energy ?? 100), text: `${Math.round(n.energy ?? 100)}%`, drop: (n.trends?.perSec?.energy || 0) < -0.02, warn: (n.energy ?? 100) < 30, danger: (n.energy ?? 100) < 18, path: 'M22 18.5A9.5 9.5 0 0111.5 6a9.5 9.5 0 1010.5 12.5z' },
+      { id: 'health', name: '健康', pct: Number(n.health ?? 100), text: `${Math.round(n.health ?? 100)}`, drop: (n.trends?.perSec?.health || 0) < -0.015, warn: (n.health ?? 100) < 55, danger: (n.health ?? 100) < 32, path: 'M16 27S5 20.5 5 12.5A6 6 0 0116 9a6 6 0 0111 3.5C27 20.5 16 27 16 27z' },
+    ];
+    const html = orbs.map((o) => {
+      const pct = Math.max(0, Math.min(100, o.pct));
+      const yClip = (29 - (pct / 100) * 24).toFixed(1);
+      const fill = o.danger ? '#d43b3b' : o.cold ? '#7ac7e8' : o.warn ? '#e2a93b' : '#f2f5f7';
+      const cls = `tld-orb${o.cold ? ' is-cold' : ''}${o.warn ? ' is-warn' : ''}${o.danger ? ' is-danger' : ''}${o.drop ? ' is-drop' : ''}`;
+      return `<span class="${cls}" title="${o.name} ${o.text}">`
+        + `<i class="orb-drop">⌄</i>`
+        + `<svg viewBox="0 0 32 32"><defs><clipPath id="orb-cp-${o.id}"><rect x="0" y="${yClip}" width="32" height="32"/></clipPath></defs>`
+        + `<path d="${o.path}" fill="rgba(242,245,247,0.18)"/><path d="${o.path}" fill="${fill}" clip-path="url(#orb-cp-${o.id})"/></svg>`
+        + `<em class="orb-val">${o.text}</em></span>`;
+    }).join('');
+    setMarkup($('tldVitalOrbs'), html);
+  }
   if ($('minAlertPills')) {
     const pills = [];
     const temp = Number(n.temp ?? 37);
-    if (temp < 33.5) pills.push(['danger', '❄ 失温']);
-    else if (temp < 35.5) pills.push(['cold', '❄ 偏冷']);
-    if ((n.health ?? 100) < 40) pills.push(['danger', '✚ 危急']);
-    if ((n.hydration ?? 100) < 28) pills.push(['warn', '💧 缺水']);
-    if ((n.satiety ?? 100) < 28) pills.push(['warn', '🍞 饥饿']);
-    if ((n.energy ?? 100) < 25) pills.push(['warn', '🌙 疲惫']);
-    if ((n.wet ?? 0) > 0.30) pills.push(['cold', '💦 湿冷']);
-    if ((s.altitude?.level || 0) > 0) pills.push(['warn', `⛰ 高反${s.altitude.level}`]);
+    if (temp < 33.5) pills.push(['danger', '失温']);
+    else if (temp < 35.5) pills.push(['cold', '偏冷']);
+    if ((n.wet ?? 0) > 0.30) pills.push(['cold', '湿冷']);
+    if ((s.altitude?.level || 0) > 0) pills.push(['warn', `高反 ${s.altitude.level}`]);
     const untreated = (s.injuries || []).filter((i) => !i.treated);
-    if (untreated.length) pills.push(['danger', `✚ ${injuryLabel(untreated[0].type)}`]);
+    if (untreated.length) pills.push(['danger', injuryLabel(untreated[0].type)]);
     if (s.lock) pills.unshift(['danger', '力竭']);
     setMarkup($('minAlertPills'), pills.slice(0, 4).map(([cls, txt]) => `<span class="min-pill ${cls}">${esc(txt)}</span>`).join(''));
     $('needsPanel')?.setAttribute('data-min-alerts', String(pills.length));
