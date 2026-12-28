@@ -1,4 +1,23 @@
 /* 归途 */
+#vanArrival {
+  position:fixed; inset:0; z-index:180; touch-action:none;
+  background:linear-gradient(#080e1566, transparent 17%, transparent 68%, #050b12a8),
+    radial-gradient(ellipse at center, transparent 50%, #07101855);
+}
+#vanCaption {
+  position:absolute; bottom:max(10%, env(safe-area-inset-bottom)); left:4%; right:4%;
+  margin:0; text-align:center; color:#fff9ec; font-size:clamp(16px,2.35vmin,24px); line-height:1.65; font-weight:500;
+  text-shadow:0 1px 3px #000, 0 1px 8px #000, 0 0 18px #000;
+}
+#vanCaption::before { content:'司机'; color:#ffd79b; margin-right:.9em; font-size:.85em; letter-spacing:.15em }
+#skipArrival {
+  position:absolute; top:max(16px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right));
+  min-height:44px; padding:0 17px; border:1px solid #ffffff66; border-radius:24px;
+  color:#fff9ec; background:#0b1219a6; font-size:14px; cursor:pointer;
+}
+#skipArrival:hover, #skipArrival:focus-visible { background:#1c313b }
+#skipArrival:focus-visible { outline:2px solid #ffdb99; outline-offset:3px }
+@media (hover:hover) { #skipArrival::after { content:'Esc'; margin-left:10px; opacity:.72; font-size:12px } }
 #shopFrameLimit { color:var(--amber); background:transparent; border:0; height:32px; font-size:12.5px; cursor:pointer }
 #frameLimit { width:100%; min-width:0; color:#f2dfca; background:#162b3e; border:1px solid #465363; border-radius:7px; padding:6px }
 #frameLimitNote { grid-column:2; color:#adbecd; line-height:1.5 }
@@ -302,11 +321,28 @@ body:not(.touch-mode) #hud :is(#rescueBar,#reportHome)[aria-keyshortcuts]::after
 /* 调查后短暂显示，手记可回看。给紧急操作和预警让位。 */
 #incidentNote {
   position:absolute; z-index:4; pointer-events:none;
-  top:20%; right:max(18px,var(--safe-right,0px)); width:min(342px,36vw);
+  top:max(184px,20%); right:max(18px,var(--safe-right,0px)); width:min(342px,36vw);
   padding:15px 18px; box-sizing:border-box; border-left:2px solid #e1bf88;
   background:rgba(10,23,31,.9); color:#f7f1e5; font:14px/1.65 var(--song);
 }
-#incidentNote strong, #narrativeList a { color:#f1d19d }
+#mapArchive {
+  display:flex; align-items:center; gap:8px; width:100%; min-height:40px; margin-top:8px;
+  padding:7px 12px; color:#ffe1ae; background:rgba(255,201,143,.07);
+  border:1px solid rgba(255,201,143,.24); border-radius:10px; cursor:pointer;
+  font:600 14px var(--song);
+}
+#mapArchive:hover, #mapArchive:focus-visible { background:rgba(255,201,143,.15) }
+#mapArchive span:first-child { font-size:11px; color:#ffe08a }
+#mapArchiveCount, #archiveCount { margin-left:auto; font:12px/1.5 sans-serif; font-variant-numeric:tabular-nums }
+#archiveCount { margin-left:8px; letter-spacing:0 }
+#journal .archive-intro { color:#c6d3d9; margin-bottom:12px }
+#incidentArchive details { border:1px solid rgba(255,201,143,.18); border-radius:10px; background:rgba(255,201,143,.05) }
+#incidentArchive summary { cursor:pointer; padding:11px 12px; color:#ffe1ae; line-height:1.6; font-size:14px }
+#incidentArchive summary small { display:block; margin-left:17px; font:12px/1.6 sans-serif; color:#c6d3d9 }
+#incidentArchive details[open] { border-color:rgba(255,201,143,.42) }
+#incidentArchive details p { margin:0 13px; font-size:14px; line-height:1.85 }
+#incidentArchive a { display:inline-block; padding:10px 13px; font-size:12px; line-height:1.6 }
+#incidentNote strong, #incidentArchive a { color:#f1d19d }
 #incidentNote p { margin:5px 0 }
 #incidentNote small { color:#c6d3d9; font:12px/1.4 sans-serif }
 #hud:has(#rescueBar.urgent:not([hidden]),#hazardBanner:not([hidden]),#weatherBanner:not([hidden])) #incidentNote { display:none }
@@ -329,7 +365,7 @@ body:not(.touch-mode) #hud :is(#rescueBar,#reportHome)[aria-keyshortcuts]::after
   #incidentNote { top:174px; width:96%; right:2% }
 }
 @media(min-width:901px) and (max-width:1100px) {
-  #incidentNote { width:32vw; top:23%; padding:10px 12px; font-size:13px }
+  #incidentNote { width:32vw; top:max(184px,23%); padding:10px 12px; font-size:13px }
 }
 
 /* 离线飞天地形巡览模式 */

@@ -88,7 +88,10 @@ try {
  await page.waitForFunction(()=>game.scene.fog.density>.037 && game.run.hazardEffects?.visibilityMul===.34);
  assert.match((await take(page,'whiteout')).hz,/白毛风/);
  // Isolate wind from independent ridge fog. The hazard plan still uses the room seed.
- await page.evaluate(()=>{game.room.front.seed=32;});
+ await page.evaluate(async()=>{
+   const {v13Front}=await import('/shared/weather.js');
+   game.room.front=v13Front(3,game.room.mode);
+ });
  await viewAt(page,'plane',290);
  await zone(page,'r-crosswind',-.3);
  await page.waitForFunction(()=>game.world.weather.crosswind>.8 && game.scene.fog.density<.004);

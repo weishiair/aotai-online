@@ -582,8 +582,8 @@ export function initNarrative(scene, surface = groundY) {
           ctx.lineWidth = 4;
           ctx.strokeRect(9,9,366,174);
           ctx.textAlign = 'center';
-          ctx.font = 'bold 58px serif';
-          ctx.fillText('山 难 纪 事',192,84);
+          ctx.font = def.prehistory ? 'bold 49px serif' : 'bold 58px serif';
+          ctx.fillText([...def.section].join(' '),192,84);
           ctx.font = '54px serif';
           ctx.fillText(def.text.slice(0,4),192,153);
           const texture = new THREE.CanvasTexture(plaque);
@@ -1021,7 +1021,7 @@ export function initNarrative(scene, surface = groundY) {
     const key = e.def.id + '|' + sub;
     if (key !== promptKey) {
       promptKey = key;
-      const tex = drawPromptTexture((e.def.source ? '山难纪事 · ' : '') + e.def.title, sub);
+      const tex = drawPromptTexture((e.def.section ? e.def.section + ' · ' : '') + e.def.title, sub);
       if (tex) {
         sp.material.map?.dispose();
         sp.material.map = tex;

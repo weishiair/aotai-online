@@ -37,8 +37,8 @@ export class MotionBuffer {
     if (samples.length > 10) samples.shift();
   }
 
-  sample(now, out) {
-    const t = now - DELAY;
+  sample(now, out, delay = DELAY) {
+    const t = now - delay;
     const q = this.samples;
     while (q.length > 2 && t >= q[1].time) q.shift();
     const a = q[0],

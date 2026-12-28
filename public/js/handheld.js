@@ -179,7 +179,7 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
     const alt = Math.round(run._alt || 2000);
     const phase = weather?.phase || 'sunny';
     const baroEl = $('handheldBaro');
-    const baroText = phase === 'storm'
+    const baroText = weather?.pressure ? alt + 'm · ' + weather.pressure + ' hPa' : phase === 'storm'
       ? `${alt}m · 低压${weather?.precip?.label || '风雪'}`
       : phase === 'warning'
         ? `${alt}m · 气压骤降`
@@ -249,7 +249,8 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#12221e';
+    // 实体户外机半反半透冷灰 LCD 底色
+    ctx.fillStyle = '#bcc5b8';
     ctx.fillRect(0, 0, cssW, cssH);
 
     const scale = SCALES[zoomIdx];
@@ -269,11 +270,12 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
     ctx.translate(cx, cy);
     if (rot) ctx.rotate(rot);
 
-    // 地形底图（复用预加载的 reliefTile）
+    // 地形底图（单色高对比炭灰渲染）
     const img = ensureRelief();
     if (img && img.complete && img.naturalWidth > 0) {
       ctx.save();
-      ctx.globalAlpha = 0.56;
+      ctx.globalAlpha = 0.34;
+      ctx.filter = 'grayscale(100%) contrast(135%)';
       const mapLeft = (-WORLD_W / 2 - shownX) * scale;
       const mapTop = (-WORLD_D / 2 - shownZ) * scale;
       ctx.drawImage(img, mapLeft, mapTop, WORLD_W * scale, WORLD_D * scale);
@@ -283,9 +285,9 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
     const toLocal = (wx, wz) => [(wx - shownX) * scale, (wz - shownZ) * scale];
     const maxRange = (Math.hypot(cssW, cssH) / scale) * 0.65 + 40;
 
-    // 支路（蓝虚线）
+    // 支路（深岩灰虚线）
     ctx.save();
-    ctx.strokeStyle = '#6ec2f5';
+    ctx.strokeStyle = '#38505e';
     ctx.lineWidth = 1.6;
     ctx.setLineDash([4, 3]);
     for (const b of branches) {
@@ -325,13 +327,13 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
       }
       ctx.stroke();
     };
-    drawRoute('rgba(10,20,18,0.65)', 4.2);
-    drawRoute('#ea6b58', 2.2);
+    drawRoute('rgba(242,245,247,0.5)', 4.2);
+    drawRoute('#141a16', 2.4);
 
-    // 个人已走实迹（浅翠绿）
+    // 个人已走实迹（猩红实迹）
     if (trail.length > 1) {
-      ctx.strokeStyle = '#6ee5a8';
-      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = '#c23428';
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
       let started = false;
       for (const pt of trail) {

@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import './check-route.mjs';
 import { heightAt } from '../public/shared/height.js';
-import { routePointByDist as point, ROUTE_LENGTH } from '../public/shared/mountain.js';
+import { routePointByDist as point, ROUTE_LENGTH, byId } from '../public/shared/mountain.js';
 import { concealed, readView, AI_RANGE, encounterSite, walkingPoint } from '../public/shared/encounters.js';
 import { Room, brief } from '../public/shared/room.js';
 import { distance } from '../public/shared/progress.js';
+import { parseSave, wrapSave } from '../public/shared/saves.js';
 import { stepHiker } from '../server/hikers.js';
 import { MODES, PRESET_BY_ID } from '../public/shared/catalog.js';
 
 function depart(room, id) {
   const p = room.join({ id }, 0);
   const result = room.action(p, {
-    action: 'submitPurchase', runId: null, requestId: 1, cart: PRESET_BY_ID.balanced.cart,
+    action: 'submitPurchase', runId: null, requestId: 1,
+    cart: room.mode === 'extreme' ? PRESET_BY_ID.extreme.cart : PRESET_BY_ID.balanced.cart,
   }, 0);
   assert.equal(result.ok, true, result.reason);
   return p;
@@ -133,3 +135,166 @@ for (const mode of ['roam', 'trek', 'extreme']) {
   assert.ok(b.s > 0 && b.direction === 1 && distance(b, point(0)) < 1.7);
 }
 console.log('PASS continuous turn at both endpoints across three modes');
+
+// Exercise the shared live simulation through the same actions as the client.
+function act(room, p, action, args = {}, requestId = p.maxRequest + 1) {
+  return room.action(p, { action, requestId, runId: p.runId, ...args }, room.wallNow());
+}
+function standBy(p, h) {
+  Object.assign(p, { x: h.x, y: h.y, z: h.z });
+}
+{
+  const packets = [];
+  const room = new Room(
+    'trek',
+    (id, m) => {
+      if (m.t === 'hiker') packets.push([id, m]);
+    },
+    0,
+    263,
+  );
+  const guest = depart(room, 1),
+    other = depart(room, 2);
+  const du = room.hikers[0];
+  assert.ok(distance(du, guest) > 1.5);
+  assert.ok(act(room, guest, 'help', { kind: 'needFood' }).ok);
+  room.advance(0.5);
+  assert.equal(du.action, 'offer');
+  assert.deepEqual(packets.find(([id]) => id === 1)[1], packets.find(([id]) => id === 2)[1]);
+  assert.ok(!('memory' in packets[0][1]) && !('food' in packets[0][1]));
+  const args = { hikerId: du.id, since: du.since };
+  assert.equal(act(room, guest, 'acceptFood', args).ok, false);
+  standBy(guest, du);
+  standBy(other, du);
+  assert.equal(act(room, guest, 'acceptFood', { ...args, since: du.since - 1 }).ok, false);
+  assert.equal(act(room, other, 'acceptFood', args).ok, false);
+  const before = guest.derived.food,
+    stock = du.food,
+    request = guest.maxRequest + 1;
+  assert.ok(act(room, guest, 'acceptFood', args, request).ok);
+  assert.ok(act(room, guest, 'acceptFood', args, request).ok);
+  assert.equal(act(room, guest, 'acceptFood', args).ok, false);
+  assert.equal(guest.derived.food, before + 1);
+  assert.equal(du.food, stock - 1);
+  console.log('PASS shared offers, distance, recipient, retry and private memories');
+}
+{
+  const room = new Room('trek', null, 0, 263, { offline: true });
+  const p = depart(room, 1);
+  room.advance(45);
+  const event = room.legacy.story;
+  standBy(p, event);
+  room.advance(0.25);
+  const h = room.hikers.find((h) => h.storyId === event.id);
+  standBy(p, h);
+  assert.ok(act(room, p, 'legacyInteract', { storyId: event.id }).ok);
+  assert.equal(h.action, 'eat');
+  Object.assign(p, view(8));
+  room.advance(32);
+  const save = parseSave(JSON.stringify(wrapSave(room.exportSave(p))));
+  const restored = Room.restore(save, null, 60000, { offline: true });
+  const same = restored.room.hikers.find((n) => n.id === h.id);
+  assert.deepEqual(restored.room.hikers, room.hikers);
+  assert.ok(same.s > event.s && same.fatigue > 25);
+  standBy(restored.player, same);
+  assert.ok(act(restored.room, restored.player, 'help', { kind: 'wait' }).ok);
+  assert.match(same.speech.text, /饼干/);
+  assert.equal(same.memory[0].visits, 2);
+  room.advance(1);
+  const old = room.exportSave(p);
+  delete old.room.hikers;
+  assert.ok(Room.restore(old, null, 90000, { offline: true }).room.hikers.length);
+  console.log('PASS offline reunion after a donation, memory and old-save fallback');
+}
+{
+  const room = new Room('trek', null, 0, 263);
+  const p = depart(room, 1);
+  const [du, lead, tail, photographer] = room.hikers;
+  const walkAt = (h, s) =>
+    Object.assign(h, view(s), { action: 'walk', speed: 1, nextChoice: 0, nextPause: s + 50 });
+  walkAt(lead, 600);
+  walkAt(tail, 586);
+  walkAt(photographer, byId.plane.s - 2);
+  walkAt(du, byId.camp2900.s + 15);
+  du.lastCamp = 'camp2900';
+  room.weatherAt = () => ({
+    phase: 'storm',
+    intensity: 1,
+    wind: { gust: 19 },
+    visibility: 85,
+    precip: { kind: 'snow', label: '雪' },
+  });
+  room.advance(0.25);
+  assert.equal(lead.action, 'wait');
+  assert.equal(photographer.action, 'map');
+  assert.equal(photographer.alternate, true);
+  assert.equal(du.returnTo, byId.camp2900.s);
+  walkAt(lead, 600);
+  walkAt(tail, 599);
+  tail.food = 0;
+  tail.hunger = 80;
+  const stock = lead.food;
+  room.advance(0.25);
+  assert.equal(lead.food, stock - 1);
+  assert.equal(tail.action, 'eat');
+  room.advance(14);
+  assert.ok(['pitch', 'sleep'].includes(du.action));
+  assert.equal(photographer.action, 'shelter');
+  room.advance(21);
+  assert.equal(photographer.branch, 'wind');
+  assert.ok(distance(p, photographer) > AI_RANGE);
+  console.log('PASS distant party waiting, sharing, storm retreat and branch choice');
+}
+{
+  const room = new Room('trek', null, 0, 263);
+  const first = depart(room, 1),
+    second = depart(room, 2);
+  const alone = room.hikers[4];
+  Object.assign(alone, { action: 'walk', food: 0, hunger: 89, nextChoice: 10 });
+  standBy(first, alone);
+  standBy(second, alone);
+  room.advance(0.25);
+  assert.equal(alone.action, 'hungry');
+  const args = { hikerId: alone.id, since: alone.since };
+  const stock = first.derived.food;
+  assert.equal(act(room, first, 'shareFood', { ...args, since: alone.since - 1 }).ok, false);
+  const request = first.maxRequest + 1;
+  assert.ok(act(room, first, 'shareFood', args, request).ok);
+  assert.ok(act(room, first, 'shareFood', args, request).ok);
+  assert.equal(act(room, second, 'shareFood', args).ok, false);
+  assert.equal(first.derived.food, stock - 1);
+  assert.equal(first.stats.npc, 1);
+  assert.equal(second.stats.npc, 0);
+  assert.equal(alone.action, 'eat');
+  room.advance(3);
+  assert.ok(alone.hunger < 1 && alone.food === 0);
+  Object.assign(alone, view(ROUTE_LENGTH), { action: 'home', finished: room.simSec });
+  room.advance(25);
+  standBy(first, alone);
+  room.advance(0.25);
+  assert.match(alone.speech.text, /等到你/);
+  console.log('PASS hungry solo hiker, concurrent helpers, single ration and reunion at the station');
+}
+{
+  for (const options of [{}, { offline: true }, { bots: false }]) {
+    const room = new Room('roam', null, 0, 263, options);
+    const p = depart(room, 1);
+    room.hikers = [];
+    room.advance(0.25);
+    assert.equal(room.hikers.length, 0);
+    Object.assign(p, view(3500));
+    room.advance(31);
+    assert.equal(room.hikers.length, options.offline || options.bots === false ? 0 : 5);
+  }
+  console.log('PASS new departures only outside view in active public rooms with hikers enabled');
+}
+{
+  const room = new Room('extreme', null, 0, 263);
+  const p = depart(room, 1);
+  assert.ok(act(room, p, 'help', { kind: 'needFood' }).ok);
+  assert.equal(room.hikers[0].offer, undefined);
+  room.advance(4);
+  assert.ok(act(room, p, 'askTrail').ok);
+  assert.match(room.hikers[0].speech.text, /前面/);
+  console.log('PASS extreme mode keeps directions and excludes free food');
+}

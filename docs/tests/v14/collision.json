@@ -1,131 +1,135 @@
 [
   {
+    "summitSteps": 918,
     "quality": "流畅",
     "rows": [
       {
         "id": 0,
-        "steps": 48360,
+        "steps": 47578,
         "blocked": 0,
         "maxShift": 9.374856803373542e-13,
         "rockDelta": 0,
-        "maxStep": 0.29508311232794426,
+        "maxStep": 0.5191299182937996,
         "examples": []
       },
       {
         "id": 1,
-        "steps": 4746,
+        "steps": 5584,
         "blocked": 0,
-        "maxShift": 5.084229945850415e-13,
+        "maxShift": 2.5421149729252077e-13,
         "rockDelta": 0,
-        "maxStep": 0.20223627181650272,
+        "maxStep": 0.43624991896838594,
         "examples": []
       },
       {
         "id": 2,
-        "steps": 1760,
+        "steps": 1256,
         "blocked": 0,
-        "maxShift": 6.915300366811401e-13,
+        "maxShift": 4.687428401686771e-13,
         "rockDelta": 0,
-        "maxStep": 0.2675302097445069,
+        "maxStep": 0.3703672145722976,
         "examples": []
       }
     ],
     "deck": 0
   },
   {
+    "summitSteps": 918,
     "quality": "标准",
     "rows": [
       {
         "id": 0,
-        "steps": 48360,
+        "steps": 47578,
         "blocked": 0,
         "maxShift": 9.374856803373542e-13,
         "rockDelta": 0,
-        "maxStep": 0.29508311232794426,
+        "maxStep": 0.5191299182937996,
         "examples": []
       },
       {
         "id": 1,
-        "steps": 4746,
+        "steps": 5584,
         "blocked": 0,
-        "maxShift": 5.084229945850415e-13,
+        "maxShift": 2.5421149729252077e-13,
         "rockDelta": 0,
-        "maxStep": 0.20223627181650272,
+        "maxStep": 0.43624991896838594,
         "examples": []
       },
       {
         "id": 2,
-        "steps": 1760,
+        "steps": 1256,
         "blocked": 0,
-        "maxShift": 6.915300366811401e-13,
+        "maxShift": 4.687428401686771e-13,
         "rockDelta": 0,
-        "maxStep": 0.2675302097445069,
+        "maxStep": 0.3703672145722976,
         "examples": []
       }
     ],
     "deck": 0
   },
   {
+    "summitSteps": 918,
     "quality": "高画质",
     "rows": [
       {
         "id": 0,
-        "steps": 48360,
+        "steps": 47578,
         "blocked": 0,
         "maxShift": 9.374856803373542e-13,
         "rockDelta": 0,
-        "maxStep": 0.29508311232794426,
+        "maxStep": 0.5191299182937996,
         "examples": []
       },
       {
         "id": 1,
-        "steps": 4746,
+        "steps": 5584,
         "blocked": 0,
-        "maxShift": 5.084229945850415e-13,
+        "maxShift": 2.5421149729252077e-13,
         "rockDelta": 0,
-        "maxStep": 0.20223627181650272,
+        "maxStep": 0.43624991896838594,
         "examples": []
       },
       {
         "id": 2,
-        "steps": 1760,
+        "steps": 1256,
         "blocked": 0,
-        "maxShift": 6.915300366811401e-13,
+        "maxShift": 4.687428401686771e-13,
         "rockDelta": 0,
-        "maxStep": 0.2675302097445069,
+        "maxStep": 0.3703672145722976,
         "examples": []
       }
     ],
     "deck": 0
   },
   {
+    "summitSteps": 918,
     "quality": "极致",
     "rows": [
       {
         "id": 0,
-        "steps": 48360,
+        "steps": 47578,
         "blocked": 0,
         "maxShift": 9.374856803373542e-13,
         "rockDelta": 0,
-        "maxStep": 0.29508311232794426,
+        "maxStep": 0.5191299182937996,
         "examples": []
       },
       {
         "id": 1,
-        "steps": 4746,
+        "steps": 5584,
         "blocked": 0,
-        "maxShift": 5.084229945850415e-13,
+        "maxShift": 2.5421149729252077e-13,
         "rockDelta": 0,
-        "maxStep": 0.20223627181650272,
+        "maxStep": 0.43624991896838594,
         "examples": []
       },
       {
         "id": 2,
-        "steps": 1760,
+        "steps": 1256,
         "blocked": 0,
-        "maxShift": 6.915300366811401e-13,
+        "maxShift": 4.687428401686771e-13,
         "rockDelta": 0,
-        "maxStep": 0.2675302097445069,
+        "maxStep": 0.3703672145722976,
         "examples": []
       }
     ],

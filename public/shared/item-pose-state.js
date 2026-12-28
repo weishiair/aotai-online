@@ -15,6 +15,8 @@ export const ITEM_ACTIONS = Object.freeze({
   gift:      { id: 'gift',      duration: 1.15, priority: 2, allowMove: true,  prop: 'pouch',  crouch: 0,    hideRightPole: true, hideLeftPole: false },
   treat:     { id: 'treat',     duration: 1.60, priority: 3, allowMove: false, prop: 'medkit', crouch: 0.35, hideRightPole: true, hideLeftPole: true  },
   repair:    { id: 'repair',    duration: 1.60, priority: 3, allowMove: false, prop: 'tool',   crouch: 0.45, hideRightPole: true, hideLeftPole: true  },
+  trailMap:  { id: 'trailMap',  duration: 3.40, priority: 1, allowMove: true, prop: 'sat', crouch: 0, hideRightPole: true, hideLeftPole: false },
+  photo:     { id: 'photo',     duration: 3.00, priority: 1, allowMove: true, prop: 'sat', crouch: 0, hideRightPole: true, hideLeftPole: true },
   evac:      { id: 'evac',      duration: 1.80, priority: 4, allowMove: true,  prop: 'sat',    crouch: 0,    hideRightPole: true, hideLeftPole: false },
 });
 
@@ -249,6 +251,13 @@ export function computeItemPose(state, { reducedMotion = false } = {}) {
       elbowX: -1.16 + 0.12 * work,
     };
     pose.propRotZ = 0.25 * work;
+  } else if (def.id === 'trailMap' || def.id === 'photo') {
+    const photo = def.id === 'photo';
+    pose.right = { shoulderX: photo ? -1.38 : -.83, shoulderY: .16, shoulderZ: .17, elbowX: -1.18 };
+    if (photo) pose.left = { shoulderX: -1.3, shoulderY: -.18, shoulderZ: -.17, elbowX: -1.26 };
+    pose.headX = (photo ? -.08 : .3) * mix;
+    pose.propRotX = photo ? .05 : .3;
+    pose.propRotZ = photo ? 1.57 : 0;
   } else if (def.id === 'evac') {
     // 高举搜星 -> 低头确认屏幕
     const sky = smoothstep(0.10, 0.35, u) * (1 - smoothstep(0.55, 0.72, u));

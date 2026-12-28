@@ -16,7 +16,7 @@ try {
    tent:game.run.tentId,x:game.state.pos.x,z:game.state.pos.z
  }));
  const clean=await gameState();
- for(const [open,selector] of [['j','#journal'],['c','#campDialog'],['?','#guideModal'],['Tab','#registryModal']]) {
+ for(const [open,selector] of [['j','#journal'],['c','#campDialog'],['?','#guideModal'],['Tab','#radialOverlay']]) {
    await key(open);await tab.waitForSelector(selector);
    for(const k of ['g','v','h','f','m','w','b'])await key(k);
    await tab.waitForTimeout(180);

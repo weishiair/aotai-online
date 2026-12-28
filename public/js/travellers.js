@@ -11,7 +11,7 @@ import { travellerPosition } from '/shared/stories.js';
 export function travellers(scene, disposeHiker, surface = groundY) {
   const walkers = new Map();
   function add(plan) {
-    if (plan && !walkers.has(plan.id)) walkers.set(plan.id, { plan, hiker: null });
+    if (plan && !plan.hikerId && !walkers.has(plan.id)) walkers.set(plan.id, { plan, hiker: null });
   }
   function clear() {
     for (const { hiker } of walkers.values()) if (hiker) disposeHiker(hiker);

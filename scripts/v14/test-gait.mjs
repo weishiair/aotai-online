@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  GAIT_STRIDE, gaitRate, gaitSpan, stanceFraction, gaitLegProfile,
+  GAIT_STRIDE, gaitRate, gaitSpan, stanceFraction, gaitLegProfile, gaitContact,
   gaitStrideLength, gaitGroundLimit, gaitPhaseRate, STANCE_WALK, STANCE_RUN, NATURAL_CADENCE_CAP,
 } from '../../public/shared/gait.js';
 
@@ -31,4 +31,31 @@ assert.ok(limit > 1.0 && limit < 1.5, `ground-matching limit ${limit.toFixed(2)}
 assert.ok(Math.abs(gaitPhaseRate(limit * 0.8, 0.4, st, scale) - (limit * 0.8 / stride) * Math.PI * 2) < 1e-9,
   'below the limit phase advances 1:1 with ground distance');
 assert.ok(gaitPhaseRate(10, 0.4, st, scale) <= NATURAL_CADENCE_CAP + 1e-9, 'above the limit cadence converges to natural cap');
+
+// Check the position of the planted boot in world space at both camera scales.
+for (const rootScale of [1, 1.48]) {
+  const bodyScale = 1.78 * .25 / 2.268 * rootScale;
+  for (const speed of [.32, 3.604, 3.95, 5.3, 19]) {
+    const runMix = speed === 19 ? 1 : 0;
+    const natural = stanceFraction(runMix);
+    const arc = gaitSpan(speed, { runMix, cautious: speed === 3.604 });
+    const rate = gaitPhaseRate(speed, arc, natural, bodyScale);
+    const { stance, plantSpan } = gaitContact(speed, arc, natural, bodyScale);
+    const end = stance * 2 * Math.PI;
+    assert.ok(rate <= NATURAL_CADENCE_CAP && stance > 0 && stance <= natural);
+    for (const fraction of [.1, .5, .99]) {
+      const phase = end * fraction;
+      const boot = gaitLegProfile(phase, 1, arc, stance, plantSpan);
+      const worldZ = speed * phase / rate + boot.reach * bodyScale;
+      assert.ok(boot.stance && !boot.lift && Math.abs(worldZ - plantSpan * bodyScale) < 1e-8,
+        'planted boot stays fixed at speed ' + speed);
+    }
+    const step = rate / 30;
+    if (step > end) {
+      const crossing = gaitLegProfile((step + end) / 2, 1, arc, stance, plantSpan, step);
+      const next = gaitLegProfile((step + end) / 2 + step, 1, arc, stance, plantSpan, step);
+      assert.ok(crossing.stance && !next.stance && next.lift > 0, 'a sub-frame contact is shown once');
+    }
+  }
+}
 console.log('PASS gait phase follows distance with a readable frequency cap');

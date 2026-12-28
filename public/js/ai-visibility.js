@@ -34,6 +34,14 @@ export function placeHikerBubble(h, camera, pixels, options = {}) {
     }
   }
   sprite.position.y = baseY;
+  // Shift a near-edge caption, keeping the sprite attached to the speaker.
+  if (h.aiMaterials && width > 0) {
+    screen.copy(position).add(sprite.position).project(camera);
+    const anchorX = (screen.x + 1) * innerWidth / 2;
+    const pixelsWide = width / unit;
+    const left = MathUtils.clamp(anchorX - pixelsWide / 2, 8, innerWidth - pixelsWide - 8);
+    sprite.center.x = MathUtils.clamp((anchorX-left)/pixelsWide, 0, 1);
+  }
   const hud = !options.noFlip && document.getElementById('centerHud')?.getBoundingClientRect();
   let below = false;
   if (hud && hud.height > 0) {
@@ -73,13 +81,14 @@ function prepare(h) {
     obj.userData.aiMaterial = true;
   });
   h.aiTent = h.tent;
+  h.aiCover = h.rainCover;
 }
 
 export function aiVisibility(h, range, arrival = 1) {
   const alpha = (1 - MathUtils.smoothstep(range, AI_RANGE - 46, AI_RANGE)) * arrival;
   h.root.visible = alpha > 0;
   if (!h.root.visible) return 0;
-  if (!h.aiMaterials || h.tent !== h.aiTent) prepare(h);
+  if (!h.aiMaterials || h.tent !== h.aiTent || h.aiCover !== h.rainCover) prepare(h);
   for (const m of h.aiMaterials.values()) m.opacity = alpha;
   const label = alpha * (1 - MathUtils.smoothstep(range, 48, 82));
   h.tag.material.opacity = label;

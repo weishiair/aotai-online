@@ -16,7 +16,7 @@ import {
 import { MOBILITY, canRush, crossingStep } from './mobility.js';
 import { fallThresholds, gradient } from './movement.js';
 import { v13Front, sampleV13, v13Day } from './weather.js';
-import { hazardPlan, hazardStateAt, applyHazards, freshHazardFlags } from './hazards.js';
+import { hazardPlan, currentHazards, applyHazards, freshHazardFlags } from './hazards.js';
 import {
   WATER_SOURCES, WATER_BY_ID, withinReach, waterOffer, waterView, waterIsDry, nearestWaterSources,
   campSupplyList, STORY_NODE_BY_ID, STORY_NODES, STORIES, ENV_TRACES, narrativeNodes, nearNarrativeNode,
@@ -26,7 +26,8 @@ import {
   evaluateCamp, terrainLabel, wearPerSecond, buildDuration, BUILD_SECONDS, taskDuration, taskPreview, sleepSimSeconds,
 } from './camp.js';
 import { recoveryPlan } from './stories.js';
-import { AI_RANGE, encounterSite, encounterYaw, readView, walkingPoint } from './encounters.js';
+import { encounterSite, encounterYaw, readView } from './encounters.js';
+import { createParty, stepHikers, hikerView, encounterHiker, departEncounter, hailHiker, offeredHiker, takeOffer } from './hikers.js';
 import { plain, clone } from './util.js';
 
 export const SIM_STEP = 0.25;
@@ -165,7 +166,7 @@ export function snapshot(p, room) {
     journal: plain(p.journal), waterUsed: plain(p.waterUsed), claims: plain(p.claims), decisions: plain(p.decisions),
     rescueLog: plain(p.rescueLog), altitudeEvents: plain(p.altitudeEvents), stoveAccess: plain(p.stoveAccess),
     stoves, hazardEffects: plain(p.hazardEffects ?? null),
-    pit: p.hazardFlags?.pit ? plain(p.hazardFlags.pit) : null, hazards: plain(hazardStateAt(room.hazardPlan, room.simSec, p)),
+    pit: p.hazardFlags?.pit ? plain(p.hazardFlags.pit) : null, hazards: plain(currentHazards(room, p)),
     weather: room.weatherAt(p), day: room.dayAt(), front: plain(room.front),
     waterSources: WATER_SOURCES.map((w) => waterView(w, room.seed, p.waterUsed[w.id] || 0)),
     campSupplies: campSupplyList(room.mode).map((c) => ({ ...c, remaining: Math.max(0, c.qty - (p.claims[c.campIndex] || 0)) })),
@@ -204,7 +205,7 @@ export class Room {
     this.uidSeq = 0;
     this.offline = !!opts.offline;
     this.front = v13Front(this.seed, this.mode);
-    this.hazardPlan = hazardPlan(this.seed, this.mode);
+    this.hazardPlan = hazardPlan(this.seed, this.mode, this.front);
     this.tents = new Map();
     this.drops = [];
     this.marks = new Map();
@@ -215,6 +216,9 @@ export class Room {
     this.stateStamp = -1;
     this.presenceStamp = -1;
     this.lastDay = v13Day(this.front, 0, MODES[this.mode].startTod);
+    this.backgroundHikers = opts.bots !== false;
+    this.nextParty = 0;
+    this.hikers = this.backgroundHikers ? createParty(this.seed) : [];
     this.legacy = { story: null, storyIndex: 0, nextStorySim: 45, travellers: [], npcDoneRuns: new Set() };
     this.version = 1;
     this._save = null;
@@ -427,6 +431,7 @@ export class Room {
     this.advanceRendezvous(dt);
     this.updateTracks();
     this.updateLegacy(dt);
+    stepHikers(this, dt);
     const stamp = Math.floor(this.simSec);
     if (stamp !== this.stateStamp) {
       this.stateStamp = stamp;
@@ -453,7 +458,7 @@ export class Room {
   envContext(p, dt) {
     const weather = this.weatherAt(p);
     const day = this.dayAt();
-    const label = terrainLabel(p).label;
+    const label = terrainLabel(p, weather).label;
     const tent = p.tentId ? this.tents.get(p.tentId) : null;
     const inTent = !!(tent && tent.occupants.has(p.id));
     const camp = camps.find((c) => distance(c, p) < 40);
@@ -474,7 +479,7 @@ export class Room {
       sleeping: p.task?.kind === 'sleep', inTent, shelter, exposed: !inTent && !(camp || label === '背风山坳' || label === '林间空地'),
       tentType: tent?.tentId || null, slope: p.lastSlope || 0, carrying: !!p.carryingId,
       groundSlope: moving ? p.motion?.groundSlope || 0 : 0,
-      assisted: !!p.linked, hazards: hazardStateAt(this.hazardPlan, this.simSec, p), label,
+      assisted: !!p.linked, hazards: currentHazards(this, p), label,
       derived: p.derived, nearTeammate: [...this.players.values()].some((q) => q !== p && !q.down && q.connected && q.stage === 'active' && distance(q, p) < 22),
       waterExposure: (distance(p,BRIDGE)<16 && p.y < BRIDGE.y-1.1) ||
         (p.y < LAKE_WATER_Y && lakeShoreDistance(p.x, p.z) < .3),
@@ -602,8 +607,8 @@ export class Room {
   advanceTents(dt) {
     for (const t of [...this.tents.values()]) {
       const w = this.weatherAt(t);
-      const label = terrainLabel(t).label;
-      const wear = wearPerSecond(t.tentId, w.intensity, label) * dt;
+      const label = terrainLabel(t, w).label;
+      const wear = wearPerSecond(t.tentId, w.intensity, label, w) * dt;
       if (wear > 0) {
         t.durability = Math.max(0, t.durability - wear);
         const item = this.players.get(t.ownerId)?.inventory.find((i) => i.uid === t.uid);
@@ -811,6 +816,22 @@ export class Room {
     }
     if (k === 'pos') return '位置通过 pos 通道同步';
     if (k === 'help') return this.callHelp(p, m, out);
+    if (k === 'askTrail') return hailHiker(this, p, 'route');
+    if (k === 'shareFood') {
+      const h = this.hikers.find(h => h.id === m.hikerId && h.action === 'hungry' && h.since === m.since);
+      if (!h || h.until <= this.simSec || !withinReach(p,h)) return '行者已经离开或不再需要干粮';
+      return this.shareFood(p, h);
+    }
+    if (k === 'acceptFood') {
+      const h = offeredHiker(this, p, m.hikerId, m.since);
+      if (!h || p.task || p.tentId) return '请走近愿意分享干粮的行者';
+      if (!this.give(p, 'food', 1)) return '背包已达负重上限';
+      takeOffer(h, p, this.simSec);
+      recompute(p);
+      this.addDecision(p, 'npc', h.name + '分给我一份压缩食品');
+      this.sync(p);
+      return;
+    }
     if (k === 'replyHelp') return this.replyHelp(p, m, out);
     if (k === 'eat') { const r = eatDry(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'eat', '干吃压缩食品'); this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'eat' }); this.sync(p); return; }
     if (k === 'drink') { const r = drinkWater(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'drink', '饮用半份水'); this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'drink' }); this.sync(p); return; }
@@ -1133,6 +1154,7 @@ export class Room {
     });
     for (const [id, c] of this.helpCalls) if (c.untilSim + RENDEZVOUS_WINDOW_SEC < this.simSec) this.helpCalls.delete(id);
     out.callId = callId; out.helpKind = kind; out.text = text;
+    hailHiker(this, p, kind);
     this.broadcast({ t: 'event', kind: 'help', callId, helpKind: kind, id: p.id, name: p.name, runId: p.runId, x: +p.x.toFixed(2), z: +p.z.toFixed(2), untilSim: p.helpUntilSim, text });
     this.sync(p);
     return;
@@ -1320,6 +1342,10 @@ export class Room {
     const patch = WATER_SOURCES.find(w => w.kind === 'snow' && withinReach(ground, w));
     if (patch) return waterView(patch, this.seed, p.waterUsed[patch.id]).remainingHalf >= 2 ? patch.id : null;
     const weather = this.weatherAt(ground);
+    if (weather.ground) {
+      const snowing = weather.on && weather.precip.kind === 'snow';
+      return weather.ground.snow >= .12 || snowing ? 'ambient' : null;
+    }
     return alt >= 3200 || (weather.on && weather.precip.kind === 'snow') ? 'ambient' : null;
   }
   hasSnow(p) {
@@ -1963,29 +1989,27 @@ export class Room {
     }
     return '未知调查操作';
   }
-  // ---------------- 旧版普通 NPC 互动（与持久叙事分离，不发粮） ----------------
-  updateLegacy(dt) {
+  hikerViews() {
+    return this.hikers.map(h => ({ ...hikerView(h, this.simSec), lampOn: this.dayAt().isNight && h.action !== 'sleep' }));
+  }
+  // 旧档与现场交互共用 storyId。提示结束后，人物继续执行自己的行程。
+  updateLegacy() {
     const L = this.legacy;
-    if (L.travellers.length) {
-      L.travellers = L.travellers.filter((p) => (p.expiresSim ?? Infinity) > this.simSec);
-    }
-    if (L.story?.walking && this.simSec < L.story.untilSim) {
-      const e = L.story;
-      const velocity = e.velocity ?? MODES[this.mode].pace * 0.32;
-      const pos = walkingPoint({ ...e, velocity, start: e.startSim * 1000 }, this.simSec * 1000);
-      const close = [...this.players.values()].some(p => p.connected && p.stage === 'active' && distance(p, pos) < 36);
-      if (!close && this.simSec < e.startSim + (e.walkSec ?? 12)) return;
-      Object.assign(e, pos);
-      e.walking = false;
+    if (L.travellers.length) L.travellers = L.travellers.filter(p => p.expiresSim > this.simSec);
+    const e = L.story;
+    const seeking = e && !e.done && (e.kind === 'npc' || e.kind === 'light');
+    if (seeking && encounterHiker(this, e)) {
       this.broadcast({ t: 'legacyStory', story: plain(e) });
     }
-    if (L.story && this.simSec >= L.story.untilSim) {
-      // Keep a waiting hiker in the scene until everyone has passed out of sight.
-      const e = L.story;
-      if (!e.done && (e.kind === 'npc' || e.kind === 'light') &&
-          [...this.players.values()].some(p => p.connected && !p.outcome && distance(p, e) < AI_RANGE)) {
-        e.untilSim += 10;
+    if (e && this.simSec >= e.untilSim) {
+      if (seeking && !e.extended && [...this.players.values()].some(p => p.connected && !p.outcome && distance(p,e)<6)) {
+        e.extended = true;
+        e.untilSim = this.simSec + 8;
         return;
+      }
+      if (seeking) {
+        const h = this.hikers.find(h => h.storyId === e.id);
+        if (h) departEncounter(this, h);
       }
       L.story = null;
       this.broadcast({ t: 'legacyStory', story: null });
@@ -1999,6 +2023,10 @@ export class Room {
         const s = project(lead, lead.progress.stage).s;
         const day = this.dayAt();
         const kind = first ? 'npc' : day.isNight ? 'light' : 'sun';
+        if (kind !== 'sun' && this.hikers.filter(h => h.storyId).length >= 3) {
+          L.nextStorySim = this.simSec + 45;
+          return;
+        }
         const night = day.dayNumber - (day.timeOfDay < 0.5 ? 1 : 0);
         if (kind === 'light' && L.lastLightNight === night) {
           L.nextStorySim = this.simSec + 55;
@@ -2024,30 +2052,42 @@ export class Room {
             walkSec: (at.s - s) / pace,
             startSim: this.simSec, sentSim: this.simSec, untilSim: this.simSec + lifetime, done: false,
           };
+          if (kind !== 'sun') encounterHiker(this, L.story);
           this.broadcast({ t: 'legacyStory', story: plain(L.story) });
         }
       }
       L.nextStorySim = this.simSec + 55 + ((this.seed * L.storyIndex) % 15);
     }
   }
+  shareFood(p, h) {
+    if (p.tentId || p.task) return '请先结束动作并走近行者';
+    if (qtyOf(p.inventory, 'food') < 1) return '需要 1 份压缩食品';
+    consume(p.inventory, 'food', 1);
+    recompute(p);
+    p.stats.npc++;
+    departEncounter(this, h, p);
+    this.addDecision(p, 'npc', '分给' + h.name + ' 1 份压缩食品');
+    this.sync(p);
+  }
   legacyInteract(p, m, out) {
     const e = this.legacy.story;
     if (!e || m.storyId !== e.id || e.done || e.untilSim <= this.simSec || e.walking || e.kind === 'sun') return '事件已结束或尚未求助';
     if (!withinReach(p, e)) return '请走近事件地点';
     if (e.kind === 'tent') return '空帐篷只留下痕迹，不再发放物资';
-    if (qtyOf(p.inventory, 'food') < 1) return '需要 1 份压缩食品';
-    consume(p.inventory, 'food', 1); recompute(p); p.stats.npc++;
+    const h = this.hikers.find(person => person.storyId === e.id);
+    if (!h || h.action !== 'ask') return '行者已经离开';
+    const error = this.shareFood(p, h);
+    if (error) return error;
     const nowWall = this.epochWall;
     const plan = recoveryPlan(e, this.mode, nowWall);
     plan.yaw = encounterYaw(e, e.velocity);
     plan.face = Math.atan2(p.x - e.x, p.z - e.z); plan.startSim = this.simSec;
     plan.expiresSim = this.simSec + (plan.expires - nowWall) / 1000;
+    plan.hikerId = h.id;
     e.recovery = plan;
     this.legacy.travellers.push(plan);
     e.done = true; e.by = p.name; e.untilSim = this.simSec + 12;
-    this.addDecision(p, 'npc', '分给路过的徒步者 1 份压缩食品');
     this.broadcast({ t: 'legacyStory', story: plain(e) });
-    this.sync(p);
     return;
   }
   // ---------------- 摔伤分级与滚落结算 ----------------
@@ -2243,6 +2283,7 @@ export class Room {
       mode: this.mode, seed: this.seed, simSec: this.simSec, front: plain(this.front), hazardPlan: plain(this.hazardPlan),
       serial: this.serial, uidSeq: this.uidSeq, tents: [...this.tents.values()].map((t) => ({ ...t, occupants: [...t.occupants] })),
       drops: plain(this.drops), marks: [...this.marks.values()].map(plain), memorials: plain(this.memorials),
+      hikers: plain(this.hikers),
       entries: plain(this.entries), legacy: { ...plain({ ...this.legacy, npcDoneRuns: [...this.legacy.npcDoneRuns] }) },
     };
     const player = {};
@@ -2258,7 +2299,12 @@ export class Room {
     const room = new Room(rs.mode, send, now, rs.seed, opts);
     room.simSec = rs.simSec; room.front = rs.front; room.hazardPlan = rs.hazardPlan; room.serial = rs.serial; room.uidSeq = rs.uidSeq;
     room.epochWall = now;
+    room.lastDay = room.dayAt();
+    if (Array.isArray(rs.hikers)) room.hikers = plain(rs.hikers);
+    else if (room.hikers.length) room.hikers = createParty(rs.seed, rs.simSec);
     room.legacy = { ...room.legacy, ...(rs.legacy || {}), npcDoneRuns: new Set(rs.legacy?.npcDoneRuns || []) };
+    const event = room.legacy.story;
+    if (event && !event.done && ['npc', 'light'].includes(event.kind)) encounterHiker(room, event);
     for (const plan of room.legacy.travellers || []) {
       if (plan.startSim != null) {
         plan.start = now + (plan.startSim - rs.simSec) * 1000;

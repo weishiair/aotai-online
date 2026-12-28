@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weatherUniforms, weatherGLSL } from './weather-field.js';
 import { WORLD_W, WORLD_D } from '/shared/mountain.js';
 
 // Nine-arcsecond Copernicus grid outside the playable area, in decimetres.
@@ -97,6 +98,7 @@ export function bindQuality(world) {
 }
 
 const env = {
+  ...weatherUniforms,
   uHorizon: { value: null },
   uField: { value: null },
   uCover: { value: null },
@@ -104,8 +106,8 @@ const env = {
   uVapor: { value: new THREE.Color() },
   uTint: { value: new THREE.Color() },
   uSkyLight: { value: 1 },
-  uCloudTime: { value: 0 },
   uTempest: { value: 0 },
+  uCloudTime: { value: 0 },
   uRain: { value: 0 },
   uSnowCover: { value: 0 },
   uRoam: { value: 0 },
@@ -124,13 +126,13 @@ export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air
   env.uTint.value.copy(colors.sun);
   env.uSkyLight.value = day;
   env.uTempest.value = storm;
+  env.uCloudTime.value = time;
   env.uRain.value = rain;
   env.uSnowCover.value = snowCover;
   env.uRoam.value = roaming ? 1 : 0;
   env.uOvercast.value = air.overcast;
   env.uLayer.value = air.layer;
   env.uMoisture.value = air.moisture;
-  env.uCloudTime.value = time;
   env.uSteps.value = presets[quality].steps;
   env.uDetail.value = quality;
 }
@@ -138,13 +140,14 @@ export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air
 // The same world-space cloud field shades the surface and modulates the
 // scattered light along the eye ray. The player and path stay clear nearby.
 const air = `
+ ${weatherGLSL}
  uniform sampler2D uHorizon, uField, uCover;
  uniform vec3 uSunPath, uVapor, uTint;
  uniform float uSkyLight, uCloudTime, uTempest, uRain, uSnowCover, uDetail, uRoam, uOvercast, uLayer, uMoisture;
  uniform int uSteps;
  varying vec3 vAlpine;
  float cloudCover(vec3 p){
-   vec2 uv=(p.xz+uSunPath.xz*(260.-p.y)*.63-vec2(2.7,.78)*uCloudTime)*.00054;
+   vec2 uv=(p.xz+uSunPath.xz*(260.-p.y)*.63-uAirDrift)*.00054;
    vec2 n=texture2D(uField,uv).rg;
    return smoothstep(.39,.65,n.r*.82+n.g*.18);
  }
@@ -181,7 +184,7 @@ const air = `
    if(dist>30. && cameraPosition.y>57.){
      float along=clamp((cameraPosition.y-uLayer)/max(.04,-ray.y),26.,dist);
      vec3 q=cameraPosition+ray*along;
-     vec2 uv=(q.xz-uCloudTime*vec2(2.1,.62))*.00162;
+     vec2 uv=(q.xz-uAirDrift)*.00162;
      vec2 broad=texture2D(uField,uv).rg;
      float detail=texture2D(uField,uv*3.37+broad*.18).g;
      float shape=.56*broad.x+.24*broad.y+.2*detail;
@@ -196,6 +199,20 @@ const air = `
      float blue=smoothstep(48.,620.,dist)*(.07+.19*uOvercast);
      color=mix(color,scatter,blue*(1.-uTempest)*uSkyLight);
    }
+   if (uWeatherEnabled>.5 && dist>64.) {
+     // Sample the far wall and the intervening valley separately. Vertically
+     // streak the rain under a ragged edge; keep nearby rock detail intact.
+     vec4 distant=weatherAtPoint(p.xz);
+     vec4 middle=weatherAtPoint(cameraPosition.xz+d.xz*.56);
+     float rain=max(distant.r,middle.r*.93);
+     float bankDepth=max(distant.g,middle.g);
+     vec2 column=(p.xz-uAirDrift*.75)*.009;
+     vec2 noiseColumn=texture2D(uField,column).rg;
+     float stripe=texture2D(uField,column*vec2(2.8,3.4)+p.y*.00086).g;
+     float fall=rain*(.36+.44*stripe+.23*noiseColumn.r);
+     float wall=smoothstep(64.,510.,dist)*smoothstep(.52,.94,bankDepth);
+     color=mix(color,mix(scatter*.54,uVapor*.74,noiseColumn.g),wall*fall);
+   }
    if(uSteps==0 || dist<46.)return color;
    float fogSum=0.,shaft=0.;
    float endD=min(dist,1720.);
@@ -204,7 +221,7 @@ const air = `
    for(int i=0;i<12;i++){
      if(i>=uSteps)break;
      vec3 q=cameraPosition+ray*(38.+(float(i)+.5)*seg);
-     vec2 drift=vec2(2.25,.62)*uCloudTime;
+     vec2 drift=uAirDrift;
      vec2 uv=(q.xz-drift)*.00136;
      vec2 vap=texture2D(uField,uv,-1.).rg;
      float fine=texture2D(uField,uv*2.64+q.y*.0022+drift*.00073).g;
@@ -270,18 +287,18 @@ export function weatherSurface(shader, terrain = false, wettable = terrain) {
       );
   if (!wettable) return;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <color_fragment>', `
-      #include <color_fragment>
-      float groundRain=uRain*(.72+.28*sin(vAlpine.x*.043+vAlpine.z*.031));
+    .replace('#include <roughnessmap_fragment>', `
+      vec4 regional = weatherAtPoint(vAlpine.xz);
+      float regionalBlend=uWeatherEnabled*smoothstep(18.,160.,length(vAlpine.xz-cameraPosition.xz));
+      float moisture=mix(uRain,regional.a,regionalBlend);
+      float groundRain=moisture*(.72+.28*sin(vAlpine.x*.043+vAlpine.z*.031));
       float wetPattern=sin(vAlpine.x*.47+sin(vAlpine.z*.29))*sin(vAlpine.z*.36);
-      float puddle=smoothstep(.3,.76,wetPattern)*smoothstep(.24,.86,uRain);
+      float puddle=smoothstep(.3,.76,wetPattern)*smoothstep(.24,.86,moisture);
       diffuseColor.rgb*=1.-groundRain*(.16+puddle*.28);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.22,.24),puddle*groundRain*.32);
-    `)
-    .replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      float groundRain2=uRain*(.72+.28*sin(vAlpine.x*.043+vAlpine.z*.031));
-      roughnessFactor=mix(roughnessFactor,.24,groundRain2*(.48+puddle*.52));
+      float glaze=uIce*smoothstep(-.28,.56,wetPattern)*(1.-regionalBlend);
+      roughnessFactor=mix(roughnessFactor,.18,max(glaze,groundRain*(.48+puddle*.52)));
     `);
   if (!terrain) return;
   shader.fragmentShader = shader.fragmentShader.replace(

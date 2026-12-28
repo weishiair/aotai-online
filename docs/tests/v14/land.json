@@ -1,108 +1,115 @@
 {
-  "routeKm": 68.56456063864023,
+  "routeKm": 68.51147857344651,
   "segments": [
     {
       "name": "all",
-      "km": 68.559,
-      "gain": 4581,
-      "loss": 5091,
-      "min": 1420,
-      "below3k": 25.57,
-      "medianTPI600": 97,
-      "grade95": 0.36,
-      "peak": 0.747,
-      "peakKm": 0.498,
-      "over60": 31,
+      "km": 68.411,
+      "gain": 5999,
+      "loss": 6705,
+      "maxRise": 1882.9,
+      "min": 1164,
+      "below3k": 28.08,
+      "medianTPI600": 120,
+      "grade95": 0.464,
+      "peak": 1.075,
+      "peakKm": 50.736,
+      "over60": 197,
       "water": 0,
       "projectionError": 0
     },
     {
       "name": "plane-scree",
-      "km": 18.899,
-      "gain": 1452,
-      "loss": 1402,
-      "min": 2869,
-      "below3k": 5.97,
-      "medianTPI600": 166,
-      "grade95": 0.413,
-      "peak": 0.632,
-      "peakKm": 38.623,
-      "over60": 7,
+      "km": 18.583,
+      "gain": 1841,
+      "loss": 1851,
+      "maxRise": 604.8,
+      "min": 2913,
+      "below3k": 6.74,
+      "medianTPI600": 188,
+      "grade95": 0.47,
+      "peak": 0.968,
+      "peakKm": 20.477,
+      "over60": 47,
       "water": 0,
       "projectionError": 0
     },
     {
       "name": "lake-summit",
-      "km": 0.6,
-      "gain": 166,
-      "loss": 2,
-      "min": 3600,
+      "km": 0.528,
+      "gain": 163,
+      "loss": 5,
+      "maxRise": 158.4,
+      "min": 3594,
       "below3k": 0,
-      "medianTPI600": 149,
-      "grade95": 0.405,
-      "peak": 0.453,
-      "peakKm": 50.382,
-      "over60": 0,
-      "water": 0,
-      "projectionError": 0
-    },
-    {
-      "name": "down",
-      "km": 17.754,
-      "gain": 47,
-      "loss": 2391,
-      "min": 1420,
-      "below3k": 62.91,
-      "medianTPI600": 54,
-      "grade95": 0.258,
-      "peak": 0.662,
-      "peakKm": 64.967,
-      "over60": 3,
-      "water": 0,
-      "projectionError": 0
-    },
-    {
-      "name": "short",
-      "km": 2.088,
-      "gain": 11,
-      "loss": 317,
-      "min": 3099,
-      "below3k": 0,
-      "medianTPI600": 56,
-      "grade95": 0.276,
-      "peak": 0.362,
-      "peakKm": 56.347,
-      "over60": 0,
-      "water": 0,
-      "projectionError": 0
-    },
-    {
-      "name": "wind",
-      "km": 6.744,
-      "gain": 146,
-      "loss": 746,
-      "min": 2868,
-      "below3k": 8.14,
-      "medianTPI600": 296,
-      "grade95": 0.401,
-      "peak": 0.671,
-      "peakKm": 21.031,
+      "medianTPI600": 94,
+      "grade95": 0.612,
+      "peak": 0.686,
+      "peakKm": 50.517,
       "over60": 5,
       "water": 0,
       "projectionError": 0
     },
     {
-      "name": "slope",
-      "km": 2.969,
-      "gain": 14,
-      "loss": 319,
-      "min": 3099,
+      "name": "down",
+      "km": 17.961,
+      "gain": 889,
+      "loss": 3479,
+      "maxRise": 235.3,
+      "min": 1164,
+      "below3k": 69.82,
+      "medianTPI600": 86,
+      "grade95": 0.561,
+      "peak": 1.114,
+      "peakKm": 50.739,
+      "over60": 124,
+      "water": 0,
+      "projectionError": 0
+    },
+    {
+      "name": "short",
+      "km": 1.803,
+      "gain": 103,
+      "loss": 340,
+      "maxRise": 25.3,
+      "min": 3075,
       "below3k": 0,
-      "medianTPI600": 62,
-      "grade95": 0.196,
-      "peak": 0.276,
-      "peakKm": 54.559,
-      "over60": 0,
+      "medianTPI600": 106,
+      "grade95": 0.542,
+      "peak": 0.757,
+      "peakKm": 54.617,
+      "over60": 9,
+      "water": 0,
+      "projectionError": 0
+    },
+    {
+      "name": "wind",
+      "km": 7.444,
+      "gain": 599,
+      "loss": 1202,
+      "maxRise": 208.2,
+      "min": 2885,
+      "below3k": 36.57,
+      "medianTPI600": 44,
+      "grade95": 0.564,
+      "peak": 0.889,
+      "peakKm": 21.533,
+      "over60": 49,
+      "water": 0,
+      "projectionError": 0
+    },
+    {
+      "name": "slope",
+      "km": 1.933,
+      "gain": 151,
+      "loss": 388,
+      "maxRise": 74.5,
+      "min": 3035,
+      "below3k": 0,
+      "medianTPI600": 42,
+      "grade95": 0.603,
+      "peak": 0.798,
+      "peakKm": 53.843,
+      "over60": 16,
       "water": 0,
       "projectionError": 0
     }
@@ -111,7 +118,7 @@
     {
       "id": "village",
       "name": "塘口村",
-      "alt": 1929,
+      "alt": 1870,
       "km": 0,
       "camp": "林间空地"
     },
@@ -119,264 +126,334 @@
       "id": "shed",
       "name": "药棚营地",
       "alt": 2723,
-      "km": 2.62,
+      "km": 2.95,
       "camp": "正规营地"
     },
     {
       "id": "camp2900",
       "name": "2900营地",
-      "alt": 2960,
-      "km": 5.05,
+      "alt": 2995,
+      "km": 5.34,
       "camp": "正规营地"
     },
     {
       "id": "bonsai",
       "name": "盆景园",
-      "alt": 3308,
-      "km": 6.9,
+      "alt": 3307,
+      "km": 7.19,
       "camp": "暴露山脊"
     },
     {
       "id": "baiqi",
       "name": "白起庙",
-      "alt": 3330,
-      "km": 7.48,
+      "alt": 3336,
+      "km": 7.75,
       "camp": "暴露山脊"
     },
     {
       "id": "beacon",
       "name": "老导航架",
       "alt": 3476,
-      "km": 11.33,
+      "km": 11.61,
       "camp": "暴露山脊"
     },
     {
       "id": "ao",
       "name": "鳌山·新导航架",
-      "alt": 3468,
-      "km": 12,
+      "alt": 3469,
+      "km": 12.25,
       "camp": "暴露山脊"
     },
     {
       "id": "meadow",
       "name": "西跑马梁",
-      "alt": 3357,
-      "km": 13.8,
+      "alt": 3361,
+      "km": 14.06,
       "camp": "暴露山脊"
     },
     {
       "id": "shrine",
       "name": "药王庙",
-      "alt": 3361,
-      "km": 15.14,
+      "alt": 3363,
+      "km": 15.39,
       "camp": "暴露山脊"
     },
     {
       "id": "buckwheat",
       "name": "荞麦梁",
-      "alt": 3488,
-      "km": 18.02,
+      "alt": 3561,
+      "km": 18.25,
       "camp": "暴露山脊"
     },
     {
       "id": "hollow",
       "name": "水窝子",
-      "alt": 3252,
-      "km": 19,
+      "alt": 3342,
+      "km": 19.24,
       "camp": "正规营地"
     },
     {
       "id": "plane",
       "name": "飞机梁",
-      "alt": 3471,
-      "km": 20.23,
-      "camp": "暴露山脊"
+      "alt": 3528,
+      "km": 20.45,
+      "camp": "陡坡"
     },
     {
       "id": "saddle",
       "name": "2800营地",
-      "alt": 2871,
-      "km": 28.42,
+      "alt": 2924,
+      "km": 28.49,
       "camp": "正规营地"
     },
     {
       "id": "pyramid",
       "name": "金字塔",
-      "alt": 3404,
-      "km": 31.58,
+      "alt": 3416,
+      "km": 31.6,
       "camp": "暴露山脊"
     },
     {
       "id": "notch",
       "name": "金字塔垭口",
-      "alt": 3418,
+      "alt": 3395,
       "km": 33.02,
       "camp": "暴露山脊"
     },
     {
       "id": "west",
       "name": "西塬垭口",
-      "alt": 3174,
-      "km": 38.1,
+      "alt": 3141,
+      "km": 38.05,
       "camp": "正规营地"
     },
     {
       "id": "scree",
       "name": "九重石海",
-      "alt": 3521,
-      "km": 39.14,
+      "alt": 3518,
+      "km": 39.07,
       "camp": "松散碎石"
     },
     {
       "id": "east",
       "name": "东塬",
-      "alt": 3174,
-      "km": 41.97,
+      "alt": 3169,
+      "km": 41.86,
       "camp": "正规营地"
     },
     {
       "id": "array",
       "name": "万仙阵",
-      "alt": 3564,
-      "km": 44.01,
+      "alt": 3562,
+      "km": 43.89,
       "camp": "暴露山脊"
     },
     {
       "id": "thunder",
       "name": "雷公庙遗址",
-      "alt": 3533,
-      "km": 44.77,
+      "alt": 3534,
+      "km": 44.65,
       "camp": "暴露山脊"
     },
     {
       "id": "taibai",
       "name": "太白梁",
-      "alt": 3486,
-      "km": 46.53,
+      "alt": 3489,
+      "km": 46.37,
       "camp": "暴露山脊"
     },
     {
       "id": "plateau",
       "name": "东跑马梁",
-      "alt": 3676,
-      "km": 48.12,
+      "alt": 3678,
+      "km": 47.94,
       "camp": "暴露山脊"
     },
     {
       "id": "upper",
       "name": "大爷海西梁",
-      "alt": 3672,
-      "km": 49.03,
+      "alt": 3680,
+      "km": 48.83,
       "camp": "暴露山脊"
     },
     {
       "id": "lake",
       "name": "大爷海",
-      "alt": 3600,
-      "km": 50.2,
+      "alt": 3595,
+      "km": 49.99,
       "camp": "暴露山脊"
     },
     {
       "id": "summit",
       "name": "拔仙台",
-      "alt": 3765,
-      "km": 50.81,
+      "alt": 3753,
+      "km": 50.52,
       "camp": "暴露山脊"
     },
     {
       "id": "highGate",
       "name": "大文公庙",
-      "alt": 3536,
-      "km": 53.21,
+      "alt": 3455,
+      "km": 52.59,
       "camp": "暴露山脊"
     },
     {
       "id": "divide",
       "name": "归途垭口",
-      "alt": 3406,
-      "km": 54.51,
-      "camp": "暴露山脊"
+      "alt": 3311,
+      "km": 53.73,
+      "camp": "陡坡"
     },
     {
       "id": "shelter",
       "name": "放羊寺",
-      "alt": 3100,
-      "km": 56.6,
+      "alt": 3075,
+      "km": 55.54,
       "camp": "正规营地"
     },
     {
       "id": "mingxing",
       "name": "明星寺",
-      "alt": 2879,
-      "km": 58.46,
+      "alt": 2874,
+      "km": 58.11,
       "camp": "林间空地"
     },
     {
       "id": "forest",
       "name": "平安寺",
-      "alt": 2790,
-      "km": 60.19,
+      "alt": 2760,
+      "km": 60.85,
       "camp": "林间空地"
     },
     {
       "id": "rest",
       "name": "林间驿地",
-      "alt": 2360,
-      "km": 62.81,
+      "alt": 2357,
+      "km": 62.28,
       "camp": "正规营地"
     },
     {
       "id": "brook",
       "name": "溪谷木桥",
       "alt": 1954,
-      "km": 64.85,
+      "km": 63.45,
       "camp": "溪谷木桥"
     },
     {
       "id": "fields",
       "name": "山脚梯田",
-      "alt": 1517,
-      "km": 66.87,
+      "alt": 1520,
+      "km": 65.69,
       "camp": "林间空地"
     },
     {
       "id": "exit",
       "name": "山脚值守站",
-      "alt": 1420,
-      "km": 68.56,
+      "alt": 1164,
+      "km": 68.51,
       "camp": "值守站"
     }
   ],
   "sections": [
     {
       "name": "麦秸岭",
-      "left80": 68,
-      "right80": 46
+      "left80": 21,
+      "right80": 55
     },
     {
       "name": "荞麦梁",
-      "left80": 47,
-      "right80": 57
+      "left80": 1,
+      "right80": 24
     },
     {
       "name": "梁一垭口",
-      "left80": 72,
-      "right80": 47
+      "left80": 33,
+      "right80": 33
     },
     {
       "name": "梁二",
-      "left80": 56,
-      "right80": 43
+      "left80": 5,
+      "right80": 55
     },
     {
       "name": "梁三",
-      "left80": 68,
-      "right80": 69
+      "left80": 17,
+      "right80": 21
     },
     {
       "name": "白石支路 23.4 km",
-      "left80": 53,
-      "right80": 70
+      "left80": 64,
+      "right80": -45
+    }
+  ],
+  "continuity": [
+    {
+      "name": "all",
+      "samples": 34257,
+      "maxStep": 2.74,
+      "maxStepKm": 50.762,
+      "maxTerrainStep": 2.74,
+      "maxTerrainStepKm": 50.762,
+      "water": 0,
+      "nearWater": 0,
+      "minShore": 8.85,
+      "minShoreKm": 49.966
+    },
+    {
+      "name": "wind",
+      "samples": 4021,
+      "maxStep": 2.19,
+      "maxStepKm": 21.213,
+      "maxTerrainStep": 2.19,
+      "maxTerrainStepKm": 21.213,
+      "water": 0,
+      "nearWater": 0,
+      "minShore": null,
+      "minShoreKm": null
+    },
+    {
+      "name": "slope",
+      "samples": 905,
+      "maxStep": 2.02,
+      "maxStepKm": 54.129,
+      "maxTerrainStep": 2.02,
+      "maxTerrainStepKm": 54.129,
+      "water": 0,
+      "nearWater": 0,
+      "minShore": null,
+      "minShoreKm": null
+    }
+  ],
+  "lakeSites": [
+    {
+      "index": 1,
+      "x": 1874.3,
+      "z": 571.5,
+      "w": 8.75,
+      "d": 2.5,
+      "rise": 0.91,
+      "maxDeviation": 0.002,
+      "minShore": 3.56
+    },
+    {
+      "index": 2,
+      "x": 1865.9,
+      "z": 576.7,
+      "w": 4.25,
+      "d": 2.32,
+      "rise": 0.97,
+      "maxDeviation": 0,
+      "minShore": 3.33
+    },
+    {
+      "index": 3,
+      "x": 1823,
+      "z": 545.9,
+      "w": 3.65,
+      "d": 2,
+      "rise": 0.76,
+      "maxDeviation": 0,
+      "minShore": 2.85
     }
   ]
 }

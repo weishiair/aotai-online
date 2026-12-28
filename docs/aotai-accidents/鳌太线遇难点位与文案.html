@@ -1,0 +1,312 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>鳌太线遇难点位与文案 · 游戏落点版</title><style>
+:root{--ink:#1d211d;--muted:#6d6a61;--paper:#f5f1e8;--card:#fffdf7;--line:#e1dacb;--red:#a93b2c;--gold:#a98245;--green:#4f6a51;--blue:#3d5a6c;--dark:#1b241f}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.75;font-size:15px}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(169,59,44,.25)}
+a:hover{border-bottom-color:var(--red)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+.hero{background:linear-gradient(160deg,#1b241f 0%,#26332b 55%,#3a463c 100%);color:#f2eee3;padding:54px 0 34px;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;inset:auto 0 0 0;height:110px;background:linear-gradient(to top,rgba(27,36,31,.9),transparent)}
+.hero .kicker{font-size:12px;letter-spacing:.22em;color:#c9b98f;text-transform:uppercase;margin-bottom:14px}
+.hero h1{font-family:"Songti SC","STSong","Noto Serif SC",serif;font-weight:700;font-size:clamp(30px,5vw,48px);margin:0 0 10px;letter-spacing:.02em;line-height:1.25}
+.hero p.sub{max-width:800px;color:#d8d2c2;margin:0;font-size:15px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:28px;position:relative;z-index:2}
+.stat{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:12px;padding:14px 16px;backdrop-filter:blur(4px)}
+.stat b{display:block;font-size:26px;font-family:"Songti SC",serif;color:#fff;line-height:1.2}
+.stat span{font-size:12px;color:#c9c3b2}
+.warn{background:#fff6e8;border:1px solid #e9cf9f;border-left:4px solid var(--gold);padding:12px 16px;border-radius:8px;margin:18px 0;font-size:13.5px;color:#5a4a2d}
+.nav{position:sticky;top:0;z-index:50;background:rgba(245,241,232,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;gap:18px;overflow-x:auto;padding-top:10px;padding-bottom:10px;white-space:nowrap}
+.nav a{color:#4b473e;border:none;font-size:13px;padding:3px 0}
+.nav a:hover{color:var(--red)}
+section{padding:38px 0 6px}
+h2{font-family:"Songti SC","STSong",serif;font-size:26px;margin:0 0 6px;letter-spacing:.02em}
+h2 .num{color:var(--gold);font-size:14px;letter-spacing:.18em;margin-right:10px;font-family:-apple-system,sans-serif}
+.lead{color:var(--muted);margin:0 0 18px;font-size:14px}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:760px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #eee7d8;vertical-align:top}
+th{background:#f0ebdf;color:#4d473a;font-weight:600}
+tr:last-child td{border-bottom:none}
+.badge{display:inline-block;font-size:11px;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.b-existing{background:#f6edd8;color:#7a5c24}
+.b-new{background:#f8e3df;color:#8f2f22}
+.b-pre{background:#e5edf1;color:#375362}
+.b-surv{background:#e8f0e6;color:#3f5c42}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 18px}
+.chip-btn{border:1px solid var(--line);background:var(--card);color:#4b473e;border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.chip-btn.active{background:var(--dark);color:#fff;border-color:var(--dark)}
+.search{flex:1;min-width:180px;border:1px solid var(--line);border-radius:999px;padding:7px 14px;background:var(--card);font-size:13px;color:var(--ink);outline:none}
+.search:focus{border-color:var(--gold)}
+.mini-btn{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:12px;box-shadow:0 2px 10px rgba(40,35,25,.035);overflow:hidden}
+.card.hidden{display:none}
+.card .top{display:flex;gap:12px;align-items:flex-start;padding:15px 18px 10px}
+.card .idx{font-family:"Songti SC",serif;color:var(--gold);font-size:13px;min-width:24px;padding-top:2px}
+.card .head{flex:1;min-width:0}
+.card .head h3{margin:0 0 5px;font-size:17px;line-height:1.5}
+.card .meta{color:var(--muted);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 12px}
+.card .body{padding:0 18px 16px 54px;border-top:1px dashed #e8e0cf;padding-top:14px}
+.card .body p{margin:0 0 9px;font-size:13.5px}
+.label{display:inline-block;font-size:11px;letter-spacing:.08em;color:var(--gold);border:1px solid #e6d7b8;border-radius:4px;padding:0 5px;margin-right:6px;vertical-align:1px}
+.code{background:#1f2722;color:#e8e2d4;padding:14px 16px;border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;overflow-x:auto;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;margin:8px 0}
+.copy-btn{border:1px solid var(--line);background:#fff;color:#4b473e;border-radius:999px;padding:4px 11px;font-size:11.5px;cursor:pointer;margin-left:6px}
+.copy-btn:hover{border-color:var(--gold);color:var(--gold)}
+.copy-btn.ok{background:var(--green);color:#fff;border-color:var(--green)}
+.smap-wrap{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px 14px;margin-bottom:18px}
+.smap{position:relative;height:78px;margin:10px 0 6px}
+.sline{position:absolute;left:0;right:0;top:34px;height:2px;background:linear-gradient(to right,#cfc4ac,#b9a67f,#cfc4ac)}
+.sdot{position:absolute;top:27px;width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(40,35,25,.15);transform:translateX(-50%);cursor:default}
+.sdot.existing{background:var(--gold)} .sdot.new{background:var(--red)} .sdot.prehistory{background:var(--blue)} .sdot.survivor{background:var(--green)}
+.slabel{position:absolute;top:50px;font-size:10.5px;color:var(--muted);transform:translateX(-50%);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.review{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.review h4{margin:0 0 6px;font-size:14.5px}
+.review p{margin:0 0 5px;font-size:13px}
+.review .fix{background:#fbf5e8;border-left:3px solid var(--gold);padding:8px 12px;border-radius:0 8px 8px 0;margin-top:8px}
+.review .old{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(169,59,44,.4)}
+.ideas{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.idea{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.idea h4{margin:0 0 6px;font-size:15px}
+.idea p{margin:0 0 5px;font-size:13px;color:#4d473a}
+.idea .c{color:var(--red);font-size:12px}
+.copyblock{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+.copyblock .k{font-size:11px;letter-spacing:.08em;color:var(--gold);margin-bottom:4px}
+.copyblock .t{font-size:13.5px;white-space:pre-wrap}
+.note-list{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+.note-list li{margin:6px 0;font-size:13.5px}
+footer{margin-top:44px;padding:24px 0 40px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+footer strong{color:var(--ink)}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.ideas{grid-template-columns:1fr}.card .body{padding-left:18px}.hero{padding-top:38px}}
+</style></head><body><header class="hero"><div class="wrap"><div class="kicker">AOTAI LINE · LOCATION &amp; COPY</div><h1>鳌太线遇难点位与文案</h1><p class="sub">对齐 <code>public/shared/sites.js</code> 的 <code>INCIDENTS</code> 格式：17 个落点（4 个现有 + 10 个新增 + 3 个前史），每个落点给出核实位置、游戏 s 值、可直接粘贴的文案与出处。</p><div class="stats"><div class="stat"><b>17</b><span>路线落点（含前史）</span></div><div class="stat"><b>10</b><span>新增主路线纪事</span></div><div class="stat"><b>3</b><span>前史条目（可选）</span></div><div class="stat"><b>2</b><span>生还彩蛋（可选）</span></div></div></div></header><nav class="nav"><div class="wrap"><a href="#map">s 分布</a><a href="#table">路线总表</a><a href="#all">全部落点</a><a href="#review">现有4条</a><a href="#surv">生还彩蛋</a><a href="#copy">文案备选</a><a href="#notes">落地注意</a></div></nav><main class="wrap"><div class="warn"><strong>先看边界：</strong>点位是游戏编排，不是事故坐标；文案保持匿名、克制，不写遗体细节、不写近年事件姓名；纪念点不设奖励，不做“搜刮”。真实遇难者姓名只放在独立档案/名录，不放进 <code>INCIDENTS.text</code>。</div><section id="map"><h2><span class="num">01</span>s 值分布</h2><p class="lead">横轴为游戏路线里程 s（0—8564 米）。最小间距约 23 米（华峥嵘—1992），其余 32 米以上；均大于 <code>nearNarrativeNode</code> 默认 14 米。</p><div class="smap-wrap"><div class="smap"><div class="sline"></div><span class="slabel" style="left:10.5%">盆景园</span><span class="slabel" style="left:17.9%">导航架</span><span class="slabel" style="left:41.6%">2800</span><span class="slabel" style="left:57.0%">九重石海</span><span class="slabel" style="left:64.1%">万仙阵</span><span class="slabel" style="left:73.7%">拔仙台</span><span class="slabel" style="left:100.0%">山脚</span><span class="sdot existing" style="left:10.7%" title="盆景园的帐篷 · s≈913.3"></span><span class="sdot new" style="left:17.2%" title="大梁上的灰色背包 · s≈1473.4"></span><span class="sdot existing" style="left:17.7%" title="鳌山的五名徒步者 · s≈1512.4"></span><span class="sdot new" style="left:18.0%" title="导航架旁的脚印 · s≈1545.4"></span><span class="sdot new" style="left:20.3%" title="跑马梁南坡的风雪 · s≈1740.0"></span><span class="sdot new" style="left:22.6%" title="药王庙低处的营地 · s≈1935.5"></span><span class="sdot new" style="left:25.3%" title="麦秸岭的紫衣人 · s≈2165.5"></span><span class="sdot new" style="left:40.9%" title="黄色帐篷 · s≈3506.5"></span><span class="sdot new" style="left:41.3%" title="2800 营地的夜 · s≈3539.5"></span><span class="sdot existing" style="left:43.7%" title="南天门下的搜寻 · s≈3739.9"></span><span class="sdot new" style="left:48.5%" title="塔一与塔二之间 · s≈4157.0"></span><span class="sdot new" style="left:56.9%" title="九重石海的第八天 · s≈4869.4"></span><span class="sdot new" style="left:61.2%" title="东塬的衣冠冢 · s≈5242.8"></span><span class="sdot existing" style="left:64.3%" title="没能撑起的帐篷 · s≈5505.2"></span><span class="sdot prehistory" style="left:73.2%" title="南坡的探路者 · s≈6266.7"></span><span class="sdot prehistory" style="left:73.6%" title="石海北梁顶的日志 · s≈6303.3"></span><span class="sdot prehistory" style="left:73.9%" title="拔仙台南侧的两串脚印 · s≈6327.3"></span><span class="sdot survivor" style="left:16.8%" title="六个压扁的气罐 · s≈1439.6"></span><span class="sdot survivor" style="left:35.7%" title="粉红色的旗 · s≈3059.8"></span></div><div class="legend"><span><i style="background:var(--gold)"></i>现有</span><span><i style="background:var(--red)"></i>新增</span><span><i style="background:var(--blue)"></i>前史</span><span><i style="background:var(--green)"></i>生还</span></div></div></section><section id="table"><h2><span class="num">02</span>路线总表</h2><p class="lead">按游戏 s 值从西向东排列；点击标题跳到卡片。</p><div class="table-wrap"><table><thead><tr><th>#</th><th>s≈</th><th>状态</th><th>文案标题</th><th>核实位置（现实）</th><th>游戏落点</th></tr></thead><tbody><tr><td>1</td><td>913.3</td><td><span class="badge b-existing">现有</span></td><td><a href="#card-record-bonsai">盆景园的帐篷</a></td><td>盆景园营地（海拔约 3150 米，距塘口约 13 公里）</td><td><code>L.bonsai.s + 15</code><br><span style="color:var(--muted);font-size:11.5px">盆景园</span></td></tr><tr><td>2</td><td>1473.4</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-pack">大梁上的灰色背包</a></td><td>大梁/海拔 3000 米以上（灰色背包发现地；具体位置未公开）</td><td><code>L.ao.s - 58</code><br><span style="color:var(--muted);font-size:11.5px">白起庙—导航架之间（鳌山大梁）</span></td></tr><tr><td>3</td><td>1512.4</td><td><span class="badge b-existing">现有</span></td><td><a href="#card-record-ao">鳌山的五名徒步者</a></td><td>小鳌太/鳌山（黄柏塬 23 公里附近进山）</td><td><code>L.ao.s - 19</code><br><span style="color:var(--muted);font-size:11.5px">鳌山·新导航架</span></td></tr><tr><td>4</td><td>1545.4</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-dayang">导航架旁的脚印</a></td><td>鳌山导航架附近</td><td><code>L.ao.s + 14</code><br><span style="color:var(--muted);font-size:11.5px">鳌山·新导航架东侧</span></td></tr><tr><td>5</td><td>1740.0</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-2012">跑马梁南坡的风雪</a></td><td>鳌山导航架—跑马梁南坡/3300 米营地一带</td><td><code>L.meadow.s - 18</code><br><span style="color:var(--muted);font-size:11.5px">西跑马梁（导航架东南）</span></td></tr><tr><td>6</td><td>1935.5</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-muye">药王庙低处的营地</a></td><td>麦秸岭发病，下撤至药王庙附近低洼处扎营</td><td><code>L.shrine.s + 12</code><br><span style="color:var(--muted);font-size:11.5px">药王庙</span></td></tr><tr><td>7</td><td>2165.5</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-shi">麦秸岭的紫衣人</a></td><td>麦秸岭—水窝子营地一带（最后目击在麦秸岭山顶/水窝子水源上方）</td><td><code>byScenicId.wheat.s + 22</code><br><span style="color:var(--muted);font-size:11.5px">麦秸岭</span></td></tr><tr><td>8</td><td>3506.5</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-yellow">黄色帐篷</a></td><td>2800 营地下撤核桃坪第 4 公里处（林缘）</td><td><code>L.saddle.s - 55</code><br><span style="color:var(--muted);font-size:11.5px">2800 营地下撤方向（营地西南侧）</span></td></tr><tr><td>9</td><td>3539.5</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-zhizu">2800 营地的夜</a></td><td>2800 营地</td><td><code>L.saddle.s - 22</code><br><span style="color:var(--muted);font-size:11.5px">2800 营地</span></td></tr><tr><td>10</td><td>3739.9</td><td><span class="badge b-existing">现有</span></td><td><a href="#card-record-south">南天门下的搜寻</a></td><td>南天门下缓坡约 100 米</td><td><code>byScenicId.south.s - 12</code><br><span style="color:var(--muted);font-size:11.5px">南天门垭口</span></td></tr><tr><td>11</td><td>4157.0</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-tower">塔一与塔二之间</a></td><td>塔 1—塔 2 之间山坳（海拔 3400 米以上，南天门—金字塔段）</td><td><code>L.notch.s + 30</code><br><span style="color:var(--muted);font-size:11.5px">金字塔垭口（塔一）—塔二之间</span></td></tr><tr><td>12</td><td>4869.4</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-laozhang">九重石海的第八天</a></td><td>九重天/九重石海（约 3500 米）</td><td><code>L.scree.s - 14</code><br><span style="color:var(--muted);font-size:11.5px">九重石海</span></td></tr><tr><td>13</td><td>5242.8</td><td><span class="badge b-new">新增</span></td><td><a href="#card-record-laobian">东塬的衣冠冢</a></td><td>东塬附近；衣冠冢在东塬山顶</td><td><code>L.east.s + 10</code><br><span style="color:var(--muted);font-size:11.5px">东塬</span></td></tr><tr><td>14</td><td>5505.2</td><td><span class="badge b-existing">现有·建议修订</span></td><td><a href="#card-record-array">没能撑起的帐篷</a></td><td>木文胜：九重石海—雷公庙一带；贾辉：雷公庙以东约 2 公里；杨黎平：雷公庙—跑马梁上坡石坳</td><td><code>L.array.s + 19</code><br><span style="color:var(--muted);font-size:11.5px">万仙阵（2017·五·四总纪念点）</span></td></tr><tr><td>15</td><td>6266.7</td><td><span class="badge b-pre">前史·可选</span></td><td><a href="#card-record-zhangxiaoxin">南坡的探路者</a></td><td>太白山南坡，周至县厚畛子—铁甲树—寨堡峰一带</td><td><code>L.lake.s + 18</code><br><span style="color:var(--muted);font-size:11.5px">大爷海—拔仙台（前史点位，非事故坐标）</span></td></tr><tr><td>16</td><td>6303.3</td><td><span class="badge b-pre">前史·可选</span></td><td><a href="#card-record-huazhengrong">石海北梁顶的日志</a></td><td>太白山南坡，铁甲树—玉皇池—石海北梁顶/二爷海附近</td><td><code>L.summit.s - 12</code><br><span style="color:var(--muted);font-size:11.5px">拔仙台（前史点位，非事故坐标）</span></td></tr><tr><td>17</td><td>6327.3</td><td><span class="badge b-pre">前史·可选</span></td><td><a href="#card-record-1992">拔仙台南侧的两串脚印</a></td><td>太白山拔仙台—南坡（黑河上游、将军石一带）</td><td><code>L.summit.s + 12</code><br><span style="color:var(--muted);font-size:11.5px">拔仙台（前史点位，非事故坐标）</span></td></tr></tbody></table></div></section><section id="review"><h2><span class="num">03</span>现有 4 条：核对与修订</h2><p class="lead">现有 4 条都可用；只有 <code>record-array</code> 的地点表述建议按后续核实修订。</p><div class="review"><h4><code>record-bonsai</code> · 盆景园</h4><p><b>核对：</b>准确。匿名、死因未公布，符合现有风格。</p><p><b>建议：</b>保留。</p></div><div class="review"><h4><code>record-ao</code> · 鳌山·新导航架</h4><p><b>核对：</b>准确。2026 年元旦 5 人小鳌太，3 死 1 获救。</p><p><b>建议：</b>保留。</p></div><div class="review"><h4><code>record-south</code> · 南天门垭口</h4><p><b>核对：</b>准确。2021 年吴飞龙事件，南天门下缓坡。</p><p><b>建议：</b>保留。</p></div><div class="review"><h4><code>record-array</code> · 万仙阵</h4><p><b>核对：</b>位置可保留；原文案“万仙阵和跑马梁找到两人”来自早期报道，与后续核实的“九重石海/雷公庙/跑马梁”略有出入。</p><p><b>建议：</b>建议改文案与出处，见下。</p><div class="fix"><p><span class="label">旧文案</span><span class="old">2017 年 5 月 2 日，暴雪中一支八人队伍有三人失联。4 日，搜救人员在万仙阵和跑马梁找到两人。9 日，在雷公庙以东找到最后一人，帐篷已展开，却没撑起来。三人均遇难，搜救人员推测与失温有关。</span></p><p><span class="label">建议文案</span>2017 年 5 月 2 日至 3 日，暴雪中一支八人队伍有三人失联。搜救人员先后在九重石海、雷公庙和跑马梁一带找到三人，其中最后一人的帐篷已展开，却没撑起来。三人均遇难，搜救人员推测与失温有关。</p><p class="srcs"><span class="label">出处</span><a href="https://www.chinanews.com/sh/2017/05-17/8225844.shtml" target="_blank" rel="noopener">新京报 · 2017-05-17</a></p><pre class="code" id="js-revise">{
+  id: &#x27;record-array&#x27;, s: L.array.s + 19, dx: -2, dz: -1,
+  title: &#x27;没能撑起的帐篷&#x27;,
+  text: &#x27;2017 年 5 月 2 日至 3 日，暴雪中一支八人队伍有三人失联。搜救人员先后在九重石海、雷公庙和跑马梁一带找到三人，其中最后一人的帐篷已展开，却没撑起来。三人均遇难，搜救人员推测与失温有关。&#x27;,
+  source: &#x27;新京报 · 2017-05-17&#x27;,
+  url: &#x27;https://www.chinanews.com/sh/2017/05-17/8225844.shtml&#x27;,
+}</pre><button class="copy-btn" data-copy="js-revise">复制修订后的 JS</button></div></div><section id="all"><h2><span class="num">04</span>全部落点（17 条）</h2><p class="lead">可按状态筛选或搜索：现有 4 条 + 新增 10 条 + 前史 3 条。每条都带 source/url，符合现有 M6-记录 检查。</p><div class="toolbar"><button class="chip-btn active" data-filter="全部">全部</button><button class="chip-btn" data-filter="新增">新增</button><button class="chip-btn" data-filter="现有">现有</button><button class="chip-btn" data-filter="前史">前史</button><button class="chip-btn" data-filter="生还">生还</button><input id="search" class="search" type="search" placeholder="搜索标题、地点、年份……"><button class="mini-btn" id="copy-all">复制全部新增 JS（10 条）</button></div><pre class="code" id="js-all-new" style="display:none">// 追加到 public/shared/sites.js 的 INCIDENTS 数组（保留现有 4 条）
+{
+  id: &#x27;record-pack&#x27;, s: L.ao.s - 58, dx: 4, dz: 2,
+  title: &#x27;大梁上的灰色背包&#x27;,
+  text: &#x27;2025 年 10 月，一名 18 岁的湖南少年独自进山后失联。搜救队在大梁附近找到他的灰色背包：叠好的零钱、速干衣、充电器和眼镜盒。截至 2026 年 1 月，他仍未被找到。&#x27;,
+  source: &#x27;极目新闻 · 2025-10-27&#x27;,
+  url: &#x27;https://news.ifeng.com/c/8nnpTggasYV&#x27;,
+},
+{
+  id: &#x27;record-dayang&#x27;, s: L.ao.s + 14, dx: 3, dz: -2,
+  title: &#x27;导航架旁的脚印&#x27;,
+  text: &#x27;2010 年 1 月 2 日，一名 48 岁的西安女驴友在穿越鳌山时脱离队伍，在导航架附近失联。搜救没有找到她。此后，太白县发布了登山管理公告。&#x27;,
+  source: &#x27;华商网 · 2016-05-11&#x27;,
+  url: &#x27;https://news.hsw.cn/system/2016/0511/379533_2.shtml&#x27;,
+},
+{
+  id: &#x27;record-2012&#x27;, s: L.meadow.s - 18, dx: -2, dz: 1,
+  title: &#x27;跑马梁南坡的风雪&#x27;,
+  text: &#x27;2012 年 11 月 24 日，十名驴友从鳌山南坡进山。夜里突降暴风雪，气温降到零下二十多度。回撤途中一人腿伤，队伍被困。领队下山求救，三人不幸遇难，多人冻伤。&#x27;,
+  source: &#x27;华商网 · 西安晚报 · 2012-11-28&#x27;,
+  url: &#x27;https://news.hsw.cn/system/2012/11/28/051545957.shtml&#x27;,
+},
+{
+  id: &#x27;record-muye&#x27;, s: L.shrine.s + 12, dx: -3, dz: 2,
+  title: &#x27;药王庙低处的营地&#x27;,
+  text: &#x27;2011 年 4 月，一名 32 岁的俱乐部领队带队穿越鳌太。行至麦秸岭时，他因感冒引发肺水肿，下撤到药王庙附近的低洼处扎营。当晚暴雪，他在营地去世。&#x27;,
+  source: &#x27;10100 · 2017-05-05&#x27;,
+  url: &#x27;https://10100.com/article/65551100&#x27;,
+},
+{
+  id: &#x27;record-shi&#x27;, s: byScenicId.wheat.s + 22, dx: 2, dz: -1,
+  title: &#x27;麦秸岭的紫衣人&#x27;,
+  text: &#x27;2013 年 6 月，一名 34 岁的女教师与网友组队进山。她体力不支被劝下撤，途中又折返，最后被人看见是在麦秸岭到水窝子的路上。搜救多日，没有找到她。后来，一些失温的驴友说，在大雾里看见过穿紫色冲锋衣的人影。&#x27;,
+  source: &#x27;华商报 · 2013-06-20&#x27;,
+  url: &#x27;http://sports.sina.com.cn/outdoor/2013-06-20/10336275.shtml&#x27;,
+},
+{
+  id: &#x27;record-yellow&#x27;, s: L.saddle.s - 55, dx: -5, dz: 3,
+  title: &#x27;黄色帐篷&#x27;,
+  text: &#x27;2024 年 7 月 5 日，一名 25 岁的河南青年独自重装进山，几天后失联。8 月 12 日，一名骑行博主在 2800 营地下撤核桃坪的途中，发现了路边的黄色帐篷。此前，已有人路过它。警方排除刑事案件，推测与失温有关。&#x27;,
+  source: &#x27;新京报 · 2024-09-04&#x27;,
+  url: &#x27;https://news.qq.com/rain/a/20240904A04JYG00&#x27;,
+},
+{
+  id: &#x27;record-zhizu&#x27;, s: L.saddle.s - 22, dx: 2, dz: 1,
+  title: &#x27;2800 营地的夜&#x27;,
+  text: &#x27;2015 年 9 月 26 日，一名湖北驴友在穿越鳌太时，于 2800 营地猝死。这里地势平坦、有水，常被当作最安稳的营地。安稳不等于安全。&#x27;,
+  source: &#x27;10100 · 2017-05-05&#x27;,
+  url: &#x27;https://10100.com/article/65551100&#x27;,
+},
+{
+  id: &#x27;record-tower&#x27;, s: L.notch.s + 30, dx: 2, dz: -1,
+  title: &#x27;塔一与塔二之间&#x27;,
+  text: &#x27;2025 年 9 月初，一男一女在鳌太线被困。男子出现严重高反，救援队找到帐篷时，他已无生命体征；同行女子守了他一天一夜后获救。救援历时六天五夜。&#x27;,
+  source: &#x27;光明网 · 2025-09-10&#x27;,
+  url: &#x27;https://m.gmw.cn/2025-09/10/content_1304142319.htm&#x27;,
+},
+{
+  id: &#x27;record-laozhang&#x27;, s: L.scree.s - 14, dx: 3, dz: 2,
+  title: &#x27;九重石海的第八天&#x27;,
+  text: &#x27;2013 年 6 月 9 日，一名 56 岁的西安驴友与同伴进山。途中他与队伍走散，独自前行。16 日，搜救人员在九重石海附近找到他，已无生命体征。家属说，他肠胃一直不好。&#x27;,
+  source: &#x27;华商报 · 2017-05-07&#x27;,
+  url: &#x27;https://news.qingdaonews.com/zonghe/2017-05/07/content_12030718.htm&#x27;,
+},
+{
+  id: &#x27;record-laobian&#x27;, s: L.east.s + 10, dx: -2, dz: 1,
+  title: &#x27;东塬的衣冠冢&#x27;,
+  text: &#x27;2008 年 6 月，一名 34 岁的西安驴友在东塬附近独自提前下撤，把共用的帐篷留给了队友。此后，再没有人见过他。亲友在东塬山顶为他立了一座衣冠冢，这是鳌太线有记载的第一起失踪。&#x27;,
+  source: &#x27;中国青年报 · 2025-07-16&#x27;,
+  url: &#x27;https://zqb.cyol.com/pc/content/202507/16/content_413710.html&#x27;,
+},
+</pre><div class="card" id="card-record-bonsai" data-tags="现有"><div class="top"><div class="idx">01</div><div class="head"><h3>盆景园的帐篷 <span class="badge b-existing">现有</span></h3><div class="meta"><span>L.bonsai.s + 15 · s≈913.3</span><span>盆景园</span></div></div></div><div class="body"><p><span class="label">核实位置</span>盆景园营地（海拔约 3150 米，距塘口约 13 公里）</p><p><span class="label">文案</span>2022 年 2 月 20 日，一名女性进山。第二天，她被发现在盆景园的一顶帐篷里，已经遇难。报道刊发时，警方仍在调查，遇难原因尚未公布。</p><p class="srcs"><span class="label">出处</span><a href="https://www.thepaper.cn/newsDetail_forward_16832689" target="_blank" rel="noopener">都市快报 · 澎湃新闻转载 · 2022-02-24</a></p><p class="srcs"><span class="label">说明</span>现有条目，文案与位置均准确；保持匿名与“死因未公布”的克制表述。</p><pre class="code" id="js-record-bonsai">{
+  id: &#x27;record-bonsai&#x27;, s: L.bonsai.s + 15, dx: 2, dz: -1,
+  title: &#x27;盆景园的帐篷&#x27;,
+  text: &#x27;2022 年 2 月 20 日，一名女性进山。第二天，她被发现在盆景园的一顶帐篷里，已经遇难。报道刊发时，警方仍在调查，遇难原因尚未公布。&#x27;,
+  source: &#x27;都市快报 · 澎湃新闻转载 · 2022-02-24&#x27;,
+  url: &#x27;https://www.thepaper.cn/newsDetail_forward_16832689&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-bonsai">复制 JS</button></div></div><div class="card" id="card-record-pack" data-tags="新增"><div class="top"><div class="idx">02</div><div class="head"><h3>大梁上的灰色背包 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.ao.s - 58 · s≈1473.4</span><span>白起庙—导航架之间（鳌山大梁）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>大梁/海拔 3000 米以上（灰色背包发现地；具体位置未公开）</p><p><span class="label">文案</span>2025 年 10 月，一名 18 岁的湖南少年独自进山后失联。搜救队在大梁附近找到他的灰色背包：叠好的零钱、速干衣、充电器和眼镜盒。截至 2026 年 1 月，他仍未被找到。</p><p class="srcs"><span class="label">出处</span><a href="https://news.ifeng.com/c/8nnpTggasYV" target="_blank" rel="noopener">极目新闻 · 2025-10-27</a></p><p class="srcs"><span class="label">说明</span>失踪而非遇难；不写姓名。背包发现日期各报道有 17/19/21 日差异，文案只写“10 月”。</p><pre class="code" id="js-record-pack">{
+  id: &#x27;record-pack&#x27;, s: L.ao.s - 58, dx: 4, dz: 2,
+  title: &#x27;大梁上的灰色背包&#x27;,
+  text: &#x27;2025 年 10 月，一名 18 岁的湖南少年独自进山后失联。搜救队在大梁附近找到他的灰色背包：叠好的零钱、速干衣、充电器和眼镜盒。截至 2026 年 1 月，他仍未被找到。&#x27;,
+  source: &#x27;极目新闻 · 2025-10-27&#x27;,
+  url: &#x27;https://news.ifeng.com/c/8nnpTggasYV&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-pack">复制 JS</button></div></div><div class="card" id="card-record-ao" data-tags="现有"><div class="top"><div class="idx">03</div><div class="head"><h3>鳌山的五名徒步者 <span class="badge b-existing">现有</span></h3><div class="meta"><span>L.ao.s - 19 · s≈1512.4</span><span>鳌山·新导航架</span></div></div></div><div class="body"><p><span class="label">核实位置</span>小鳌太/鳌山（黄柏塬 23 公里附近进山）</p><p><span class="label">文案</span>2026 年 1 月 2 日，五人绕开管护站违规进入鳌山。一人自行下山，一人获救，三人遇难。7 日，搜救人员找到最后一名坠崖失联者时，已无生命体征。</p><p class="srcs"><span class="label">出处</span><a href="https://news.cctv.cn/2026/01/08/ARTIX17ZhEuIaPKe8NqgkVxq260107.shtml" target="_blank" rel="noopener">央视新闻 · 2026-01-08</a></p><p class="srcs"><span class="label">说明</span>现有条目，准确；保留。</p><pre class="code" id="js-record-ao">{
+  id: &#x27;record-ao&#x27;, s: L.ao.s - 19, dx: -2, dz: 1,
+  title: &#x27;鳌山的五名徒步者&#x27;,
+  text: &#x27;2026 年 1 月 2 日，五人绕开管护站违规进入鳌山。一人自行下山，一人获救，三人遇难。7 日，搜救人员找到最后一名坠崖失联者时，已无生命体征。&#x27;,
+  source: &#x27;央视新闻 · 2026-01-08&#x27;,
+  url: &#x27;https://news.cctv.cn/2026/01/08/ARTIX17ZhEuIaPKe8NqgkVxq260107.shtml&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-ao">复制 JS</button></div></div><div class="card" id="card-record-dayang" data-tags="新增"><div class="top"><div class="idx">04</div><div class="head"><h3>导航架旁的脚印 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.ao.s + 14 · s≈1545.4</span><span>鳌山·新导航架东侧</span></div></div></div><div class="body"><p><span class="label">核实位置</span>鳌山导航架附近</p><p><span class="label">文案</span>2010 年 1 月 2 日，一名 48 岁的西安女驴友在穿越鳌山时脱离队伍，在导航架附近失联。搜救没有找到她。此后，太白县发布了登山管理公告。</p><p class="srcs"><span class="label">出处</span><a href="https://news.hsw.cn/system/2016/0511/379533_2.shtml" target="_blank" rel="noopener">华商网 · 2016-05-11</a></p><p class="srcs"><span class="label">说明</span>网名“大杨”；失踪至今。与 2026 年纪事相距约 33 米，避免重叠。</p><pre class="code" id="js-record-dayang">{
+  id: &#x27;record-dayang&#x27;, s: L.ao.s + 14, dx: 3, dz: -2,
+  title: &#x27;导航架旁的脚印&#x27;,
+  text: &#x27;2010 年 1 月 2 日，一名 48 岁的西安女驴友在穿越鳌山时脱离队伍，在导航架附近失联。搜救没有找到她。此后，太白县发布了登山管理公告。&#x27;,
+  source: &#x27;华商网 · 2016-05-11&#x27;,
+  url: &#x27;https://news.hsw.cn/system/2016/0511/379533_2.shtml&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-dayang">复制 JS</button></div></div><div class="card" id="card-record-2012" data-tags="新增"><div class="top"><div class="idx">05</div><div class="head"><h3>跑马梁南坡的风雪 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.meadow.s - 18 · s≈1740.0</span><span>西跑马梁（导航架东南）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>鳌山导航架—跑马梁南坡/3300 米营地一带</p><p><span class="label">文案</span>2012 年 11 月 24 日，十名驴友从鳌山南坡进山。夜里突降暴风雪，气温降到零下二十多度。回撤途中一人腿伤，队伍被困。领队下山求救，三人不幸遇难，多人冻伤。</p><p class="srcs"><span class="label">出处</span><a href="https://news.hsw.cn/system/2012/11/28/051545957.shtml" target="_blank" rel="noopener">华商网 · 西安晚报 · 2012-11-28</a></p><p class="srcs"><span class="label">说明</span>视频写“2012 年 12 月”“一笛”有误；实际 11 月 24—26 日，遇难者为两男一女。文案不写姓名，保持与现有纪事一致。</p><pre class="code" id="js-record-2012">{
+  id: &#x27;record-2012&#x27;, s: L.meadow.s - 18, dx: -2, dz: 1,
+  title: &#x27;跑马梁南坡的风雪&#x27;,
+  text: &#x27;2012 年 11 月 24 日，十名驴友从鳌山南坡进山。夜里突降暴风雪，气温降到零下二十多度。回撤途中一人腿伤，队伍被困。领队下山求救，三人不幸遇难，多人冻伤。&#x27;,
+  source: &#x27;华商网 · 西安晚报 · 2012-11-28&#x27;,
+  url: &#x27;https://news.hsw.cn/system/2012/11/28/051545957.shtml&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-2012">复制 JS</button></div></div><div class="card" id="card-record-muye" data-tags="新增"><div class="top"><div class="idx">06</div><div class="head"><h3>药王庙低处的营地 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.shrine.s + 12 · s≈1935.5</span><span>药王庙</span></div></div></div><div class="body"><p><span class="label">核实位置</span>麦秸岭发病，下撤至药王庙附近低洼处扎营</p><p><span class="label">文案</span>2011 年 4 月，一名 32 岁的俱乐部领队带队穿越鳌太。行至麦秸岭时，他因感冒引发肺水肿，下撤到药王庙附近的低洼处扎营。当晚暴雪，他在营地去世。</p><p class="srcs"><span class="label">出处</span><a href="https://10100.com/article/65551100" target="_blank" rel="noopener">10100 · 2017-05-05</a></p><p class="srcs"><span class="label">说明</span>网名“牧野”；死因是肺水肿。B 级来源，文案只保留“感冒—肺水肿—暴雪”的事实链。</p><pre class="code" id="js-record-muye">{
+  id: &#x27;record-muye&#x27;, s: L.shrine.s + 12, dx: -3, dz: 2,
+  title: &#x27;药王庙低处的营地&#x27;,
+  text: &#x27;2011 年 4 月，一名 32 岁的俱乐部领队带队穿越鳌太。行至麦秸岭时，他因感冒引发肺水肿，下撤到药王庙附近的低洼处扎营。当晚暴雪，他在营地去世。&#x27;,
+  source: &#x27;10100 · 2017-05-05&#x27;,
+  url: &#x27;https://10100.com/article/65551100&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-muye">复制 JS</button></div></div><div class="card" id="card-record-shi" data-tags="新增"><div class="top"><div class="idx">07</div><div class="head"><h3>麦秸岭的紫衣人 <span class="badge b-new">新增</span></h3><div class="meta"><span>byScenicId.wheat.s + 22 · s≈2165.5</span><span>麦秸岭</span></div></div></div><div class="body"><p><span class="label">核实位置</span>麦秸岭—水窝子营地一带（最后目击在麦秸岭山顶/水窝子水源上方）</p><p><span class="label">文案</span>2013 年 6 月，一名 34 岁的女教师与网友组队进山。她体力不支被劝下撤，途中又折返，最后被人看见是在麦秸岭到水窝子的路上。搜救多日，没有找到她。后来，一些失温的驴友说，在大雾里看见过穿紫色冲锋衣的人影。</p><p class="srcs"><span class="label">出处</span><a href="http://sports.sina.com.cn/outdoor/2013-06-20/10336275.shtml" target="_blank" rel="noopener">华商报 · 2013-06-20</a></p><p class="srcs"><span class="label">说明</span>网名“风信子飘飞”；失踪至今。“紫衣人”是失温幻觉/户外传说，不要写成灵异怪物。</p><pre class="code" id="js-record-shi">{
+  id: &#x27;record-shi&#x27;, s: byScenicId.wheat.s + 22, dx: 2, dz: -1,
+  title: &#x27;麦秸岭的紫衣人&#x27;,
+  text: &#x27;2013 年 6 月，一名 34 岁的女教师与网友组队进山。她体力不支被劝下撤，途中又折返，最后被人看见是在麦秸岭到水窝子的路上。搜救多日，没有找到她。后来，一些失温的驴友说，在大雾里看见过穿紫色冲锋衣的人影。&#x27;,
+  source: &#x27;华商报 · 2013-06-20&#x27;,
+  url: &#x27;http://sports.sina.com.cn/outdoor/2013-06-20/10336275.shtml&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-shi">复制 JS</button></div></div><div class="card" id="card-record-yellow" data-tags="新增"><div class="top"><div class="idx">08</div><div class="head"><h3>黄色帐篷 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.saddle.s - 55 · s≈3506.5</span><span>2800 营地下撤方向（营地西南侧）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>2800 营地下撤核桃坪第 4 公里处（林缘）</p><p><span class="label">文案</span>2024 年 7 月 5 日，一名 25 岁的河南青年独自重装进山，几天后失联。8 月 12 日，一名骑行博主在 2800 营地下撤核桃坪的途中，发现了路边的黄色帐篷。此前，已有人路过它。警方排除刑事案件，推测与失温有关。</p><p class="srcs"><span class="label">出处</span><a href="https://news.qq.com/rain/a/20240904A04JYG00" target="_blank" rel="noopener">新京报 · 2024-09-04</a></p><p class="srcs"><span class="label">说明</span>近年事件，不写姓名、不展示遗体细节；“此前，已有人路过它”是重点。与知足常乐纪事相距约 33 米。</p><pre class="code" id="js-record-yellow">{
+  id: &#x27;record-yellow&#x27;, s: L.saddle.s - 55, dx: -5, dz: 3,
+  title: &#x27;黄色帐篷&#x27;,
+  text: &#x27;2024 年 7 月 5 日，一名 25 岁的河南青年独自重装进山，几天后失联。8 月 12 日，一名骑行博主在 2800 营地下撤核桃坪的途中，发现了路边的黄色帐篷。此前，已有人路过它。警方排除刑事案件，推测与失温有关。&#x27;,
+  source: &#x27;新京报 · 2024-09-04&#x27;,
+  url: &#x27;https://news.qq.com/rain/a/20240904A04JYG00&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-yellow">复制 JS</button></div></div><div class="card" id="card-record-zhizu" data-tags="新增"><div class="top"><div class="idx">09</div><div class="head"><h3>2800 营地的夜 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.saddle.s - 22 · s≈3539.5</span><span>2800 营地</span></div></div></div><div class="body"><p><span class="label">核实位置</span>2800 营地</p><p><span class="label">文案</span>2015 年 9 月 26 日，一名湖北驴友在穿越鳌太时，于 2800 营地猝死。这里地势平坦、有水，常被当作最安稳的营地。安稳不等于安全。</p><p class="srcs"><span class="label">出处</span><a href="https://10100.com/article/65551100" target="_blank" rel="noopener">10100 · 2017-05-05</a></p><p class="srcs"><span class="label">说明</span>网名“知足常乐”；视频写“猝死”正确。B 级来源。</p><pre class="code" id="js-record-zhizu">{
+  id: &#x27;record-zhizu&#x27;, s: L.saddle.s - 22, dx: 2, dz: 1,
+  title: &#x27;2800 营地的夜&#x27;,
+  text: &#x27;2015 年 9 月 26 日，一名湖北驴友在穿越鳌太时，于 2800 营地猝死。这里地势平坦、有水，常被当作最安稳的营地。安稳不等于安全。&#x27;,
+  source: &#x27;10100 · 2017-05-05&#x27;,
+  url: &#x27;https://10100.com/article/65551100&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-zhizu">复制 JS</button></div></div><div class="card" id="card-record-south" data-tags="现有"><div class="top"><div class="idx">10</div><div class="head"><h3>南天门下的搜寻 <span class="badge b-existing">现有</span></h3><div class="meta"><span>byScenicId.south.s - 12 · s≈3739.9</span><span>南天门垭口</span></div></div></div><div class="body"><p><span class="label">核实位置</span>南天门下缓坡约 100 米</p><p><span class="label">文案</span>2021 年 9 月 27 日，一名徒步者腿部不适，在 2800 营地与两名同伴分开。同伴下山求援，折返时已找不到他。风雪一度中断搜救。10 月 10 日，他被发现遇难于南天门下。救援人员怀疑是失温。</p><p class="srcs"><span class="label">出处</span><a href="http://m.cnwest.com/bwyc/a/2021/10/13/20018180.html" target="_blank" rel="noopener">西部网 · 2021-10-13</a></p><p class="srcs"><span class="label">说明</span>现有条目，准确；保留。</p><pre class="code" id="js-record-south">{
+  id: &#x27;record-south&#x27;, s: byScenicId.south.s - 12, dx: 2, dz: 1,
+  title: &#x27;南天门下的搜寻&#x27;,
+  text: &#x27;2021 年 9 月 27 日，一名徒步者腿部不适，在 2800 营地与两名同伴分开。同伴下山求援，折返时已找不到他。风雪一度中断搜救。10 月 10 日，他被发现遇难于南天门下。救援人员怀疑是失温。&#x27;,
+  source: &#x27;西部网 · 2021-10-13&#x27;,
+  url: &#x27;http://m.cnwest.com/bwyc/a/2021/10/13/20018180.html&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-south">复制 JS</button></div></div><div class="card" id="card-record-tower" data-tags="新增"><div class="top"><div class="idx">11</div><div class="head"><h3>塔一与塔二之间 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.notch.s + 30 · s≈4157.0</span><span>金字塔垭口（塔一）—塔二之间</span></div></div></div><div class="body"><p><span class="label">核实位置</span>塔 1—塔 2 之间山坳（海拔 3400 米以上，南天门—金字塔段）</p><p><span class="label">文案</span>2025 年 9 月初，一男一女在鳌太线被困。男子出现严重高反，救援队找到帐篷时，他已无生命体征；同行女子守了他一天一夜后获救。救援历时六天五夜。</p><p class="srcs"><span class="label">出处</span><a href="https://m.gmw.cn/2025-09/10/content_1304142319.htm" target="_blank" rel="noopener">光明网 · 2025-09-10</a></p><p class="srcs"><span class="label">说明</span>近年事件，不写姓名；“塔 1—塔 2 之间”来自维基/自媒体，主流报道确认 9 月 3—8 日救援与男子遇难。</p><pre class="code" id="js-record-tower">{
+  id: &#x27;record-tower&#x27;, s: L.notch.s + 30, dx: 2, dz: -1,
+  title: &#x27;塔一与塔二之间&#x27;,
+  text: &#x27;2025 年 9 月初，一男一女在鳌太线被困。男子出现严重高反，救援队找到帐篷时，他已无生命体征；同行女子守了他一天一夜后获救。救援历时六天五夜。&#x27;,
+  source: &#x27;光明网 · 2025-09-10&#x27;,
+  url: &#x27;https://m.gmw.cn/2025-09/10/content_1304142319.htm&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-tower">复制 JS</button></div></div><div class="card" id="card-record-laozhang" data-tags="新增"><div class="top"><div class="idx">12</div><div class="head"><h3>九重石海的第八天 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.scree.s - 14 · s≈4869.4</span><span>九重石海</span></div></div></div><div class="body"><p><span class="label">核实位置</span>九重天/九重石海（约 3500 米）</p><p><span class="label">文案</span>2013 年 6 月 9 日，一名 56 岁的西安驴友与同伴进山。途中他与队伍走散，独自前行。16 日，搜救人员在九重石海附近找到他，已无生命体征。家属说，他肠胃一直不好。</p><p class="srcs"><span class="label">出处</span><a href="https://news.qingdaonews.com/zonghe/2017-05/07/content_12030718.htm" target="_blank" rel="noopener">华商报 · 2017-05-07</a></p><p class="srcs"><span class="label">说明</span>与施曼同日进山；死因疑为消化道疾病突发。与现有 lamp-gap 相距约 34 米。</p><pre class="code" id="js-record-laozhang">{
+  id: &#x27;record-laozhang&#x27;, s: L.scree.s - 14, dx: 3, dz: 2,
+  title: &#x27;九重石海的第八天&#x27;,
+  text: &#x27;2013 年 6 月 9 日，一名 56 岁的西安驴友与同伴进山。途中他与队伍走散，独自前行。16 日，搜救人员在九重石海附近找到他，已无生命体征。家属说，他肠胃一直不好。&#x27;,
+  source: &#x27;华商报 · 2017-05-07&#x27;,
+  url: &#x27;https://news.qingdaonews.com/zonghe/2017-05/07/content_12030718.htm&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-laozhang">复制 JS</button></div></div><div class="card" id="card-record-laobian" data-tags="新增"><div class="top"><div class="idx">13</div><div class="head"><h3>东塬的衣冠冢 <span class="badge b-new">新增</span></h3><div class="meta"><span>L.east.s + 10 · s≈5242.8</span><span>东塬</span></div></div></div><div class="body"><p><span class="label">核实位置</span>东塬附近；衣冠冢在东塬山顶</p><p><span class="label">文案</span>2008 年 6 月，一名 34 岁的西安驴友在东塬附近独自提前下撤，把共用的帐篷留给了队友。此后，再没有人见过他。亲友在东塬山顶为他立了一座衣冠冢，这是鳌太线有记载的第一起失踪。</p><p class="srcs"><span class="label">出处</span><a href="https://zqb.cyol.com/pc/content/202507/16/content_413710.html" target="_blank" rel="noopener">中国青年报 · 2025-07-16</a></p><p class="srcs"><span class="label">说明</span>网名“老边”；日期有 6 月 24/29 日两说，文案只写 6 月。</p><pre class="code" id="js-record-laobian">{
+  id: &#x27;record-laobian&#x27;, s: L.east.s + 10, dx: -2, dz: 1,
+  title: &#x27;东塬的衣冠冢&#x27;,
+  text: &#x27;2008 年 6 月，一名 34 岁的西安驴友在东塬附近独自提前下撤，把共用的帐篷留给了队友。此后，再没有人见过他。亲友在东塬山顶为他立了一座衣冠冢，这是鳌太线有记载的第一起失踪。&#x27;,
+  source: &#x27;中国青年报 · 2025-07-16&#x27;,
+  url: &#x27;https://zqb.cyol.com/pc/content/202507/16/content_413710.html&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-laobian">复制 JS</button></div></div><div class="card" id="card-record-array" data-tags="现有,修订"><div class="top"><div class="idx">14</div><div class="head"><h3>没能撑起的帐篷 <span class="badge b-existing">现有·建议修订</span></h3><div class="meta"><span>L.array.s + 19 · s≈5505.2</span><span>万仙阵（2017·五·四总纪念点）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>木文胜：九重石海—雷公庙一带；贾辉：雷公庙以东约 2 公里；杨黎平：雷公庙—跑马梁上坡石坳</p><p><span class="label">文案</span>2017 年 5 月 2 日至 3 日，暴雪中一支八人队伍有三人失联。搜救人员先后在九重石海、雷公庙和跑马梁一带找到三人，其中最后一人的帐篷已展开，却没撑起来。三人均遇难，搜救人员推测与失温有关。</p><p class="srcs"><span class="label">出处</span><a href="https://www.chinanews.com/sh/2017/05-17/8225844.shtml" target="_blank" rel="noopener">新京报 · 2017-05-17</a></p><p class="srcs"><span class="label">说明</span>位置可保留在万仙阵；建议把文案中的“万仙阵和跑马梁”改为“九重石海、雷公庙和跑马梁一带”，与核实位置一致；出处换为新京报 2017-05-17。</p><pre class="code" id="js-record-array">{
+  id: &#x27;record-array&#x27;, s: L.array.s + 19, dx: -2, dz: -1,
+  title: &#x27;没能撑起的帐篷&#x27;,
+  text: &#x27;2017 年 5 月 2 日至 3 日，暴雪中一支八人队伍有三人失联。搜救人员先后在九重石海、雷公庙和跑马梁一带找到三人，其中最后一人的帐篷已展开，却没撑起来。三人均遇难，搜救人员推测与失温有关。&#x27;,
+  source: &#x27;新京报 · 2017-05-17&#x27;,
+  url: &#x27;https://www.chinanews.com/sh/2017/05-17/8225844.shtml&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-array">复制 JS</button></div></div><div class="card" id="card-record-zhangxiaoxin" data-tags="前史"><div class="top"><div class="idx">15</div><div class="head"><h3>南坡的探路者 <span class="badge b-pre">前史·可选</span></h3><div class="meta"><span>L.lake.s + 18 · s≈6266.7</span><span>大爷海—拔仙台（前史点位，非事故坐标）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>太白山南坡，周至县厚畛子—铁甲树—寨堡峰一带</p><p><span class="label">文案</span>2001 年 7 月，一名 20 岁的南开大学学生在太白山南坡探路时坠崖。七名大学生的暑期旅行，最后只回去了六个人。</p><p class="srcs"><span class="label">出处</span><a href="http://edu.sina.com.cn/l/2001-08-02/13139.html" target="_blank" rel="noopener">人民日报 · 华商报 · 2001-08-02</a></p><p class="srcs"><span class="label">说明</span>视频写“2002 年 7 月”有误，应为 2001 年；属太白山南坡事故，不是经典鳌太穿越。建议作为“前史”放在大爷海/拔仙台，或山下纪念馆。</p><pre class="code" id="js-record-zhangxiaoxin">{
+  id: &#x27;record-zhangxiaoxin&#x27;, s: L.lake.s + 18, dx: 4, dz: -2,
+  title: &#x27;南坡的探路者&#x27;,
+  text: &#x27;2001 年 7 月，一名 20 岁的南开大学学生在太白山南坡探路时坠崖。七名大学生的暑期旅行，最后只回去了六个人。&#x27;,
+  source: &#x27;人民日报 · 华商报 · 2001-08-02&#x27;,
+  url: &#x27;http://edu.sina.com.cn/l/2001-08-02/13139.html&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-zhangxiaoxin">复制 JS</button></div></div><div class="card" id="card-record-huazhengrong" data-tags="前史"><div class="top"><div class="idx">16</div><div class="head"><h3>石海北梁顶的日志 <span class="badge b-pre">前史·可选</span></h3><div class="meta"><span>L.summit.s - 12 · s≈6303.3</span><span>拔仙台（前史点位，非事故坐标）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>太白山南坡，铁甲树—玉皇池—石海北梁顶/二爷海附近</p><p><span class="label">文案</span>2002 年 5 月，一名 26 岁的上海驴友独自从铁甲树进山。暴风雪中，他放下背包探路，在一本小黄本上写下最后的字句。搜救队找了五天五夜，在海拔 3600 多米的石海找到他。</p><p class="srcs"><span class="label">出处</span><a href="https://m.douban.com/group/topic/76523680" target="_blank" rel="noopener">华商报 · 2002（豆瓣转帖）</a></p><p class="srcs"><span class="label">说明</span>“脚卡石缝”是后续概括；早期报道为暴风雪迷路、弃包、冻饿身亡。属太白山南坡前史。</p><pre class="code" id="js-record-huazhengrong">{
+  id: &#x27;record-huazhengrong&#x27;, s: L.summit.s - 12, dx: -3, dz: 2,
+  title: &#x27;石海北梁顶的日志&#x27;,
+  text: &#x27;2002 年 5 月，一名 26 岁的上海驴友独自从铁甲树进山。暴风雪中，他放下背包探路，在一本小黄本上写下最后的字句。搜救队找了五天五夜，在海拔 3600 多米的石海找到他。&#x27;,
+  source: &#x27;华商报 · 2002（豆瓣转帖）&#x27;,
+  url: &#x27;https://m.douban.com/group/topic/76523680&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-huazhengrong">复制 JS</button></div></div><div class="card" id="card-record-1992" data-tags="前史"><div class="top"><div class="idx">17</div><div class="head"><h3>拔仙台南侧的两串脚印 <span class="badge b-pre">前史·可选</span></h3><div class="meta"><span>L.summit.s + 12 · s≈6327.3</span><span>拔仙台（前史点位，非事故坐标）</span></div></div></div><div class="body"><p><span class="label">核实位置</span>太白山拔仙台—南坡（黑河上游、将军石一带）</p><p><span class="label">文案</span>1992 年 5 月，八名年轻人在太白山迷路。一人坠亡，两人失踪。失踪的是一对情侣，他们选择原路返回，从此没有走出太白山。这是太白山有明确记载的第一次山难。</p><p class="srcs"><span class="label">出处</span><a href="https://zh.wikipedia.org/zh-cn/%E9%B3%8C%E5%A4%AA%E7%BA%BF" target="_blank" rel="noopener">维基百科《鳌太线》· 引《陕西日报》</a></p><p class="srcs"><span class="label">说明</span>1 死 2 失踪 1 伤；訾怀宇、赵燕失踪，郁辉坠亡。非鳌太穿越前史。</p><pre class="code" id="js-record-1992">{
+  id: &#x27;record-1992&#x27;, s: L.summit.s + 12, dx: 3, dz: -2,
+  title: &#x27;拔仙台南侧的两串脚印&#x27;,
+  text: &#x27;1992 年 5 月，八名年轻人在太白山迷路。一人坠亡，两人失踪。失踪的是一对情侣，他们选择原路返回，从此没有走出太白山。这是太白山有明确记载的第一次山难。&#x27;,
+  source: &#x27;维基百科《鳌太线》· 引《陕西日报》&#x27;,
+  url: &#x27;https://zh.wikipedia.org/zh-cn/%E9%B3%8C%E5%A4%AA%E7%BA%BF&#x27;,
+}</pre><button class="copy-btn" data-copy="js-record-1992">复制 JS</button></div></div></section><section id="surv"><h2><span class="num">05</span>生还彩蛋（可选，不要放进山难纪事）</h2><p class="lead">生还故事适合做独立“生还者档案”或环境痕迹，避免与遇难/失踪叙事混淆。</p><div class="card" data-tags="生还"><div class="top"><div class="idx">✦</div><div class="head"><h3>六个压扁的气罐 <span class="badge b-surv">生还彩蛋</span></h3><div class="meta"><span>L.beacon.s - 12 · s≈1439.6</span><span>老导航架西侧</span></div></div></div><div class="body"><p><span class="label">核实位置</span>鳌山大梁石庙（海拔约 3400 米）—小苏沟/将军潭</p><p><span class="label">文案</span>2009 年 1 月，一名 30 岁的西安驴友在石庙附近走失。四天后，他自己走出了山。背包里六个压扁的气罐，替他挡了一次坠落。</p><p class="srcs"><span class="label">出处</span><a href="https://www.doyouhike.net/topic/339446" target="_blank" rel="noopener">西安晚报 · 2009-01-09</a></p><p class="srcs"><span class="label">说明</span>生还故事；不要放进 INCIDENTS（山难纪事），建议做成独立的“生还者档案”或环境痕迹。</p></div></div><div class="card" data-tags="生还"><div class="top"><div class="idx">✦</div><div class="head"><h3>粉红色的旗 <span class="badge b-surv">生还彩蛋</span></h3><div class="meta"><span>byScenicId.rib2.s + 10 · s≈3059.8</span><span>梁二</span></div></div></div><div class="body"><p><span class="label">核实位置</span>飞机梁梁一—梁二之间（梁二）</p><p><span class="label">文案</span>2012 年 9 月，一名北京女孩在飞机梁掉队，独自扎营五天。她把粉红色 T 恤绑在手杖上，插在石缝里当旗。第五天，一支路过的队伍看见了她。</p><p class="srcs"><span class="label">出处</span><a href="http://www.cnoutdoor.com/?action-viewnews-itemid-263957" target="_blank" rel="noopener">北京晨报 · 2012-09-18</a></p><p class="srcs"><span class="label">说明</span>生还故事；可做“原地扎营/等待救援”的生存教学彩蛋，不要放进山难纪事。</p></div></div></section><section id="copy"><h2><span class="num">06</span>文案备选：碑文 / 物品 / 选择</h2><p class="lead">用于纪念点、物品描述、失温幻觉与道德选择。可直接取用或改写。</p><div class="ideas"><div class="copyblock"><div class="k">飞机梁纪念碑 · 碑文</div><div class="t" id="copy-0">正面：鳌山·太白遇难山友纪念碑
+背面：山无陵，与天阙</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-0">复制</button></div></div><div class="copyblock"><div class="k">飞机梁纪念碑 · 旁白</div><div class="t" id="copy-1">石头垒得很高，缝隙里塞着酒瓶和烟盒。风从碑面刮过，字迹被磨浅了，但没有磨掉。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-1">复制</button></div></div><div class="copyblock"><div class="k">飞机梁纪念碑 · 交互</div><div class="t" id="copy-2">【放一块石头】【默哀】【离开】
+没有奖励，只有一段安静的时间。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-2">复制</button></div></div><div class="copyblock"><div class="k">紫衣人 · 触发</div><div class="t" id="copy-3">雾里有一个穿紫色冲锋衣的背影，朝你招了招手。你想起施曼失踪时，穿的也是紫色。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-3">复制</button></div></div><div class="copyblock"><div class="k">紫衣人 · 选择</div><div class="t" id="copy-4">【跟上去】→ 失温幻觉：屏幕发白，脚步不受控地走向悬崖；系统警告并强制停步。
+【停下取暖】→ 背影消失。提示：失温会产生幻觉，先保暖。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-4">复制</button></div></div><div class="copyblock"><div class="k">紫衣人 · 旁白</div><div class="t" id="copy-5">那不是她。那是你的体温在骗你。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-5">复制</button></div></div><div class="copyblock"><div class="k">黄色帐篷 · 物品描述</div><div class="t" id="copy-6">路边有一顶黄色帐篷。拉链是拉开的。你想起山下那张协查通报。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-6">复制</button></div></div><div class="copyblock"><div class="k">黄色帐篷 · 选择</div><div class="t" id="copy-7">【报警】【离开】
+报警：记下位置，继续下山；四个小时后，救援队的电话接通了。
+离开：你走了。帐篷在后视镜里越来越小。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-7">复制</button></div></div><div class="copyblock"><div class="k">黄色帐篷 · 旁白</div><div class="t" id="copy-8">此前，已有人路过它。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-8">复制</button></div></div><div class="copyblock"><div class="k">吴飞龙 · 物品描述</div><div class="t" id="copy-9">保温杯里的水还是满的。它已经凉了。杯盖上有一圈牙印。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-9">复制</button></div></div><div class="copyblock"><div class="k">星芽 · 物品描述</div><div class="t" id="copy-10">炉子还支着，锅里的水冻成了冰。手机屏幕停在 05:32：进山中……有事情留言。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-10">复制</button></div></div><div class="copyblock"><div class="k">老边 · 物品描述</div><div class="t" id="copy-11">雨衣叠得很整齐，旁边是一把组合工具刀。东塬的风把塑料布吹得哗哗响。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-11">复制</button></div></div><div class="copyblock"><div class="k">2017 五·四 · 旁白</div><div class="t" id="copy-12">雪把九重石海的石头盖成一片白。有人在前面跪下来，喊一个人的名字。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-12">复制</button></div></div><div class="copyblock"><div class="k">2012 暴风雪 · 旁白</div><div class="t" id="copy-13">雪没过膝盖。十个人挤在导航架下，有人腿伤，有人失温。领队下山求救，三个人没有等到天亮。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-13">复制</button></div></div><div class="copyblock"><div class="k">大杨 · 旁白</div><div class="t" id="copy-14">导航架的铁架在风里响。她走在队伍最前面。后来，没有人再见过她。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-14">复制</button></div></div><div class="copyblock"><div class="k">牧野 · 旁白</div><div class="t" id="copy-15">药王庙的低洼处，风比别处小一点。他以为只是感冒。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-15">复制</button></div></div><div class="copyblock"><div class="k">老张 · 旁白</div><div class="t" id="copy-16">九重石海的石头一块比一块大。第八天，人们在这里找到了他。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-16">复制</button></div></div><div class="copyblock"><div class="k">知足常乐 · 旁白</div><div class="t" id="copy-17">2800 营地的草甸很平，水声很近。有人在夜里睡下，再也没有醒来。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-17">复制</button></div></div><div class="copyblock"><div class="k">韦志佳 · 旁白</div><div class="t" id="copy-18">塔一与塔二之间，雨下了六天五夜。帐篷里，一个人守着另一个人。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-18">复制</button></div></div><div class="copyblock"><div class="k">湖南 18 岁 · 物品描述</div><div class="t" id="copy-19">灰色背包，拉链完好。里面是叠得整整齐齐的零钱，五块、十块、五十块。还有一件速干衣、一个充电器、一个眼镜盒。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-19">复制</button></div></div><div class="copyblock"><div class="k">施曼 · 旁白</div><div class="t" id="copy-20">她穿着紫色冲锋衣，说一定要走到水窝子再扎营。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-20">复制</button></div></div><div class="copyblock"><div class="k">1992 · 旁白</div><div class="t" id="copy-21">他们选择原路返回。那是看起来更安全的一条路。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-21">复制</button></div></div><div class="copyblock"><div class="k">华峥嵘 · 旁白</div><div class="t" id="copy-22">小黄本上的字迹越来越淡：“我不知道我会怎样……爸妈你们保重。”</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-22">复制</button></div></div><div class="copyblock"><div class="k">张小新 · 旁白</div><div class="t" id="copy-23">他穿着足球鞋，走在队伍最前面探路。雨后的岩壁很滑。</div><div style="margin-top:8px"><button class="copy-btn" data-copy="copy-23">复制</button></div></div></div></section><section id="notes"><h2><span class="num">07</span>落地注意</h2><ul class="note-list"><li>所有 s 值已按 public/shared/mountain.js 的实际里程计算；与现有故事/痕迹/纪事的最小间距均大于 14 米（nearNarrativeNode 默认范围 14）。</li><li>新增条目沿用现有格式：kind: &#x27;memorialStone&#x27;、story: null 由 .map 自动补上；每条必须有 source 与 http(s) url。</li><li>如果把这些条目加进 INCIDENTS，scripts/v13/test-rules.mjs 的 M6-记录 断言（INCIDENTS.length === 4、clues.length === 4、memorialized.length === 4、stats.clues === 4）需要改为新数量或动态数量。</li><li>public/js/hud-v13.js 的空状态文案“沿途有四处山难纪事……”是硬编码；docs/tests/v14/regression/narrative-audio.txt 也记录了这句话，需同步更新为动态数量或“多处”。</li><li>保持现有克制风格：不写遗体细节、不写真实姓名（近年事件尤其）、不设奖励、不做“搜刮”。</li><li>前史 3 条（1992/2001/2002）不在经典鳌太主脊；建议放在大爷海/拔仙台作为“太白山前史”，或单独做山下纪念馆，不混入主路线遇难点。</li><li>生还点位（大白鲨/果果）不要放进山难纪事；可做独立“生还者档案”或环境痕迹，避免与“遇难”叙事混淆。</li></ul><h3 style="font-size:16px;margin:22px 0 8px">补充点位（视频未标注/非主路线）</h3><div class="table-wrap"><table><thead><tr><th>时间</th><th>人物/队伍</th><th>核实位置</th><th>结果</th><th>建议落点</th><th>文案方向</th></tr></thead><tbody><tr><td>2010-06</td><td>两名当地药农</td><td>万仙阵附近</td><td>1 人失温死亡，1 人获救</td><td>万仙阵</td><td>可做“药农的草药篓”环境痕迹</td></tr><tr><td>2013-08</td><td>“我行我素”（38 岁）</td><td>2800 营地</td><td>失踪</td><td>2800 营地</td><td>寻人启事；可与知足常乐/马凤圆错开</td></tr><tr><td>2013-09</td><td>杨某（27 岁）</td><td>金字塔垭口</td><td>失温死亡</td><td>金字塔垭口</td><td>塔一/金字塔前的短碑</td></tr><tr><td>2014-09</td><td>江西籍驴友</td><td>药王庙附近</td><td>失温死亡</td><td>药王庙</td><td>与牧野共用“药王庙低处”叙事带</td></tr><tr><td>2015-09</td><td>湖北女山友</td><td>大石河营地</td><td>失温死亡</td><td>东塬（大石河营地）</td><td>与老边衣冠冢分开摆放</td></tr><tr><td>2017-10</td><td>无名遗体（蓝色冲锋衣）</td><td>万仙阵附近石缝</td><td>死亡（身份不明）</td><td>万仙阵</td><td>“无名者，也值得一块碑”</td></tr><tr><td>2020-09</td><td>四川籍 19 岁男子</td><td>西桦沟</td><td>死亡</td><td>不在当前主路线</td><td>可做山下档案/新闻剪报</td></tr><tr><td>2023-09/11</td><td>余姓男子（45 岁）</td><td>2800 营地附近</td><td>失温死亡</td><td>2800 营地</td><td>与知足常乐/马凤圆错开，避免密集</td></tr></tbody></table></div></section><footer><div class="wrap"><p><strong>说明：</strong>本页是游戏落点与文案建议，不是事故坐标；文案沿用现有“匿名、克制、只写事实”的风格。真实姓名只放在独立档案/名录，不放进 <code>INCIDENTS.text</code>。鳌太线自 2018 年起禁止穿越，请勿模仿。</p><p>整理日期 2026-12-28 · 素材文件：<code>docs/aotai-accidents/鳌太线遇难点位与文案.md</code> / <code>docs/aotai-accidents/鳌太线遇难点位与文案.json</code> · 对齐：<code>public/shared/sites.js</code> 的 <code>INCIDENTS</code></p></div></footer></main><script>
+(function(){
+  const cards = Array.from(document.querySelectorAll('.card'));
+  const chips = Array.from(document.querySelectorAll('.chip-btn'));
+  const search = document.getElementById('search');
+  let active = '全部';
+  function apply(){
+    const q = (search?.value || '').trim().toLowerCase();
+    cards.forEach(c=>{
+      const tags = (c.dataset.tags||'').split(',');
+      const okTag = active === '全部' || tags.includes(active);
+      const okQ = !q || c.textContent.toLowerCase().includes(q);
+      c.classList.toggle('hidden', !(okTag && okQ));
+    });
+  }
+  chips.forEach(ch=>ch.addEventListener('click',()=>{
+    active = ch.dataset.filter;
+    chips.forEach(x=>x.classList.toggle('active', x===ch));
+    apply();
+  }));
+  if(search) search.addEventListener('input', apply);
+  function copyText(text, btn){
+    const done = ()=>{ if(!btn) return; const old=btn.textContent; btn.textContent='已复制'; btn.classList.add('ok'); setTimeout(()=>{btn.textContent=old; btn.classList.remove('ok');}, 1200); };
+    if(navigator.clipboard && window.isSecureContext){
+      navigator.clipboard.writeText(text).then(done).catch(()=>fallback(text, done));
+    } else fallback(text, done);
+  }
+  function fallback(text, done){
+    const ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); done(); }catch(e){}
+    document.body.removeChild(ta);
+  }
+  const copyAll = document.getElementById('copy-all');
+  if(copyAll) copyAll.addEventListener('click',()=>{
+    const el = document.getElementById('js-all-new');
+    if(el) copyText(el.textContent, copyAll);
+  });
+  document.querySelectorAll('[data-copy]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const el=document.getElementById(btn.dataset.copy);
+      if(el) copyText(el.textContent, btn);
+    });
+  });
+  apply();
+})();
+</script></body></html>

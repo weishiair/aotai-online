@@ -1,10 +1,7 @@
 import * as THREE from 'three';
-import { MODES } from '/shared/catalog.js';
-import { encounterYaw, walkingPoint } from '/shared/encounters.js';
 import { bootPrints, footprintMatrix } from './footprints.js';
-import { aiVisibility, placeHikerBubble } from './ai-visibility.js';
 import { groundY } from './relief.js';
-import { HUMAN_SCALE, createHiker, animateHiker, showBubble, setCamping } from './player.js';
+import { HUMAN_SCALE } from './player.js';
 import { makeTextSprite } from './sprites.js';
 import { distance, fork } from '/shared/progress.js';
 import { routePointByDist, RIDGE_START, DESCENT_START } from '/shared/mountain.js';
@@ -20,20 +17,13 @@ export function equip(h, tool) {
   h.cartridge.visible = tool === 'stove';
   for (const arm of h.arms) arm.stick.scale.x = arm.stick.scale.z = tool === 'poles' ? 1.75 : 1;
 }
-export function field(scene, camera, surface = groundY) {
-  let currentEvent, firstFrame;
-  // One reusable model for the four story states.
-  const guest = createHiker('#dc9233', '徒步者', 'light');
-  guest.surface = surface;
-  guest.tag.visible = false;
-  showBubble(guest, '干粮吃完了，能分我一点吗？');
-  guest.root.name = 'story-guest';
+export function field(scene, surface = groundY) {
   const lamp = new THREE.PointLight(0xffcc72, 0, 18);
   // One beam shared by the waiting and departing night hiker. Its only
   // visible emitter is the small lens attached to the animated hood.
   const beam = new THREE.SpotLight(0xffebbf, 0, 7, .41, .78, 1.5);
   beam.name = 'hiker-headlamp';
-  scene.add(guest.root, lamp, beam, beam.target);
+  scene.add(lamp, beam, beam.target);
   function aimBeam(h) {
     if (!h) { beam.intensity = 0; return; }
     h.headlamp.getWorldPosition(beam.position);
@@ -154,7 +144,7 @@ export function field(scene, camera, surface = groundY) {
       placeFootprint(prev, prev.x, prev.z, dx, dz, side, t);
     }
   }
-  function update(a, e, remotes, t, dt, simSec, departingLight, isNight, actor) {
+  function update(a, e, remotes, t, dt, departingLight, actor) {
     stones.visible = a.mode === 'roam';
     forkSign.visible = a.nav && distance(a.pos, p) < 42;
     descentSign.visible = a.nav && distance(a.pos, q) < 52;
@@ -188,41 +178,14 @@ export function field(scene, camera, surface = groundY) {
       });
       ink.needsUpdate = tracks.instanceMatrix.needsUpdate = true;
     }
-    guest.root.visible = !!e && !e.done && e.kind !== 'sun';
     aimBeam(departingLight);
     lamp.intensity = e?.kind === 'sun' ? 90 : 0;
     if (e?.kind === 'sun') lamp.position.set(a.pos.x, groundY(a.pos.x, a.pos.z) + 5, a.pos.z);
-    if (!guest.root.visible) return;
-    const velocity = e.velocity ?? MODES[a.mode].pace * .32;
-    const loc = e.walking ? walkingPoint({ ...e, velocity, start: e.startSim * 1000 }, simSec * 1000) : e;
-    guest.root.position.set(loc.x, surface(loc.x, loc.z), loc.z);
-    guest.root.rotation.y = encounterYaw(loc, velocity);
-    setCamping(guest, e.kind === 'tent');
-    if (currentEvent !== e.id) {
-      currentEvent = e.id;
-      firstFrame = t;
-    }
-    const arrival = THREE.MathUtils.smoothstep(t - firstFrame, 0, .85);
-    const range = distance(a.pos, loc);
-    const alpha = aiVisibility(guest, range, arrival);
-    if (!alpha) return;
-    const bubble = guest.bubble.sprite;
-    bubble.visible = !e.walking && e.kind !== 'tent' && range < 36;
-    if (bubble.visible) {
-      placeHikerBubble(guest, camera, 208);
-      bubble.material.opacity *= 1 - THREE.MathUtils.smoothstep(range, 24, 36);
-    }
-    guest.headlamp.visible = isNight && e.kind === 'light';
-    guest.headlamp.material.emissiveIntensity = 2.4;
-    guest.fatigue = e.walking ? 35 : 100;
-    animateHiker(guest, dt, e.walking ? Math.abs(velocity) : 0);
-    if (guest.headlamp.visible) aimBeam(guest);
   }
   return {
     update,
     signs,
     reset() {
-      currentEvent = null;
       prints.length = 0;
       last.clear();
     },

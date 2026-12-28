@@ -318,7 +318,7 @@ function starPath(g, x, y, r) {
   }
   g.closePath();
 }
-function textOnPill(g, text, x, y, { bg = 'rgba(4,16,28,0.82)', border = 'rgba(225,236,246,0.25)', color = '#eef5fa', size = 11, weight = 500, padX = 6, padY = 3 } = {}) {
+function textOnPill(g, text, x, y, { bg = 'rgba(14,18,22,0.86)', border = 'rgba(242,245,247,0.22)', color = '#f2f5f7', size = 11, weight = 600, padX = 6, padY = 3 } = {}) {
   g.save();
   g.font = fontStr(size, weight);
   const tw = g.measureText(text).width;
@@ -365,6 +365,7 @@ export class MapView {
     this._selectedId = null;
     this._pendingMark = null;
     this._localMarks = [];
+    this._incidentHits = [];
     this._localSeq = 0;
     this._pointers = new Map();
     this._drag = null;
@@ -1264,7 +1265,19 @@ export class MapView {
     }
     const hit = this._hitTestPlayer(x, y, w, h);
     if (hit === '__self__') { this.locateSelf(); return; }
-    if (hit != null) this.selectPlayer(hit, { source: 'map' });
+    if (hit != null) { this.selectPlayer(hit, { source: 'map' }); return; }
+    // 使用本帧避让后的标题范围。全图上相邻纪念石会靠得很近，选最近的菱形。
+    let nearest = null, distance = 15;
+    for (const marker of this._incidentHits) {
+      const box = marker.label;
+      if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+        this.options.onReadIncident?.(marker.id);
+        return;
+      }
+      const d = Math.hypot(marker.x - x, marker.y - y);
+      if (d < distance) { nearest = marker; distance = d; }
+    }
+    if (nearest) this.options.onReadIncident?.(nearest.id);
   }
 
   _markerLayout(ctx, w, h) {
@@ -1693,18 +1706,20 @@ export class MapView {
   }
 
   _paintBackground(g, w, h) {
+    // 漫漫长夜风格：冷雪炭灰手绘勘测底图（去深蓝渐变）
     const bg = g.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#0a2338');
-    bg.addColorStop(0.5, '#0a1d30');
-    bg.addColorStop(1, '#06131f');
+    bg.addColorStop(0, '#cfd6db');
+    bg.addColorStop(0.5, '#c6ced4');
+    bg.addColorStop(1, '#bcc5cc');
     g.fillStyle = bg;
     g.fillRect(0, 0, w, h);
-    const tile=this._relief, view=this._view;
+    const tile = this._relief, view = this._view;
     if (tile?.complete && tile.naturalWidth) {
       g.save();
-      g.globalAlpha=.82;
-      const p=worldToMap(-WORLD_W/2,-WORLD_D/2,view,w,h);
-      g.drawImage(tile,p.x,p.y,WORLD_W*view.scale,WORLD_D*view.scale);
+      g.globalAlpha = 0.34;
+      g.filter = 'grayscale(100%) contrast(134%)';
+      const p = worldToMap(-WORLD_W / 2, -WORLD_D / 2, view, w, h);
+      g.drawImage(tile, p.x, p.y, WORLD_W * view.scale, WORLD_D * view.scale);
       g.restore();
     }
   }
@@ -1722,14 +1737,14 @@ export class MapView {
     for (let x = x0; x <= right; x += step) {
       const sx = Math.round(worldToMap(x, view.cz, view, w, h).x) + 0.5;
       const major = Math.round(x / step) % 5 === 0;
-      g.strokeStyle = major ? 'rgba(165,210,240,0.10)' : 'rgba(165,210,240,0.05)';
+      g.strokeStyle = major ? 'rgba(18,24,28,0.12)' : 'rgba(18,24,28,0.05)';
       g.beginPath(); g.moveTo(sx, 0); g.lineTo(sx, h); g.stroke();
     }
     const z0 = Math.floor(top / step) * step;
     for (let z = z0; z <= bottom; z += step) {
       const sy = Math.round(worldToMap(view.cx, z, view, w, h).y) + 0.5;
       const major = Math.round(z / step) % 5 === 0;
-      g.strokeStyle = major ? 'rgba(165,210,240,0.10)' : 'rgba(165,210,240,0.05)';
+      g.strokeStyle = major ? 'rgba(18,24,28,0.12)' : 'rgba(18,24,28,0.05)';
       g.beginPath(); g.moveTo(0, sy); g.lineTo(w, sy); g.stroke();
     }
     g.restore();
@@ -1747,30 +1762,28 @@ export class MapView {
   _paintRoute(g, toMap, view) {
     g.save();
     this._routePath(g, toMap, ROUTE_SAMPLES);
-    g.strokeStyle = 'rgba(255,201,143,0.13)'; g.lineWidth = Math.max(8, Math.min(16, 3 + view.scale * 14)); g.stroke();
+    g.strokeStyle = 'rgba(242,245,247,0.48)'; g.lineWidth = 6.2; g.stroke();
     this._routePath(g, toMap, ROUTE_SAMPLES);
-    g.strokeStyle = 'rgba(3,12,22,0.92)'; g.lineWidth = 7.5; g.stroke();
-    this._routePath(g, toMap, ROUTE_SAMPLES);
-    g.strokeStyle = '#ffc98f'; g.lineWidth = 3.2; g.stroke();
-    this._routePath(g, toMap, ROUTE_SAMPLES);
-    g.strokeStyle = 'rgba(255,245,225,0.62)'; g.lineWidth = 1; g.stroke();
-    // The final descent after 拔仙台 is a separate leg. Solid teal contrasts with dashed forks.
-    this._routePath(g,toMap,ROUTE_SAMPLES.slice(ROUTE_SAMPLES.findIndex(p=>p[3]>=byId.summit.s)));
-    g.strokeStyle='#83e3cd';g.lineWidth=3.3;g.stroke();
-    // 起点 / 终点刻度
+    g.strokeStyle = '#14191e'; g.lineWidth = 3.0; g.stroke();
+    // 拔仙台后下撤段以深青灰实线区分
+    this._routePath(g, toMap, ROUTE_SAMPLES.slice(ROUTE_SAMPLES.findIndex(p => p[3] >= byId.summit.s)));
+    g.strokeStyle = '#255c73'; g.lineWidth = 3.2; g.stroke();
+    // 起点 / 终点与拔仙台主峰刻度
     const a = toMap(ROUTE_SAMPLES[0][0], ROUTE_SAMPLES[0][2]);
     const b = toMap(ROUTE_SAMPLES[ROUTE_SAMPLES.length - 1][0], ROUTE_SAMPLES[ROUTE_SAMPLES.length - 1][2]);
-    g.fillStyle = '#ffc98f'; g.strokeStyle = '#04121f'; g.lineWidth = 1.5;
-    for (const p of [a, b]) { g.beginPath(); g.arc(p.x, p.y, 4.2, 0, Math.PI * 2); g.fill(); g.stroke(); }
+    g.fillStyle = '#14191e'; g.strokeStyle = '#f2f5f7'; g.lineWidth = 1.6;
+    for (const p of [a, b]) { g.beginPath(); g.arc(p.x, p.y, 4.4, 0, Math.PI * 2); g.fill(); g.stroke(); }
+    const sum = toMap(byId.summit.x, byId.summit.z);
+    g.fillStyle = '#d43b3b'; g.beginPath(); g.arc(sum.x, sum.y, 5, 0, Math.PI * 2); g.fill(); g.stroke();
     g.restore();
   }
 
   _paintFork(g, toMap) {
     g.save();
-    for (const line of [fork,descentFork]) {
+    for (const line of [fork, descentFork]) {
       this._routePath(g, toMap, line);
-      g.strokeStyle = 'rgba(3,12,22,0.85)'; g.lineWidth = 5.5; g.stroke();
-      g.strokeStyle = '#8fdcff'; g.lineWidth = 2.3; g.setLineDash([7, 6]); g.stroke();
+      g.strokeStyle = 'rgba(242,245,247,0.52)'; g.lineWidth = 4.4; g.stroke();
+      g.strokeStyle = '#3a4c59'; g.lineWidth = 2.0; g.setLineDash([7, 5]); g.stroke();
       g.setLineDash([]);
     }
     g.restore();
@@ -1882,20 +1895,39 @@ export class MapView {
     const j = journal && typeof journal === 'object' ? journal : {};
     const known = new Set();
     for (const key of ['clues', 'reported', 'memorialized']) if (Array.isArray(j[key])) for (const id of j[key]) known.add(String(id));
-    // 已发现的叙事线索：金色星标 + 标题；未发现的不显示。
+    this._incidentHits.length = 0;
+    const overview = this._view.scale < .22;
+    // 只有调查过的纪事和线索才显示。
     for (const n of CLUE_NODES) {
-      if (!known.has(String(n.id))) continue;
+      if (!known.has(n.id) && !ctx?.archive?.has(n.id)) continue;
       const p = toMap(n.x, n.z);
       if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
       g.save();
       g.shadowColor = 'rgba(255,214,120,0.85)'; g.shadowBlur = 10;
-      starPath(g, p.x, p.y, 6.4); g.fillStyle = '#ffe08a'; g.fill();
+      const incident = n.source ? { id: n.id, x: p.x, y: p.y } : null;
+      if (incident) {
+        // 总览时把纪念石提到路线旁，给营地与山峰图标留出位置。
+        if (overview) {
+          incident.y -= 16;
+          g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x, incident.y);
+          g.strokeStyle = 'rgba(255,224,138,.65)'; g.lineWidth = 1; g.stroke();
+          p.y = incident.y;
+        }
+        this._incidentHits.push(incident);
+        g.beginPath();
+        g.moveTo(p.x, p.y - 7); g.lineTo(p.x + 5, p.y);
+        g.lineTo(p.x, p.y + 7); g.lineTo(p.x - 5, p.y); g.closePath();
+      } else {
+        starPath(g, p.x, p.y, 6.4);
+      }
+      g.fillStyle = '#ffe08a'; g.fill();
       g.shadowBlur = 0; g.lineWidth = 1.2; g.strokeStyle = 'rgba(54,36,6,0.9)'; g.stroke();
       g.restore();
+      if (incident && overview && ctx.archive?.size > 3) continue;
       labelItems.push({
         id: `story:${n.id}`, text: n.title, x: p.x + 10, y: p.y - 11, align: 'left', priority: 60,
         fontSize: 11, fontWeight: 600, color: '#ffe6a8', kind: 'story', pill: true, fill: 'rgba(48,36,10,0.82)', border: 'rgba(255,224,138,0.45)', padX: 6,
-        anchor: { x: p.x, y: p.y }, leader: true, data: { nodeId: n.id },
+        anchor: { x: p.x, y: p.y }, leader: true, data: { nodeId: n.id }, incident,
       });
     }
     // 环境痕迹：始终是小点；若已调查则加亮环。
@@ -2279,6 +2311,7 @@ export class MapView {
     for (const L of placed.values()) {
       const it = L.data;
       if (L.overflow && it.priority<80) continue;
+      if (it.incident) it.incident.label = { left: L.left, right: L.right, top: L.top, bottom: L.bottom };
       // 引线：标签被错位时从锚点连到标签框最近处
       if (it.leader && it.anchor && (it.kind==='player' || L.dx || L.dy || it.pill)) {
         const nx = clamp(it.anchor.x, L.left, L.right), ny = clamp(it.anchor.y, L.top, L.bottom);

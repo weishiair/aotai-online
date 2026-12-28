@@ -116,18 +116,93 @@ try {
   console.log('PASS night beam, donation and daylight cutoff');
   await tab.close();
 
+  // Use the actual long press on narrow touch screens and Q on desktop.
+  for (const mobile of [false, true]) {
+    const page = await open(browser, {
+      mobile,
+      width: mobile ? 390 : 1280,
+      height: mobile ? 844 : 720,
+      quality: '0',
+    });
+    await start(page, { mode: 'trek', wait: 600 });
+    await page.waitForFunction(() => game.remotes.get('bot-0')?.hiker.root.visible);
+    if (mobile) {
+      const session = await page.context().newCDPSession(page);
+      const button = await page.locator('#helpBtn').boundingBox();
+      const touchPoints = [{ x: button.x + button.width / 2, y: button.y + button.height / 2, id: 1 }];
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await page.waitForSelector('#helpPhraseMenu');
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
+      await page.tap('[data-help-kind="route"]');
+    } else {
+      await page.keyboard.down('q');
+      await page.waitForSelector('#helpPhraseMenu');
+      await page.keyboard.up('q');
+      await page.keyboard.press('5');
+    }
+    await page.waitForFunction(
+      () => {
+        const r = game.remotes.get('bot-0');
+        return r.t.speech?.text.includes('前面') && r.hiker.bubble?.sprite.visible;
+      },
+      null,
+      { timeout: 4500 },
+    );
+    assert.ok(await page.isHidden('#helpPhraseMenu'));
+    await page.waitForTimeout(850);
+    const caption = await page.evaluate(() => {
+      const { hiker } = game.remotes.get('bot-0');
+      const bubble = hiker.bubble.sprite;
+      const p = bubble.getWorldPosition(hiker.root.position.clone());
+      const depth = -p.clone().applyMatrix4(game.camera.matrixWorldInverse).z;
+      const width = (bubble.scale.x * innerHeight * game.camera.projectionMatrix.elements[5]) / (2 * depth);
+      const left = ((1 + p.project(game.camera).x) * innerWidth) / 2 - width * bubble.center.x;
+      return { left, right: innerWidth - left - width };
+    });
+    assert.ok(caption.left >= 0 && caption.right >= 0, JSON.stringify(caption));
+    if (process.env.NPC_SHOT)
+      await page.screenshot({ path: process.env.NPC_SHOT + '-' + (mobile ? 'touch' : 'desktop') + '.png' });
+    await page.close();
+    console.log('PASS local route conversation', mobile ? 'touch' : 'desktop');
+  }
   const online = await open(browser, { quality: '0' });
+  const peer = await open(browser, { quality: '0' });
   await start(online, { mode: 'roam', online: true, wait: 500 });
+  await start(peer, { mode: 'roam', online: true, name: '山雀', wait: 500 });
   await online.evaluate(() => {
     const send = game.net.send.bind(game.net);
-    game.net.send = packet => {
+    game.net.send = (packet) => {
       if (packet.t === 'pos') window.cameraReport = packet.view;
       return send(packet);
     };
   });
-  await online.waitForFunction(() => window.cameraReport?.length === 7 && window.cameraReport.every(Number.isFinite));
-  const bots = await online.evaluate(() => [...game.remotes.values()].filter(r => r.isBot).map(r => r.t.name));
-  assert.deepEqual(bots, ['徒步者', '徒步者', '徒步者']);
+  await online.waitForFunction(
+    () => window.cameraReport?.length === 7 && window.cameraReport.every(Number.isFinite),
+  );
+  const bots = await online.evaluate(() => [...game.remotes.values()].filter((r) => r.isBot).map((r) => r.t.name));
+  assert.deepEqual(bots, ['老杜', '老马', '小周', '小林', '阿岚']);
+  await peer.keyboard.down('q');
+  await peer.waitForSelector('#helpPhraseMenu');
+  await peer.keyboard.up('q');
+  await peer.keyboard.press('5');
+  const heard = await Promise.all(
+    [online, peer].map(async (page) => {
+      const reply = await page.waitForFunction(
+        () => {
+          const { t, hiker } = game.remotes.get('bot-0');
+          if (t.speech?.text.includes('前面') && hiker.bubble?.sprite.visible) {
+            return { id: t.id, name: t.name, text: t.speech.text, at: t.speech.at };
+          }
+        },
+        null,
+        { timeout: 6000 },
+      );
+      return reply.jsonValue();
+    }),
+  );
+  assert.deepEqual(heard[0], heard[1]);
+  console.log('PASS two online clients see the same answer and room timestamp');
   validate();
   console.log('PASS standing hiker, food donation near a clue, departure and online hikers');
 } finally {

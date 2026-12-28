@@ -17,10 +17,8 @@ import {
   MAP_VERSION,
   LIMIT_X,
   LIMIT_Z,
-  ROUTE_LENGTH,
   ROUTE_KM,
   WAYPOINTS,
-  routePointByDist,
 } from '../public/shared/mountain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -50,9 +48,8 @@ function dayState() {
 
 import { v13Front, manualV13, v13Day } from '../public/shared/weather.js';
 import { Room, brief, snapshot } from '../public/shared/room.js';
-import { stepHiker } from './hikers.js';
 import { createClientUpdater } from './client-update.js';
-import { heightAt, initHeightField } from '../public/shared/height.js';
+import { initHeightField } from '../public/shared/height.js';
 import { MODES, PROTOCOL, RULES_VERSION } from '../public/shared/catalog.js';
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -279,6 +276,7 @@ function createRoomV13(mode) {
     },
     Date.now(),
     crypto.randomInt(100000000),
+    { bots: BOTS_ENABLED },
   );
   const playerCairns = [];
   let nextCairnId = 1;
@@ -300,7 +298,7 @@ function createRoomV13(mode) {
       t: 'init', resumed, map: MAP_VERSION, protocol: PROTOCOL, mode, rulesVersion: RULES_VERSION,
       story: room.legacy.story, travellers: room.legacy.travellers,
       id: p.id, name: p.name, color: p.color, state: snapshot(p, room), resumeToken: conn.resumeToken,
-      players: [...room.publicPlayers().map((q) => brief(q, p)), ...bots],
+      players: room.publicPlayers().map((q) => brief(q, p)), hikers: room.hikerViews(),
       routeKm: ROUTE_KM, weather: weatherState(), ...room.dayAt(),
       allowManualWeather: ALLOW_MANUAL_WEATHER, leaderboard: room.entries, cairns: publicCairns(),
       memorials: room.publicMemorials(), hazardPlan: room.hazardPlan, serverTime: Date.now(),
@@ -445,27 +443,6 @@ function createRoomV13(mode) {
       return;
     }
     if (t === 'ping') sendJSON(conn, { t: 'pong', ts: msg.ts });
-  }
-  const bots = [];
-  if (BOTS_ENABLED) {
-    const defs = [
-      { color: '#a29bfe', s0: ROUTE_LENGTH * 0.12, loadout: 'light' },
-      { color: '#55efc4', s0: ROUTE_LENGTH * 0.38, loadout: 'balanced' },
-      { color: '#fab1a0', s0: ROUTE_LENGTH * 0.62, loadout: 'heavy' },
-    ];
-    for (const d of defs) {
-      const pos = routePointByDist(d.s0);
-      bots.push({ id: 'bot-' + bots.length, bot: true, name: '徒步者', color: d.color, loadout: d.loadout,
-        s: d.s0, x: pos.x, y: heightAt(pos.x, pos.z), z: pos.z, ry: Math.PI / 2, mv: 1 });
-    }
-    setInterval(() => {
-      for (const b of bots) {
-        const tp = stepHiker(b, mode, room.weatherIntensity(b), 0.1);
-        const out = { t: 'pos', id: b.id, sampleMs: Date.now(), x: b.x, y: b.y, z: b.z, ry: b.ry, mv: b.mv, fallLeft: b.fallLeft, injured: b.injured, bot: true };
-        if (tp) out.tp = true;
-        room.broadcast(out);
-      }
-    }, 100);
   }
   setInterval(() => {
     syncWeather();

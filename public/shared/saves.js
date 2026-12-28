@@ -1,6 +1,6 @@
 // 离线存档：格式/规则/地图版本校验、校验和、主档 + 上一份有效备份。无 DOM，可注入 localStorage。
 import { SAVE_VERSION, RULES_VERSION, PROTOCOL, ITEMS, MODES } from './catalog.js';
-import { MAP_VERSION, WAYPOINTS, LIMIT_X, LIMIT_Z, branches } from './mountain.js';
+import { MAP_VERSION, WAYPOINTS, LIMIT_X, LIMIT_Z, branches, ROUTE_LENGTH } from './mountain.js';
 import { v13Day } from './weather.js';
 import { GATES, LEGACY_GATES_14, stageOf, legacyStageOf14, stamp } from './progress.js';
 
@@ -43,7 +43,7 @@ export function wrapSave(payload) {
 }
 // 1.4.2 将必经门控精简为核心里程碑，旧 1.4.0/1.4.1 同地图离线档先按旧门控防篡改校验，再平滑迁移；协议 4 兼容协议 3 离线存档。
 const LEGACY_RULES_14 = new Set(['1.4.0', '1.4.1']);
-const compatibleRules = version => version === RULES_VERSION || version === '1.4.3' || version === '1.4.2' || LEGACY_RULES_14.has(version);
+const compatibleRules = version => version === RULES_VERSION || version === '1.4.5' || version === '1.4.4' || version === '1.4.3' || version === '1.4.2' || LEGACY_RULES_14.has(version);
 const compatibleProtocol = protocol => protocol === PROTOCOL || (PROTOCOL === 4 && protocol === 3);
 export function parseSave(input, { mode = null } = {}) {
   let obj;
@@ -72,6 +72,19 @@ export function parseSave(input, { mode = null } = {}) {
       rs.front.dayLen!==MODES[rs.mode].dayLen ||
       ![rs.tents,rs.marks,rs.drops,rs.hazardPlan,pl.injuries].every(Array.isArray))
     throw new SaveError('房间信息不完整', 'shape');
+  if (rs.hikers != null) {
+    const seen = new Set();
+    if (!Array.isArray(rs.hikers) || rs.hikers.length>8) throw new SaveError('行者名册无效','shape');
+    for (const h of rs.hikers) {
+      if (!bounded(h) || typeof h.id!=='string' || !h.id.startsWith('bot-') || seen.has(h.id) ||
+          !Array.isArray(h.memory) || h.memory.length>32 || h.memory.some(m=>typeof m?.run!=='string') ||
+          !Number.isInteger(h.index) || h.index<0 || h.index>7 || h.s<0 || h.s>ROUTE_LENGTH ||
+          ![h.s,h.y,h.ry,h.speed,h.since,h.until,h.side,h.nextChoice,h.pace,h.fatigue,h.food,h.water].every(Number.isFinite) ||
+          (h.branch && !branches.some(b=>b.id===h.branch && h.s>=b.start && h.s<=b.end)))
+        throw new SaveError('行者行程无效','shape');
+      seen.add(h.id);
+    }
+  }
   const ids=new Set();
   for(const mk of rs.marks) {
     if (!mk || typeof mk.id!=='string' || ids.has(mk.id) || !bounded(mk,.05) ||

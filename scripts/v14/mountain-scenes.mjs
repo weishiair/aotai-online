@@ -44,10 +44,18 @@ try {
     }));
     await tab.tap('#journalBtn');
     await tab.tap('[data-journal-tab="narrative"]');
-    const source = tab.locator('#narrativeList a');
+    assert.match(await tab.innerText('#archiveCount'), /已收录 1 \/ 17/);
+    await tab.tap('#entry-record-array summary');
+    const source = tab.locator('#entry-record-array a');
     await source.waitFor();
-    assert.match(await source.getAttribute('href'),/^https:\/\/kunming\.cn\//);
-    assert.match(await tab.innerText('#narrativeList'),/推测与失温有关/);
+    assert.equal(await source.getAttribute('href'),'https://www.chinanews.com/sh/2017/05-17/8225844.shtml');
+    assert.match(await tab.innerText('#entry-record-array'),/九重石海、雷公庙和跑马梁.*推测与失温有关/);
+    await tab.tap('#journalClose');
+    await tab.tap('#btnMapMobile');
+    assert.equal(await tab.innerText('#mapArchiveCount'), '1 / 17');
+    await tab.tap('#mapArchive');
+    assert.equal(await tab.locator('#incidentArchive details').count(), 1);
+    assert.equal(await tab.locator('#entry-record-array').isVisible(), true);
     await tab.close();
   }
   assert.ok(counts.roam>counts.trek*2 && counts.trek>counts.extreme);

@@ -290,8 +290,14 @@ export class NarrativeAudio {
     const whistleTarget = (0.004 + wm * 0.028) * (1 - suppressEnv) * (0.7 + 0.3 * Math.sin(t * 0.43));
     this._paramTarget(this._nodes.gustGain?.gain, Math.max(0, whistleTarget), 0.5);
 
-    // A low roll shares the existing noise source. Its slow envelope stays in
-    // phase across clients and never needs a flash, timer or a new source.
+    // Rain hiss and the sharper rattle of hail on the flysheet.
+    const rain = clamp(numOr(s.rain, 0), 0, 1);
+    const patter = s.hail ? 1.3 + .55 * Math.sin(t * 59) * Math.sin(t * 37) : 1;
+    const rainGain = rain * patter * (inShelter ? .095 : .062) * (1 - suppressEnv * .6);
+    this._paramTarget(this._nodes.rainGain?.gain, rainGain, .06);
+    this._paramTarget(this._nodes.rainFilter?.frequency, s.hail ? 3800 : inShelter ? 1650 : 2600, .12);
+
+    // The low roll follows the flash by 0.63 seconds on the shared clock.
     const thunder=clamp(numOr(s.thunder,0),0,1);
     const cycle=(numOr(s.simSec,t)+1.3)%7.6;
     const rumble=.16+.84*Math.exp(-.94*cycle)*(.78+.22*Math.sin(12*cycle));
@@ -552,6 +558,11 @@ export class NarrativeAudio {
     connectChain([windSrc, windFilter, windGain, master]);
     this._nodes.windFilter = windFilter;
     this._nodes.windGain = windGain;
+    const rainFilter = makeFilter('bandpass', 2600, .75);
+    const rainGain = makeGain(0);
+    connectChain([windSrc, rainFilter, rainGain, master]);
+    this._nodes.rainFilter = rainFilter;
+    this._nodes.rainGain = rainGain;
     const thunderFilter=makeFilter('lowpass',138,1.5);
     const thunderGain=makeGain(0);
     connectChain([windSrc,thunderFilter,thunderGain,master]);
@@ -697,6 +708,17 @@ export class NarrativeAudio {
     if (this.muted) this._zeroAllNow(ctx.currentTime || 0);
   }
 
+  // The van uses the existing low oscillator and filtered noise channels.
+  stopVanCues() {
+    if (!this.ctx || !this._cueKind.startsWith('van')) return;
+    const now = this.ctx.currentTime;
+    for (const gain of [this._nodes.cueGain.gain, this._nodes.tentFxGain.gain]) {
+      this._cancel(gain, now);
+      this._linear(gain, 0, now + .025);
+    }
+    this._cueKind = '';
+  }
+
   _scheduleCue(now, kind) {
     if (kind === 'zipper' || kind === 'sleep' || kind === 'lamp') {
       const fxG = this._nodes.tentFxGain?.gain;
@@ -756,7 +778,39 @@ export class NarrativeAudio {
       this._linear(g, level, t0 + 0.018);
       this._exponential(g, 0.0001, t0 + dur);
     };
-    if (kind === 'gps') {
+    if (kind.startsWith('van')) {
+      const noise = this._nodes.tentFxGain.gain;
+      const filter = this._nodes.tentFxFilter.frequency;
+      const pan = this._nodes.tentFxPan.pan;
+      this._cancel(noise, now);
+      this._cancel(filter, now);
+      if (pan) this._cancel(pan, now);
+      const roll = (offset, duration, hz, level, side) => {
+        const start = now + offset;
+        this._setAt(filter, hz, start);
+        if (pan) this._setAt(pan, side, start);
+        this._setAt(noise, .0001, start);
+        this._linear(noise, level, start + .015);
+        this._exponential(noise, .0001, start + duration);
+      };
+      if (kind === 'vanStop') {
+        tone(now, 1.45, .072, 85, 43);
+        roll(0, 1.55, 170, .18, -.3);
+      } else if (kind === 'vanLeave') {
+        tone(now, 3.9, .046, 58, 119);
+        roll(0, 5, 230, .15, -.28);
+      } else if (kind === 'vanDoor' || kind === 'vanClose') {
+        tone(now, .18, .065, 190, 61);
+        roll(0, .13, 2130, .15, -.35);
+        for (let i = 0; i < 8; i++) roll(.2 + .135 * i, .13, 460 + i * 36, .1, -.3 + .13 * i);
+        tone(now + 1.31, .23, .09, 135, 48);
+        roll(1.31, .18, 830, .16, .68);
+      } else {
+        tone(now, .21, .055, 98, 48);
+        roll(0, .33, 910, .09, -.2);
+        roll(.53, .27, 740, .07, .2);
+      }
+    } else if (kind === 'gps') {
       tone(now, 0.09, 0.036, 1080, 1080);
       tone(now + 0.13, 0.11, 0.032, 880, 880);
     } else if (isHazard) {
@@ -796,7 +850,7 @@ export class NarrativeAudio {
   _zeroAllNow(now) {
     if (this._nodes.master) this._paramImmediate(this._nodes.master.gain, 0, now);
     const gainKeys = [
-      'windGain', 'gustGain', 'thunderGain', 'fireGain', 'footGain', 'heartGain', 'clothGain',
+      'windGain', 'gustGain', 'rainGain', 'thunderGain', 'fireGain', 'footGain', 'heartGain', 'clothGain',
       'lampGain', 'breathGain', 'voidGain', 'distantGain', 'cueGain',
       'stoveGain', 'boilGain', 'tentFxGain',
     ];
