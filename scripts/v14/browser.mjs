@@ -33,9 +33,15 @@ export async function start(tab,{mode='trek',online=false,name='云杉',wait=140
   await tab.locator('#joinName').fill(name);
   await tab.waitForTimeout(wait);
   const button=online?'#joinBtn':'#offlineBtn';
-  if (await tab.evaluate(()=>matchMedia('(pointer:coarse)').matches)) await tab.tap(button);
+  const touch = await tab.evaluate(()=>matchMedia('(pointer:coarse)').matches);
+  if (touch) await tab.tap(button);
   else await tab.click(button);
   await tab.waitForFunction(()=>game.run?.stage==='active');
+  if (await tab.isVisible('#skipArrival')) {
+    if (touch) await tab.tap('#skipArrival');
+    else await tab.keyboard.press('Escape');
+  }
+  await tab.waitForSelector('#hud');
 }
 export function validate(){assert.deepEqual(errors,[])}
 // For isolated rendering, storage and boundary checks only. Journey runners use inputs.
