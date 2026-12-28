@@ -986,12 +986,22 @@ function handleActionSuccess(k, m) {
   if (k === 'drink') { triggerHikerItemAction(self, 'drink'); fpRig.triggerAction('drink'); if (state.insideTent) tentInterior.playAction('drink'); trekGuide.markSurvivalAction(); ui.toast('饮用半份水：水分 +30，负重 −500g'); }
   if (k === 'toggleLamp') { triggerHikerItemAction(self, 'lamp'); fpRig.triggerAction('lamp'); if (state.insideTent) tentInterior.playAction('lamp'); }
   if (k === 'fillWater') { triggerHikerItemAction(self, 'fillWater'); fpRig.triggerAction('fillWater'); }
-  if (k === 'acceptFood') ui.toast('收下了 1 份压缩食品');
-  if (k === 'legacyInteract' || k === 'shareFood') triggerHikerItemAction(self, 'gift');
-  if (k === 'transfer') { triggerHikerItemAction(self, 'gift'); if (state.insideTent) tentInterior.playAction('wave'); }
-  if (k === 'rescue' || k === 'treat') { triggerHikerItemAction(self, 'treat'); if (state.insideTent) tentInterior.playAction('treat'); }
-  if (k === 'repair') { triggerHikerItemAction(self, 'repair'); if (state.insideTent) tentInterior.playAction('repair'); }
-  if (k === 'callEvac') { triggerHikerItemAction(self, 'evac'); if (state.insideTent) tentInterior.playAction('sat'); }
+  if (k === 'acceptFood') { fpRig.triggerAction('receive'); ui.toast('收下了 1 份压缩食品'); }
+  if (k === 'help' || k === 'askTrail' || k === 'replyHelp') {
+    if (self) self.waveLeft = Math.max(self.waveLeft || 0, k === 'replyHelp' ? 1.0 : 1.1);
+    fpRig.triggerAction('wave');
+  }
+  if (k === 'legacyInteract' || k === 'shareFood') { triggerHikerItemAction(self, 'gift'); fpRig.triggerAction('gift', { prop: 'food' }); }
+  if (k === 'transfer') {
+    const isFoodGift = /食品|干粮/.test(String(m.delta?.item || ''));
+    triggerHikerItemAction(self, 'gift');
+    fpRig.triggerAction('gift', { prop: isFoodGift ? 'food' : 'pouch' });
+    if (state.insideTent) tentInterior.playAction('wave');
+  }
+  if (k === 'rescue' || k === 'treat') { triggerHikerItemAction(self, 'treat'); fpRig.triggerAction('treat'); if (state.insideTent) tentInterior.playAction('treat'); }
+  if (k === 'repair') { triggerHikerItemAction(self, 'repair'); fpRig.triggerAction('repair'); if (state.insideTent) tentInterior.playAction('repair'); }
+  if (k === 'callEvac') { triggerHikerItemAction(self, 'evac'); fpRig.triggerAction('evac'); if (state.insideTent) tentInterior.playAction('sat'); }
+  if (k === 'ropePull') { fpRig.triggerAction('ropePull'); }
   if (k === 'submitPurchase' && m.state) { /* handled above */ }
   if (m.water) {
     if (m.water.addedHalf) ui.toast(`已补足 ${m.water.addedHalf} 次饮水`);
@@ -1256,7 +1266,22 @@ net.on('event', (m) => {
     ui.toast(`${m.name} 为 ${m.targetName} 请求卫星撤离（30 秒）`);
   } else if (m.kind === 'gift') {
     if (m.id !== state.id) playRemoteItemAction(m.id, 'gift');
+    if (m.targetId === state.id) fpRig.triggerAction('receive');
+    else if (m.id === state.id && !fpRig.activeAction) {
+      const isFoodGift = /食品|干粮/.test(String(m.item || ''));
+      fpRig.triggerAction('gift', { prop: isFoodGift ? 'food' : 'pouch' });
+    }
     if (m.targetId === state.id || m.id === state.id) ui.toast(`${m.name} → ${m.targetName}：${m.item}${m.qty ? ' ×' + m.qty : ''}`);
+  } else if (m.kind === 'rope') {
+    if (m.id === state.id || m.targetId === state.id) fpRig.triggerAction('ropeTie');
+  } else if (m.kind === 'team') {
+    if (m.id === state.id || m.targetId === state.id) {
+      if (self) self.waveLeft = Math.max(self.waveLeft || 0, 1.0);
+      fpRig.triggerAction('wave');
+      const otherId = m.id === state.id ? m.targetId : m.id;
+      const other = remotes.get(otherId);
+      if (other?.hiker) other.hiker.waveLeft = Math.max(other.hiker.waveLeft || 0, 1.0);
+    }
   } else if (m.kind === 'offline' && m.id !== state.id) {
     ui.toast(`${m.name} 暂时断线，保留席位 ${m.remainSec || 180} 秒`, 5000);
   } else if (m.kind === 'online' && m.id !== state.id) {
@@ -3757,6 +3782,8 @@ function updateCamera(dt) {
       sprinting: !!localActor.sprinting,
       steady: !!state.steady,
       hasPoles: !!run?.derived?.poles,
+      building: run?.task?.kind === 'build' || !!run?.assistingId,
+      linked: !!run?.linked,
       altitude: worldYToAlt(state.pos.y),
       gaitPhase: self.phase,
       handheldOpen: handheld.isOpen(),
