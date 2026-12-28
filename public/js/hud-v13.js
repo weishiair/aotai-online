@@ -8,7 +8,7 @@ import { hazardPhaseAt } from '/shared/sites.js';
 import { reliefTile } from './atlas.js';
 import { MODES, ITEMS, presetName } from '/shared/catalog.js';
 import { injuryLabel, restrictions, effectiveCap, STAGE_LABEL } from '/shared/needs.js';
-import { STORIES, STORY_NODE_BY_ID, ENV_TRACES } from '/shared/sites.js';
+import { STORIES, STORY_NODE_BY_ID, ENV_TRACES, INCIDENTS } from '/shared/sites.js';
 import { outcomeLabel } from '/shared/room.js';
 
 const $ = (id) => document.getElementById(id);
@@ -727,6 +727,26 @@ export function showFinish(s, meta = {}) {
   if ($('spectateBtn')) $('spectateBtn').hidden = !hasMate;
 }
 
+function renderArchive(archive, memorialized) {
+  const list = $('incidentArchive');
+  if (!list) return;
+  const entries = INCIDENTS.filter(node => archive.has(node.id));
+  const key = entries.map(node => node.id + (memorialized.includes(node.id) ? '+' : '')).join(',');
+  // 手记每秒刷新，保留读者展开的篇目与键盘焦点。
+  if (list.dataset.entries === key) return;
+  list.dataset.entries = key;
+  setText($('archiveCount'), '已收录 ' + entries.length + ' / ' + INCIDENTS.length);
+  list.innerHTML = entries.map(node => {
+    const area = node.prehistory ? '太白山前史 · ' + node.area : node.area;
+    const status = memorialized.includes(node.id) ? ' · 本次已纪念' : '';
+    return `<details id="entry-${node.id}">
+      <summary><strong>${esc(node.title)}</strong><small>${esc(area)}${status}</small></summary>
+      <p>${esc(node.text)}</p>
+      <a href="${esc(node.url)}" target="_blank" rel="noopener noreferrer">${esc(node.source)} ↗</a>
+    </details>`;
+  }).join('');
+}
+
 export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = false, climate = null } = {}) {
   if (!s) return;
   const n = s.needs || {};
@@ -773,22 +793,16 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
   }
   if ($('narrativeList')) {
     const clues = s.journal?.clues || [];
+    renderArchive(s.archive || new Set(clues), s.journal?.memorialized || []);
     const byStory = {};
     for (const id of clues) {
       const node = STORY_NODE_BY_ID[id] || ENV_TRACES.find((t) => t.id === id);
-      if (!node) continue;
-      const key = node.source ? 'records' : node.story || 'traces';
+      if (!node || node.source) continue;
+      const key = node.story || 'traces';
       (byStory[key] ||= []).push({ node, id });
     }
     const parts = [];
     for (const [storyId, list] of Object.entries(byStory)) {
-      if (storyId === 'records') {
-        parts.unshift('<p>山难纪事取材自公开报道。纪念点由游戏设置，沿途人物均为虚构。</p>',
-          ...list.map(({node}) => `<div class="clue-card"><strong>山难纪事 · ${esc(node.title)}</strong>
-            <p class="clue-text">${esc(node.text)}</p>
-            <a href="${esc(node.url)}" target="_blank" rel="noopener noreferrer">${esc(node.source)} ↗</a></div>`));
-        continue;
-      }
       const st = STORIES[storyId];
       const title = st ? '虚构故事 · ' + st.title : '山中环境痕迹';
       const complete = st && st.nodes.every(id => clues.includes(id));
@@ -796,7 +810,7 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
         .map(({node}) => `<p>${esc(node.title || node.label)}</p><p class="clue-text">${esc(node.text || '')}</p>`);
       parts.push(`<div class="clue-card"><strong>${esc(title)}${complete ? ' ✓ 已串起' : ''}</strong>${entries.join('')}</div>`);
     }
-    const html = parts.join('') || '<p class="journal-empty">沿途有四处山难纪事、四条虚构故事和八处环境痕迹。走近纪念石或遗物进行调查。</p>';
+    const html = parts.join('') || '<p class="journal-empty">沿途有四条虚构故事和八处环境痕迹。留意路边的旧帐篷、灯壳与布条。</p>';
     const list = $('narrativeList');
     if (list.innerHTML !== html) list.innerHTML = html;
   }

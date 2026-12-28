@@ -2615,11 +2615,13 @@ h.check('M6-云雾', '同一模拟时刻云雾可复现，高山晴雾交替且�
 h.check('M6-记录', '山难纪事可独立调查、回看与纪念，重复操作不计数', () => {
   const { room } = makeRoom(Room, 'trek');
   const a = addPlayer(room, 'record', '读者', 'balanced');
-  eq(S.INCIDENTS.length, 4);
+  eq(S.INCIDENTS.filter(n => n.section === '山难纪事').length, 14);
+  eq(S.INCIDENTS.filter(n => n.section === '太白山前史').length, 3);
   for (const node of S.INCIDENTS) {
     const nodeId = node.id;
     eq(node.kind, 'memorialStone');
     eq(node.story, null);
+    eq(S.nearNarrativeNode(M.routePointByDist(node.s))?.id, nodeId, '主路上可发现 ' + nodeId);
     okAssert(!act(room, a, {action:'investigate', nodeId}).ok, '远处不能调查');
     place(a, node.x, node.z, heightAt);
     eq(S.nearNarrativeNode(a).id, nodeId);
@@ -2629,9 +2631,9 @@ h.check('M6-记录', '山难纪事可独立调查、回看与纪念，重复操�
       okAssert(act(room, a, {action:'leaveMemorial', nodeId}).ok, '可以安静纪念');
     }
   }
-  eq(a.journal.clues.length, 4);
-  eq(a.journal.memorialized.length, 4);
-  eq(a.stats.clues, 4);
+  deepEq(a.journal.clues, S.INCIDENTS.map(node => node.id));
+  deepEq(a.journal.memorialized, a.journal.clues);
+  eq(a.stats.clues, S.INCIDENTS.length);
 });
 
 h.check('M6-02', '匿名真人纪念点上限 24、不含私人数据、空房后清理', () => {

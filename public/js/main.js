@@ -33,7 +33,7 @@ import { move, footing } from '/shared/movement.js';
 import { tempStageOf, restrictions, effectiveCap } from '/shared/needs.js';
 import { sampleV13, mountainSky, frontCover, v13Day, v13Front, manualV13 } from '/shared/weather.js';
 import { evaluateCamp, taskDuration, sleepSimSeconds, tentForecast, terrainLabel } from '/shared/camp.js';
-import { waterOffer, withinReach, STORIES, STORY_NODE_BY_ID, nearNarrativeNode } from '/shared/sites.js';
+import { waterOffer, withinReach, STORIES, STORY_NODE_BY_ID, INCIDENTS, nearNarrativeNode } from '/shared/sites.js';
 import { SaveStore } from '/shared/saves.js';
 import { initShop } from './shop.js';
 import { resupplyView } from './resupply-view.js';
@@ -147,6 +147,22 @@ const BOUND_X = WORLD_W / 2 - 20, BOUND_Z = WORLD_D / 2 - 20;
 
 function storage() { try { return window.localStorage; } catch { return null; } }
 const saves = new SaveStore(storage());
+// 每篇单独保存，多标签页同时发现不同纪事时也能保留。调查和纪念仍由本局 Room 判定。
+const incidentKey = id => 'aotai-v14-incident-' + id;
+const archive = new Set();
+try {
+  for (const { id } of INCIDENTS) {
+    if (storage()?.getItem(incidentKey(id)) === '1') archive.add(id);
+  }
+} catch { /* 浏览器禁用存储时仍可在本页回看。 */ }
+
+function collectIncidents(clues) {
+  for (const id of clues) {
+    if (archive.has(id) || !STORY_NODE_BY_ID[id]?.source) continue;
+    archive.add(id);
+    try { storage()?.setItem(incidentKey(id), '1'); } catch { /* 本页保留 */ }
+  }
+}
 const trekGuide = new TrekGuide({ storage: storage() });
 let lastGuideNow = 0;
 
@@ -584,6 +600,7 @@ function accept(s, { initial = false } = {}) {
   const previousGates = run?.progress?.passed?.length ?? 0;
   const previousVisited = run?.progress?.visited?.length ?? 0;
   run = s;
+  if (s.journal?.clues?.length) collectIncidents(s.journal.clues);
   // Drops, tents and memorials change on authoritative packets only.
   if (s.allTents) syncTentLayer(s.allTents);
   if (s.allDrops) syncDropLayer(s.allDrops);
@@ -908,9 +925,9 @@ function handleActionSuccess(k, m) {
     const record = STORY_NODE_BY_ID[m.node.id];
     if (record?.source) {
       const panel = $('incidentNote');
-      panel.querySelector('strong').textContent = '山难纪事 · ' + record.title;
+      panel.querySelector('strong').textContent = record.section + ' · ' + record.title;
       panel.querySelector('p').textContent = record.text;
-      panel.querySelector('small').textContent = record.source + ' · 已存入线索手记';
+      panel.querySelector('small').textContent = record.source + ' · 手记已收录 ' + archive.size + '/' + INCIDENTS.length;
       panel.hidden = false;
       clearTimeout(incidentTimer);
       incidentTimer = setTimeout(() => { panel.hidden = true; }, 16000);
@@ -1563,8 +1580,22 @@ $('chatInput')?.addEventListener('keydown', (e) => {
 
 // ---------------- 地图 ----------------
 let tracking = null;
+function openArchive(id) {
+  mapView.close();
+  openJournal('narrative');
+  const entry = id && $('entry-' + id);
+  if (entry) {
+    entry.open = true;
+    entry.querySelector('summary').focus({ preventScroll: true });
+    entry.scrollIntoView({ block: 'center' });
+  } else {
+    $('journalTabs').scrollTop = 0;
+  }
+}
+$('mapArchive').addEventListener('click', () => openArchive());
 const mapView = createMapView({
   autoAnimate: true,
+  onReadIncident: openArchive,
   onSelectPlayer: (id, player, meta) => {
     if (meta?.source === 'close') return;
     tracking = player && player.runId ? { id: player.id, runId: player.runId, team: run?.team } : null;
@@ -1600,6 +1631,7 @@ function mapContext() {
     waterSources: (run?.waterSources || []).map((w) => ({ ...w, remaining: w.remainingHalf, discovered: true })),
     hazards: run?.hazards || [],
     journal: run?.journal || { clues: [], reported: [], memorialized: [] },
+    archive,
     simSec: visualTime(), reducedMotion: reduceMotion.matches,
   };
 }
@@ -1610,6 +1642,7 @@ function toggleMap(force) {
   else {
     trekGuide.markMapOpened();
     if ($('mapNavToggle')) $('mapNavToggle').checked = state.nav;
+    $('mapArchiveCount').textContent = archive.size + ' / ' + INCIDENTS.length;
     mapView.open(mapContext());
     if (tracking) mapView.selectPlayer(tracking.id);
   }
@@ -2244,7 +2277,10 @@ function openJournal(tab = 'summary') {
   refreshJournalNow();
   if (!$('journal').open) $('journal').showModal();
 }
-function refreshJournalNow() { if (run) ui.renderJournal({ ...run, selfId: state.id, x: state.pos.x, z: state.pos.z, navOn: state.nav }, { remotes, mode: state.mode, simSec: visualTime(), offline: state.offline }); }
+function refreshJournalNow() {
+  if (run) ui.renderJournal({ ...run, archive, selfId: state.id, x: state.pos.x, z: state.pos.z, navOn: state.nav },
+    { remotes, mode: state.mode, simSec: visualTime(), offline: state.offline });
+}
 
 $('journalClose')?.addEventListener('click', () => $('journal').close());
 bindClick('journalBtn', () => openJournal('summary'));

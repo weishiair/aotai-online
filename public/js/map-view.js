@@ -365,6 +365,7 @@ export class MapView {
     this._selectedId = null;
     this._pendingMark = null;
     this._localMarks = [];
+    this._incidentHits = [];
     this._localSeq = 0;
     this._pointers = new Map();
     this._drag = null;
@@ -1264,7 +1265,19 @@ export class MapView {
     }
     const hit = this._hitTestPlayer(x, y, w, h);
     if (hit === '__self__') { this.locateSelf(); return; }
-    if (hit != null) this.selectPlayer(hit, { source: 'map' });
+    if (hit != null) { this.selectPlayer(hit, { source: 'map' }); return; }
+    // 使用本帧避让后的标题范围。全图上相邻纪念石会靠得很近，选最近的菱形。
+    let nearest = null, distance = 15;
+    for (const marker of this._incidentHits) {
+      const box = marker.label;
+      if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+        this.options.onReadIncident?.(marker.id);
+        return;
+      }
+      const d = Math.hypot(marker.x - x, marker.y - y);
+      if (d < distance) { nearest = marker; distance = d; }
+    }
+    if (nearest) this.options.onReadIncident?.(nearest.id);
   }
 
   _markerLayout(ctx, w, h) {
@@ -1882,20 +1895,39 @@ export class MapView {
     const j = journal && typeof journal === 'object' ? journal : {};
     const known = new Set();
     for (const key of ['clues', 'reported', 'memorialized']) if (Array.isArray(j[key])) for (const id of j[key]) known.add(String(id));
-    // 已发现的叙事线索：金色星标 + 标题；未发现的不显示。
+    this._incidentHits.length = 0;
+    const overview = this._view.scale < .22;
+    // 只有调查过的纪事和线索才显示。
     for (const n of CLUE_NODES) {
-      if (!known.has(String(n.id))) continue;
+      if (!known.has(n.id) && !ctx?.archive?.has(n.id)) continue;
       const p = toMap(n.x, n.z);
       if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
       g.save();
       g.shadowColor = 'rgba(255,214,120,0.85)'; g.shadowBlur = 10;
-      starPath(g, p.x, p.y, 6.4); g.fillStyle = '#ffe08a'; g.fill();
+      const incident = n.source ? { id: n.id, x: p.x, y: p.y } : null;
+      if (incident) {
+        // 总览时把纪念石提到路线旁，给营地与山峰图标留出位置。
+        if (overview) {
+          incident.y -= 16;
+          g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x, incident.y);
+          g.strokeStyle = 'rgba(255,224,138,.65)'; g.lineWidth = 1; g.stroke();
+          p.y = incident.y;
+        }
+        this._incidentHits.push(incident);
+        g.beginPath();
+        g.moveTo(p.x, p.y - 7); g.lineTo(p.x + 5, p.y);
+        g.lineTo(p.x, p.y + 7); g.lineTo(p.x - 5, p.y); g.closePath();
+      } else {
+        starPath(g, p.x, p.y, 6.4);
+      }
+      g.fillStyle = '#ffe08a'; g.fill();
       g.shadowBlur = 0; g.lineWidth = 1.2; g.strokeStyle = 'rgba(54,36,6,0.9)'; g.stroke();
       g.restore();
+      if (incident && overview && ctx.archive?.size > 3) continue;
       labelItems.push({
         id: `story:${n.id}`, text: n.title, x: p.x + 10, y: p.y - 11, align: 'left', priority: 60,
         fontSize: 11, fontWeight: 600, color: '#ffe6a8', kind: 'story', pill: true, fill: 'rgba(48,36,10,0.82)', border: 'rgba(255,224,138,0.45)', padX: 6,
-        anchor: { x: p.x, y: p.y }, leader: true, data: { nodeId: n.id },
+        anchor: { x: p.x, y: p.y }, leader: true, data: { nodeId: n.id }, incident,
       });
     }
     // 环境痕迹：始终是小点；若已调查则加亮环。
@@ -2279,6 +2311,7 @@ export class MapView {
     for (const L of placed.values()) {
       const it = L.data;
       if (L.overflow && it.priority<80) continue;
+      if (it.incident) it.incident.label = { left: L.left, right: L.right, top: L.top, bottom: L.bottom };
       // 引线：标签被错位时从锚点连到标签框最近处
       if (it.leader && it.anchor && (it.kind==='player' || L.dx || L.dy || it.pill)) {
         const nx = clamp(it.anchor.x, L.left, L.right), ny = clamp(it.anchor.y, L.top, L.bottom);
