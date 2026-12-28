@@ -98,6 +98,10 @@ export function pace(a, storm) {
   );
 }
 // A slip allows one last brace. A fall locks steering until the hiker stands up.
+export const BALANCE_WARNING = 0.12;
+export const SLIP_WINDOW_SECONDS = 2;
+export const BRACE_SECONDS = 0.2;
+const DOWNHILL_SLIDE_SECONDS = 0.85;
 export const FALL_SECONDS = 2.5;
 export const STANDUP_SECONDS = 1.0;
 export const ROLL_MAX_SECONDS = 6.5;
@@ -278,6 +282,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
       (a.loadout.speedMul < 1 ? 1.1 : 1);
   if (downhillRisk > .3) a.riskCause = steepDown > 0 ? '陡坡下行 · 稳步或停下' : '碎石短坡 · 稳步或停下';
   a.recover = Math.max(0, a.recover - dt);
+  const wasSliding = a.sliding;
   if (a.grounded && !a.sliding && !a.fallLeft && !a.tumbling) {
     const threshold = !challenging ? 1.32 : a.mode === 'extreme' ? 1.02 : 1.2;
     const risk = len && !a.recover ? stress - threshold : -1;
@@ -294,7 +299,7 @@ export function move(a, input, dt, h, surface, storm, collision) {
         a.danger = 0;
       } else {
         a.sliding = true;
-        a.slideLeft = challenging ? 0.85 : 0.58;
+        a.slideLeft = challenging ? SLIP_WINDOW_SECONDS : 0.58;
         a.impact = stress;
         a.brace = 0;
         a.danger = 1;
@@ -390,15 +395,20 @@ export function move(a, input, dt, h, surface, storm, collision) {
   } else if (a.sliding && challenging) {
     const braking = a.steady || len < 0.15;
     a.brace = braking ? a.brace + dt : 0;
-    const travel = Math.min(4.2, grade * 1.65) * (braking ? 0.16 : 1) * dt;
-    p.x -= (gx / (grade || 1)) * travel;
-    p.z -= (gz / (grade || 1)) * travel;
-    a.slideLeft -= dt;
-    if (a.brace >= 0.2) {
+    // Plant the feet first. Only the last part of the warning moves downhill,
+    // so the extra reaction time doesn't carry the player farther down the slope.
+    if (wasSliding) a.slideLeft = Math.max(0, a.slideLeft - dt);
+    if (a.slideLeft < DOWNHILL_SLIDE_SECONDS) {
+      const travel = Math.min(4.2, grade * 1.65) * (braking ? 0.16 : 1) * dt;
+      p.x -= (gx / (grade || 1)) * travel;
+      p.z -= (gz / (grade || 1)) * travel;
+    }
+    // Accept braking through the last frame and let a continuous brace finish.
+    if (a.brace >= BRACE_SECONDS) {
       a.sliding = false;
       a.slideLeft = a.danger = 0;
       a.recover = 1.7;
-    } else if (a.slideLeft <= 0) {
+    } else if (a.slideLeft <= 0 && !braking) {
       const fvx = (p.x - x) / dt, fvz = (p.z - z) / dt;
       if (!ropeCanSave(a)) fall(a, a.impact, gx, gz, fvx, fvz);
       else { a.sliding = false; a.slideLeft = a.danger = 0; a.recover = 1.7; }

@@ -27,6 +27,42 @@ async function zone(tab,id,t){
     game.accept(game.snapshot(p,r),{initial:true});
   },{id,t});
 }
+// Keep walking under an active hazard banner, then brace using the visible control.
+async function braceUnderBanner(tab, touch = false) {
+  await tab.waitForSelector('#hazardBanner');
+  await tab.emulateMedia({reducedMotion: touch ? 'reduce' : 'no-preference'});
+  const before = await tab.evaluate(() => game.sound.debugState);
+  assert.equal(before.slip.step, -1);
+  await tab.evaluate(async () => {
+    const { SLIP_WINDOW_SECONDS } = await import('/shared/movement.js');
+    game.state.joy.y = 1;
+    Object.assign(game.localActor, { danger: 1, sliding: true, slideLeft: SLIP_WINDOW_SECONDS, brace: 0 });
+  });
+  const prompt = tab.locator('#balancePrompt');
+  await prompt.waitFor({timeout: 1500});
+  assert.match(await prompt.innerText(), touch ? /点这里稳住.*松开摇杆/ : /按 V 稳住.*松开方向键/);
+  assert.ok(await tab.isVisible('#hazardBanner'));
+  await tab.waitForFunction(() => game.sound.debugState.slip.surface === 'ice', null, {timeout: 1200});
+  assert.equal(await tab.evaluate(() => game.sound.debugState.slip.impacts), 0);
+  if (touch) {
+    assert.equal(await tab.evaluate(() => game.camera.rotation.z), 0);
+  } else {
+    await tab.waitForFunction(() => game.camera.rotation.z > .01);
+    await tab.waitForFunction(() => game.camera.rotation.z < -.01);
+  }
+  if (touch) await prompt.tap();
+  else await tab.keyboard.press('v');
+  await tab.waitForFunction(() => game.state.steady && !game.localActor.sliding && game.localActor.recover > 0);
+  assert.ok(await prompt.isHidden());
+  assert.equal(await tab.evaluate(() => { game.state.joy.y = 0; return game.player.stats.falls; }), 0);
+  await tab.waitForFunction(() => Math.abs(game.camera.rotation.z) < .001);
+  const after = await tab.evaluate(() => game.sound.debugState);
+  assert.deepEqual(after.slip, { step: -1, surface: null, scrape: 0, impacts: 0 });
+  assert.equal(after.nodeCount, before.nodeCount);
+  await tab.emulateMedia({reducedMotion: 'no-preference'});
+  if (touch) await tab.tap('#steadyBtn');
+  else await tab.keyboard.press('v');
+}
 async function pit(tab,touch=false){
   await viewAt(tab,'notch',5);
   await zone(tab,'r-snowpit',-.2);
@@ -83,6 +119,7 @@ try {
  await viewAt(page,'forest',118);
  await zone(page,'r-gully',-.2);
  assert.match((await take(page,'gully')).hz,/林下冰沟/);
+ await braceUnderBanner(page);
  await viewAt(page,'baiqi',67);
  await zone(page,'r-whiteout',-.3);
  await page.waitForFunction(()=>game.scene.fog.density>.037 && game.run.hazardEffects?.visibilityMul===.34);
@@ -104,13 +141,13 @@ try {
  assert.ok(before.supported&&!before.failed && before.contextState==='running');
  await page.waitForFunction(()=>game.world.weather.thunder>.85 && game.sound.debugState.thunder.gain>.01);
  assert.match((await take(page,'thunder')).hz,/危险生效.+高脊雷暴/);
- if (!(await page.isVisible('#muteBtn'))) await page.click('#moreBtn');
- await page.click('#muteBtn');await page.waitForTimeout(170);
+ await page.keyboard.press('Escape');
+ await page.click('#pauseMuteBtn');await page.waitForTimeout(170);
  const muted=await page.evaluate(()=>game.sound.debugState);
  assert.equal(muted.muted,true);assert.equal(muted.thunder.gain,0);
  assert.equal(muted.wind.gain,0);assert.equal(muted.footstep.gain,0);
- if (!(await page.isVisible('#muteBtn'))) await page.click('#moreBtn');
- await page.click('#muteBtn');
+ await page.click('#pauseMuteBtn');
+ await page.click('[data-pause="resume"]');
  await page.waitForFunction(()=>game.sound.debugState.thunder.gain>.01);
  assert.equal(await page.evaluate(()=>game.sound.debugState.nodeCount),before.nodeCount);
  await zone(page,null,0);
@@ -172,6 +209,9 @@ try {
  await page.close();
  const mobile=await open(browser,{width:390,height:844,mobile:true,quality:'1'});
  await start(mobile,{wait:550});
+ await viewAt(mobile,'forest',118);
+ await zone(mobile,'r-gully',-.2);
+ await braceUnderBanner(mobile,true);
  await pit(mobile,true);
  validate();
  console.log('PASS Hazard UI, water and drop priority, clock, forecast and touch');

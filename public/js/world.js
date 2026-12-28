@@ -582,6 +582,7 @@ export function initWorld(container, foothills) {
     const m = Math.max(front,whiteout*.79,thunder*.57);
     const snowMix = weather.precipKind === 'hail' ? 0 : falling * (1 - weather.liquid);
     const snowCover = wx?.ground.snow ?? Math.max(snowMix,whiteout);
+    weather.snowCover = snowCover;
     const squall = Math.max(snowMix,whiteout*.55);
     const flashAge = (weather.simSec + 1.93) % 7.6;
     const flash = weather.reducedMotion ? 0 : thunder * Math.exp(-flashAge*9);

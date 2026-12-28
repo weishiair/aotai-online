@@ -10,6 +10,17 @@ import { WAYPOINTS } from '../shared/mountain.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TWO_PI = Math.PI * 2;
 
+// 鞋底擦过地面的频段、相对音量和时长。只有松散碎石另加弹落声。
+const SCUFF = {
+  grass:  { hz: 2150, level: .29, duration: .29 },
+  dirt:   { hz: 820,  level: .34, duration: .16 },
+  gravel: { hz: 1350, level: .43, duration: .20 },
+  rock:   { hz: 1580, level: .32, duration: .12 },
+  wood:   { hz: 640,  level: .37, duration: .11 },
+  snow:   { hz: 470,  level: .33, duration: .26 },
+  ice:    { hz: 3200, level: .44, duration: .23 },
+};
+
 // 灯类叙事节点（lampShell 与 figureLamp）
 const LAMP_NODES = STORY_NODES.filter((n) => n.kind === 'lampShell' || n.kind === 'figureLamp');
 // 帐篷叙事节点（tornTent）
@@ -51,6 +62,8 @@ export class NarrativeAudio {
     this._footLastAt = -10;
     this._stepAccum = 0;
     this._lastPhaseIdx = null;
+    this._slipStep = -1;
+    this._slipSurface = null;
     this._heartTimer = 0;
     this._heartLastAt = -10;
     this._distantNextAt = 11;
@@ -99,6 +112,7 @@ export class NarrativeAudio {
       thunder: { gain: +g('thunderGain').toFixed(5) },
       camp: { gain: +g('fireGain').toFixed(5), near: this._info.nearCamp },
       footstep: { gain: +g('footGain').toFixed(5), lastAt: +this._footLastAt.toFixed(3), pan: +this._footPanVal.toFixed(3) },
+      slip: { step: this._slipStep, surface: this._slipSurface, scrape: g('scrapeGain'), impacts: g('gravelGain') },
       heart: { gain: +g('heartGain').toFixed(5), lastAt: +this._heartLastAt.toFixed(3), timer: +this._heartTimer.toFixed(3) },
       tentFlap: {
         gain: +g('clothGain').toFixed(5), dist: +this._info.clothDist.toFixed(2),
@@ -337,8 +351,9 @@ export class NarrativeAudio {
 
     // ---- 3. 脚步（踩雪短促带通噪声包络，按移动距离/步态相位触发，左右交替 pan） ----
     const speed = Math.max(0, numOr(s.speed, 0));
-    const canStep = s.joined !== false && !s.camping && !s.camp && !s.downed && !s.sliding
+    const onFoot = s.joined !== false && !s.camping && !s.camp && !s.downed
       && !(s.fallLeft > 0) && s.grounded !== false && s.paused !== true;
+    const canStep = onFoot && !s.sliding;
     this._stepAccum += canStep ? speed * stepDt : 0;
     let phaseTriggered = false;
     if (Number.isFinite(s.phase) && canStep) {
@@ -357,6 +372,15 @@ export class NarrativeAudio {
     }
     // 空闲时间清包络（避免悬浮底噪）
     if (t - this._footLastAt > 0.4) this._paramTarget(this._nodes.footGain?.gain, 0, 0.06);
+
+    // 失衡时即使双脚已停，重心仍在移动。换地表时及时收掉上一串声音。
+    const surface = onFoot && s.balancePhase > 0 && SCUFF[s.slipSurface] ? s.slipSurface : null;
+    const shift = surface ? Math.floor(s.balancePhase / Math.PI) : -1;
+    if (shift !== this._slipStep || surface !== this._slipSurface) {
+      this._updateSlip(now, shift, surface, clamp(numOr(s.imbalance, 0), 0, 1));
+      this._slipStep = shift;
+      this._slipSurface = surface;
+    }
 
     // ---- 4. 心跳（体温低或健康危急时双搏，靠近遗物也保留自身心跳） ----
     const temp = numOr(s.temp, 37);
@@ -594,6 +618,16 @@ export class NarrativeAudio {
     this._nodes.footFilter = footFilter;
     this._nodes.footPan = footPan;
     this._nodes.footGain = footGain;
+
+    // 鞋底擦地与石子磕碰共用脚步噪声源，独立控制两层的起落。
+    const slipPan = makePan();
+    const scrapeFilter = makeFilter('bandpass', 1350, 0.9);
+    const scrapeGain = makeGain();
+    const gravelFilter = makeFilter('bandpass', 2400, 4.5);
+    const gravelGain = makeGain();
+    connectChain([footSrc, scrapeFilter, scrapeGain, slipPan, master]);
+    connectChain([footSrc, gravelFilter, gravelGain, slipPan]);
+    Object.assign(this._nodes, { scrapeFilter, scrapeGain, gravelFilter, gravelGain, slipPan });
 
     // 心跳（常驻正弦振荡器，包络门控，双搏）
     const heartOsc = this._track(ctx.createOscillator());
@@ -834,6 +868,53 @@ export class NarrativeAudio {
     if (fPan) this._setAt(fPan, this._footPanVal, now);
   }
 
+  _updateSlip(now, shift, surface, risk) {
+    const scrape = this._nodes.scrapeGain.gain;
+    const impacts = this._nodes.gravelGain.gain;
+    const frequency = this._nodes.gravelFilter.frequency;
+    const pan = this._nodes.slipPan.pan;
+    this._cancel(frequency, now);
+    this._cancel(pan, now);
+    if (!surface || shift === this._slipStep) {
+      // 一次换重心只响一次，跨过材质边界时也不会连响。
+      for (const gain of [scrape, impacts]) {
+        this._paramImmediate(gain, gain.value, now);
+        this._linear(gain, 0, now + .025);
+      }
+      return;
+    }
+
+    const side = shift % 2 ? -1 : 1;
+    if (pan) {
+      this._setAt(pan, side * .12, now);
+      if (surface === 'gravel') this._linear(pan, side * .32, now + .3);
+    }
+    const level = .055 + .095 * risk;
+    const scuff = SCUFF[surface];
+    const volume = level * scuff.level;
+    this._setAt(this._nodes.scrapeFilter.frequency, scuff.hz, now);
+    this._paramImmediate(scrape, 0, now);
+    this._linear(scrape, volume, now + .014);
+    this._linear(scrape, volume * .56, now + scuff.duration * .3);
+    this._exponential(scrape, .0001, now + scuff.duration - .01);
+    this._linear(scrape, 0, now + scuff.duration);
+    this._paramImmediate(impacts, 0, now);
+    if (surface !== 'gravel') return;
+
+    // 大小不同的石子先后弹落，间隔和音色略有变化，越滚越远。
+    const count = 3 + Math.round(5 * risk);
+    let hit = now + .025;
+    for (let i = 0; i < count; i++) {
+      const amp = level * (1 - .72 * i / count) * (.8 + Math.random() * .4);
+      this._setAt(frequency, 1050 + Math.random() * 2850, hit);
+      this._setAt(impacts, 0, hit);
+      this._linear(impacts, amp, hit + .0015);
+      this._exponential(impacts, .0001, hit + .022);
+      this._linear(impacts, 0, hit + .024);
+      hit += .025 + Math.random() * .03;
+    }
+  }
+
   _scheduleHeartbeat(now, amp) {
     const g = this._nodes.heartGain?.gain;
     if (!g) return;
@@ -852,7 +933,7 @@ export class NarrativeAudio {
     const gainKeys = [
       'windGain', 'gustGain', 'rainGain', 'thunderGain', 'fireGain', 'footGain', 'heartGain', 'clothGain',
       'lampGain', 'breathGain', 'voidGain', 'distantGain', 'cueGain',
-      'stoveGain', 'boilGain', 'tentFxGain',
+      'stoveGain', 'boilGain', 'tentFxGain', 'scrapeGain', 'gravelGain',
     ];
     for (const k of gainKeys) {
       const n = this._nodes[k];
@@ -868,6 +949,8 @@ export class NarrativeAudio {
     this._voidGain = 0;
     this._distantGain = 0;
     this._heartTimer = 0;
+    this._slipStep = -1;
+    this._slipSurface = null;
     this._info.mutedAllZero = true;
   }
 

@@ -9,7 +9,7 @@ import { buildTrailTent } from './fabric.js';
 import { groundY } from './relief.js';
 import { loadAlpine, bindQuality } from './alpine.js';
 import { prepareResources } from './preload.js';
-import { setStoneImage } from './terrain.js';
+import { setStoneImage, slipSurfaceAt } from './terrain.js';
 import { initWorld } from './world.js';
 import { createVanArrival } from './van-arrival.js';
 import { landmarkView } from './viewpoints.js';
@@ -2385,6 +2385,9 @@ bindClick('supplyBtn', () => action('drink', {}, { force: true }));
 bindClick('eatBtn', () => action('eat', {}, { force: true }));
 bindClick('campBtn', () => toggleCampAction());
 bindClick('steadyBtn', () => toggleSteady());
+bindClick('balancePrompt', () => {
+  if (!state.steady && !$('balancePrompt').hidden) toggleSteady();
+});
 let helpHoldTimer = null, helpHoldOpened = false, qPressed = false;
 function closeHelpPhraseMenu() {
   if ($('helpPhraseMenu')) $('helpPhraseMenu').hidden = true;
@@ -3650,12 +3653,15 @@ function initAudioOnce() {
 }
 // One persistent audio graph for wind, weather, footsteps and narrative cues.
 // WebAudio interpolates parameters. The positional mix only needs 25 Hz.
-function updateAudioLocal(dt,focus,watched) {
+function updateAudioLocal(dt,focus,watched,walking) {
   if (!audioSys || !state.joined || document.hidden) return;
   audioElapsed+=dt;
   if (audioElapsed < .039) return;
   const pose=watched?.hiker || self, remote=watched?.t;
   const sky=world.weather;
+  const slipSurface = walking && !run.task && pose.balancePhase > 0
+    ? slipSurfaceAt(focus, localActor.trail, sky.sample?.ground ?? { snow: sky.snowCover }, trailSigns.air.ice)
+    : null;
   const stoveActive = !!(state.insideTent && run?.tentId && (
     ['cook', 'melt', 'dry'].includes(run.task?.kind) ||
     (run.tent?.occupantDetails || []).some((o) => ['cook', 'melt', 'dry'].includes(o.taskKind))
@@ -3670,6 +3676,7 @@ function updateAudioLocal(dt,focus,watched) {
     stoveActive, tentDoorOpen: tentInterior.doorOpen ? 1 : 0,
     temp:remote?(remote.shiver?33:37):state.temp, speed:remote?(watched.speed??0):localActor.speed,
     phase:pose.phase, grounded:remote?true:localActor.grounded, downed:!!pose.downed,
+    slipSurface, balancePhase: pose.balancePhase, imbalance: pose.imbalance,
     sliding:pose.sliding,fallLeft:pose.fallLeft,joined:state.joined,
     headlampOn:remote?remote.lampOn:state.headlampOn, needs:remote?undefined:run?.needs,
     muted:state.muted,simSec:visualTime(),
@@ -3719,7 +3726,7 @@ function updateCamera(dt) {
   setSelfFirstPersonBody(fpActive);
 
   if (fpActive) {
-    // 室外第一人称：提高眼高以匹配道路/地标尺度，地平线绝对水平（无镜头摇晃防 3D 晕动症）
+    // 室外第一人称：提高眼高以匹配道路/地标尺度，仅在失衡时轻微侧倾
     const baseEye = target.y + HIKER_HEIGHT * 1.75;
     const aheadFloor = groundY(target.x + fx * 0.34, target.z + fz * 0.34) + 0.28;
     const wantY = Math.max(baseEye, aheadFloor);
@@ -3729,7 +3736,8 @@ function updateCamera(dt) {
     // 相机相对躯干前移 0.102 单位：低头可完整看到冲锋衣前襟、裤腿与行走中的登山靴，且领口落在视野下缘之外
     camera.position.set(shoulder.x + fx * 0.102, shoulder.y, shoulder.z + fz * 0.102);
     const pitch1P = clamp(state.pitch, -0.92, 1.40);
-    camera.rotation.set(-pitch1P, state.yaw + Math.PI, 0, 'YXZ');
+    const roll = reduceMotion.matches || state.mode === 'roam' ? 0 : self.balanceSway * .04;
+    camera.rotation.set(-pitch1P, state.yaw + Math.PI, roll, 'YXZ');
     camera.updateMatrixWorld();
     self.root.visible = !watched && !state.spectating && !state.insideTent;
     if (self.root.visible && (localActor.speed || 0) < 0.05) {
@@ -4019,7 +4027,7 @@ function updateLocal(dt) {
   self.hasPoles = !!localActor.derived?.poles;
   self.massKg = (run.massG || 0)/1000;
   self.fatigue = state.fatigue; self.wet = reduceMotion.matches ? 0 : state.wet;
-  self.imbalance = reduceMotion.matches ? 0 : localActor.danger;
+  self.imbalance = localActor.sliding && localActor.brace > 0 ? 0 : localActor.danger;
   self.injured = state.injuries.some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated);
   self.shiver = Math.max(0, Math.min(1, (36.1 - state.temp) / 1.5));
   self.crouching = run.task?.kind === 'build' || !!run.assistingId;
@@ -4129,9 +4137,15 @@ function updateHUDFrame(dt, now) {
   const touchUi = document.body.classList.contains('touch-mode') || matchMedia('(pointer: coarse)').matches;
   let highPriorityAlert = false;
   if (dn) { highPriorityAlert = true; ui.showAdvice(`🆘 ${dn.name} 倒地求救！距离 ${Math.round(dn.distance * ALT_SCALE)} 游戏米 · 靠近按 F 施救`, 'high'); }
-  else if (localActor.sliding || localActor.fallLeft || localActor.danger > 0.25) {
+  else if (!$('balancePrompt').hidden) {
     highPriorityAlert = true;
-    ui.showAdvice(localActor.fallLeft ? '摔倒中 · 保持稳步后起身' : localActor.sliding ? '正在滑坠！松开方向或按 V 稳步制动' : '脚下失衡风险升高 · 松开疾跑按 V 切稳步', localActor.danger > 0.6 || localActor.fallLeft ? 'high' : 'warn');
+    ui.showAdvice('');
+  } else if (localActor.fallLeft) {
+    highPriorityAlert = true;
+    ui.showAdvice('摔倒了 · 停下后自动起身', 'high');
+  } else if (state.mode === 'roam' && (localActor.sliding || localActor.danger > 0.25)) {
+    highPriorityAlert = true;
+    ui.showAdvice(touchUi ? '脚下打滑 · 点「稳步」减速' : '脚下打滑 · 按 V 稳步减速', 'warn');
   } else if (s.pit) {
     highPriorityAlert = true;
     ui.showAdvice(`陷入雪坑 · ${s.ropePartner ? '可请绳伴拉出，或' : ''}反复挣脱加快自救 · 自行脱困约 ${Math.ceil(s.pit.remainingSec * 4)} 秒`, 'high');
@@ -4491,9 +4505,13 @@ function tick(frameTime) {
   trailSigns.update(run?.hazards||[],run?.waterSources||[],focus,storySec,reduceMotion.matches,
     state.nav && !state.finished && !document.body.classList.contains('panorama'));
 
+  // Show the brace window on the same frame as the slip, even between HUD refreshes.
+  const walking = run.stage === 'active' && !arriving && !fly.active && !state.spectating &&
+    !state.disconnected && !state.insideTent && !state.downed && !run.pit && !run.evac;
+  ui.updateBalancePrompt(walking ? localActor : null);
   if (!arriving && nowMs() - lastHud > 150) { lastHud = nowMs(); updateHUDFrame(dt, nowMs()); }
   updateTentInteriorHud();
-  updateAudioLocal(dt,focus,watched);
+  updateAudioLocal(dt,focus,watched,walking);
   // 近景气泡尺寸限制
   for (const h of [self, ...[...remotes.values()].map((r) => r.hiker)]) {
     if (!h) continue;

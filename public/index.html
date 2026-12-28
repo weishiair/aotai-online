@@ -372,6 +372,10 @@
     <p>山脚值守站 · 仍可折返接应同伴</p>
     <button type="button" id="reportHome" aria-keyshortcuts="F">报平安，结束个人行程 <kbd>F</kbd></button>
   </div>
+  <button id="balancePrompt" type="button" hidden>
+    <span id="balanceAction" aria-live="assertive" aria-atomic="true"></span>
+    <span id="balanceTime" aria-hidden="true"></span>
+  </button>
   <div id="hudAlerts">
     <div id="weatherBanner" role="status" hidden></div>
     <div id="hazardBanner" role="status" hidden></div>

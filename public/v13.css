@@ -2068,6 +2068,33 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
 #progWrap { width: min(240px, 82%); height: 2px; margin: 5px auto 0; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.25); }
 #progFill { width: 0%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #ffb469, #ffdca8); transition: width 0.3s ease; }
 
+/* Keep the time-critical brace action outside the weather/interaction stack. */
+#balancePrompt {
+  --signal: #ffce75;
+  position: absolute;
+  z-index: 27;
+  top: 39%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 20px);
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 1px solid var(--signal);
+  background: #211b12f5;
+  color: #fff5de;
+  box-shadow: 0 4px 18px #0005;
+  font-size: clamp(13px, 1.5vw, 16px);
+  font-weight: 700;
+  line-height: 1.5;
+  touch-action: manipulation;
+}
+#balancePrompt[data-slip] {
+  --signal: #ff9774;
+  background: linear-gradient(var(--signal), var(--signal)) left bottom / var(--remaining) 4px no-repeat, #45190ff5;
+}
+#balanceTime:not(:empty) { margin-left: 10px; color: var(--signal); white-space: nowrap; }
+
 /* ---------- 中央提示栈：天气 / 危险 / 建议 / toast ---------- */
 #hudAlerts {
   position: absolute;
@@ -2960,7 +2987,7 @@ body.touch-mode #mobileActions { display: flex; }
 }
 
 /* 极简观景模式：只保留必要的景色与提示 */
-body.panorama #hud > :not(#collapseOverlay, #rescueBar, #stormFx, #warmFx) { display: none; }
+body.panorama #hud > :not(#collapseOverlay, #rescueBar, #stormFx, #warmFx, #balancePrompt) { display: none; }
 
 /* HUD text stays at native resolution without separate backdrop passes over WebGL. */
 #hud :is(#needsPanel, #ctrls, #quick button, .pill-btn, #mapCard, #mobileToggles button, #advice, #weatherBanner, #hazardBanner, #trekGuideBar),

@@ -3,7 +3,9 @@ import { weatherSurface, foothillsGrid } from './alpine.js';
 import { landscape } from './tiles.js';
 import { talusMap } from './talus.js';
 import { groundY } from './relief.js';
-import { FIELD, BRIDGE, LAKE_CENTER, LAKE_WATER_Y, heightAt, lakeShoreDistance, buildWorldNormalMap } from '/shared/height.js';
+import { FIELD, BRIDGE, bridgeUV, LAKE_CENTER, LAKE_WATER_Y, heightAt, lakeShoreDistance, buildWorldNormalMap } from '/shared/height.js';
+import { HAZARD_REGIONS } from '/shared/sites.js';
+import { inHazard } from '/shared/hazard-shape.js';
 import { ALT_SCALE, ROUTE_SAMPLES, WORLD_W, WORLD_D, byId, byScenicId, branches, trails, ROUTE_LENGTH, headingAt, routePointByDist } from '/shared/mountain.js';
 import { bed, ledge, seededRand, stone, groundLight, summitFissures, gravel, rockColor } from './landform.js';
 import { biomes, coverUV, coverAt, routeDistance, reserved, footprint, shadeOrigin, contactMap, focusShadows } from './habitat.js';
@@ -21,6 +23,37 @@ const path = new THREE.DataTexture(tread, pathSize, pathSize, THREE.RedFormat);
 path.magFilter = THREE.LinearFilter;
 path.minFilter = THREE.LinearMipmapLinearFilter;
 path.generateMipmaps = true;
+
+function treadAt(x, z) {
+  const u = Math.floor((x-shadeOrigin.x)*pathScale);
+  const v = Math.floor((z-shadeOrigin.y)*pathScale);
+  if (u < 0 || v < 0 || u >= pathSize || v >= pathSize) return 0;
+  return tread[v*pathSize+u]/255;
+}
+
+function stoneCluster(x, z) {
+  return .16*Math.sin(2.5*x+.6*z)+.13*Math.sin(3*z-1.53*x);
+}
+
+// Sample the same tread and ground cover as the near-field grass and loose chips.
+const rockLanes = HAZARD_REGIONS.filter(region => region.kind === 'rockfall');
+export function slipSurfaceAt(feet, trail, ground, ice) {
+  const { x, y, z } = feet;
+  if (ice) return 'ice';
+  if (ground?.snow >= .25) return 'snow';
+  if (ground?.ice >= .12) return 'ice';
+  if (lakeShoreDistance(x,z) < .3) return null;
+  const { u, v } = bridgeUV(x,z);
+  if (Math.abs(u) < BRIDGE.width/2 && Math.abs(v) < BRIDGE.length/2) return 'wood';
+  if (y > groundY(x,z) + .04) return 'rock';
+  if (reserved(x,z,0,true)) return 'dirt';
+  if (rockLanes.some(lane => inHazard(lane, feet))) return 'gravel';
+  if (trail?.branchId === 'wind' && trail.dist < .4) return 'gravel';
+  if (treadAt(x,z) > .36) return 'dirt';
+  const { rock, trees } = coverAt(x,z,y);
+  if (rock >= .49 && rock + stoneCluster(x,z) - .09 > .5) return 'gravel';
+  return trees > .5 ? 'dirt' : 'grass';
+}
 
 // Long stretches of bare rock carry no dirt. In open grass, remnants of
 // tread follow the same bends on every visit, regardless of the weather.
@@ -907,11 +940,9 @@ function nearCover(group, tuft, grass, tuftAt) {
       const x = (col+rand())*width, z = (row+rand())*width;
       if (reserved(x,z,0,true) || lakeShoreDistance(x,z)<1.85) continue;
       // Where the tread breaks, let the same grass and gravel cross it.
-      const u = Math.floor((x-shadeOrigin.x)*pathScale);
-      const v = Math.floor((z-shadeOrigin.y)*pathScale);
-      const wear = tread[v*pathSize+u]/255;
+      const wear = treadAt(x,z);
       const y = groundY(x,z);
-      const cluster = .16*Math.sin(2.5*x+.6*z)+.13*Math.sin(3*z-1.53*x);
+      const cluster = stoneCluster(x,z);
       if (rand()<zone.rock + cluster - .09 || wear > .36) {
         if (stones.count>=count/3 || rand()>.65) continue;
         const size = (.037+.19*rand()**2)*(1-.91*wear);

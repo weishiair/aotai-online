@@ -10,6 +10,7 @@ import { MODES, ITEMS, presetName } from '/shared/catalog.js';
 import { injuryLabel, restrictions, effectiveCap, STAGE_LABEL } from '/shared/needs.js';
 import { STORIES, STORY_NODE_BY_ID, ENV_TRACES, INCIDENTS } from '/shared/sites.js';
 import { outcomeLabel } from '/shared/room.js';
+import { BALANCE_WARNING, SLIP_WINDOW_SECONDS } from '/shared/movement.js';
 
 const $ = (id) => document.getElementById(id);
 // Snapshot fields often stay unchanged across many updates.
@@ -696,6 +697,29 @@ export function showAdvice(text, risk = null) {
   const el = $('advice'); if (!el) return;
   setText(el, text || '');
   if (risk) setAttr(el, 'data-risk', risk); else el.removeAttribute('data-risk');
+}
+
+export function updateBalancePrompt(actor) {
+  const el = $('balancePrompt');
+  const visible = actor && actor.mode !== 'roam' && !actor.fallLeft &&
+    (actor.sliding || actor.danger > BALANCE_WARNING);
+  if (!visible) {
+    if (!el.hidden) el.hidden = true;
+    return;
+  }
+  const touch = document.body.classList.contains('touch-mode') || matchMedia('(pointer: coarse)').matches;
+  const release = touch ? '松开摇杆' : '松开方向键';
+  const steady = touch ? '点这里稳住' : '按 V 稳住';
+  const braking = actor.sliding && actor.brace > 0;
+  const warning = actor.sliding ? '要摔了' : '脚下不稳';
+  let action = actor.steady ? release : steady + '或' + release;
+  if (braking) action = '正在稳住…';
+  else action = warning + ' · ' + action;
+  if (el.hidden) el.hidden = false;
+  el.toggleAttribute('data-slip', actor.sliding);
+  setText($('balanceAction'), action);
+  setText($('balanceTime'), actor.sliding && !braking ? (Math.ceil(actor.slideLeft * 10) / 10).toFixed(1) + ' 秒' : '');
+  if (actor.sliding) el.style.setProperty('--remaining', Math.round(100 * actor.slideLeft / SLIP_WINDOW_SECONDS) + '%');
 }
 
 export function showDownOverlay(s,mode,simNow,offline=false) {

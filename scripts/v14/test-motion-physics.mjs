@@ -104,7 +104,7 @@ for (const [mode, lo, hi] of [['trek', 0.20, 0.28], ['extreme', 0.20, 0.26], ['r
 }
 
 // ---------- 3) Any steep downhill can slip and roll; brace/release stays safe ----------
-function ridgeRun(s, mode, response, seconds = 8) {
+function ridgeRun(s, mode, response, seconds = 10) {
   const a = { ...footing(), mode, loadout: { speedMul: 1 }, tool: 'poles', stamina: 100, fatigue: 0, tempStage: 0, wet: 0,
     injury: 0, pos: point(s), pos0: point(s) };
   const p = a.pos, q = point(s + 3);

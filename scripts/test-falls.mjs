@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { actor } from './replay.mjs';
-import { move, pace, slopeFactor } from '../public/shared/movement.js';
+import { move, pace, slopeFactor, SLIP_WINDOW_SECONDS } from '../public/shared/movement.js';
 import { heightAt as h, surfaceHeightAt as surface } from '../public/shared/height.js';
 import { routePointByDist as point } from '../public/shared/mountain.js';
 import { survive } from '../public/shared/survival.js';
 import { stepHiker } from '../server/hikers.js';
 
 // Steep ridge approach off 飞机梁 on the v1.5 pure-real Copernicus terrain.
-function ridge(mode, fps, response, start = 2700) {
+function ridge(mode, fps, response, start = 2700, reaction = 0.3) {
   const a = actor('balanced', mode);
   a.tool = 'poles';
   a.pos = point(start);
@@ -15,8 +15,8 @@ function ridge(mode, fps, response, start = 2700) {
   const input = { x: q.x - a.pos.x, z: q.z - a.pos.z, sprint: response !== 'walk' };
   a.steady = response === 'steady';
   let warning, slip, fall;
-  for (let i = 0; i < fps * 6; i++) {
-    const brake = slip && i / fps - slip > 0.3;
+  for (let i = 0; i < fps * 8; i++) {
+    const brake = slip != null && i / fps - slip >= reaction;
     if (brake && response === 'brace') a.steady = true;
     move(a, brake && response === 'release' ? { x: 0, z: 0 } : input, 1 / fps, h, surface, 1);
     if (a.danger > 0.12) warning ??= i / fps;
@@ -30,7 +30,8 @@ for (const fps of [20, 30, 60, 120]) {
   assert.equal(ridge('roam', fps, 'rush').fall, undefined);
   for (const mode of ['trek', 'extreme']) {
     const { a, warning, slip, fall } = ridge(mode, fps, 'rush');
-    assert.ok(slip - warning > 0.8 && fall - slip > 0.75 && fall - slip < 0.9);
+    assert.ok(slip - warning > 0.8);
+    assert.ok(fall - slip >= 2 - 1e-6 && fall - slip <= SLIP_WINDOW_SECONDS + 1 / fps + 1e-6);
     assert.equal(a.critical, mode === 'extreme');
     assert.equal(a.injury, mode === 'extreme' ? 20 : 12);
     assert.ok(a.recover && !a.sliding && !a.fallLeft);
@@ -42,6 +43,10 @@ for (const fps of [20, 30, 60, 120]) {
     }
     const walk = ridge(mode, fps, 'walk');
     assert.ok(walk.fall && !walk.a.critical);
+    for (const response of ['brace', 'release']) {
+      const late = ridge(mode, fps, response, 2700, 1.9);
+      assert.ok(late.slip != null && late.a.recover && late.fall == null, 'a late continuous brace still works');
+    }
     console.log(
       mode,
       fps,

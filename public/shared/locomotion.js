@@ -1,8 +1,8 @@
 // 权威可复用的移动、失衡、滑坠、止滑与绳索拦截规则。
 // 浏览器 main.js 与离线矩阵回放共用本模块（碰撞回调由调用方传入：浏览器传岩石碰撞，纯规则传地表碰撞）。
-import { move } from './movement.js';
+import { BRACE_SECONDS, move } from './movement.js';
 
-export const SLIP_PROTECTION_SECONDS = 0.2;
+export { BRACE_SECONDS as SLIP_PROTECTION_SECONDS };
 
 /**
  * 执行一帧本地移动预测。
@@ -23,7 +23,7 @@ export function stepLocomotion(actor, input, ctx) {
   move(actor, { x: input.x || 0, z: input.z || 0, sprint: sprintWant, jump: !!input.jump }, dt, heightAt, surfaceHeightAt, c, collision);
 
   if (!wasSliding && actor.sliding) events.push({ type: 'slideStart', cause: actor.riskCause || '脚下打滑' });
-  if (wasSliding && !actor.sliding && !actor.fallLeft && (actor.brace || 0) >= SLIP_PROTECTION_SECONDS) events.push({ type: 'brace' });
+  if (wasSliding && !actor.sliding && !actor.fallLeft && (actor.brace || 0) >= BRACE_SECONDS) events.push({ type: 'brace' });
   if (!wasFall && actor.fallLeft > 0) {
     const sev = actor.impact || 1.6;
     events.push({ type: 'fall', severity: sev, critical: !!actor.critical });

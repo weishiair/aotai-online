@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildTrailTent } from './fabric.js';
 import { isHikerModelReady, makeOutfit } from './outfit.js';
-import { FALL_SECONDS } from '/shared/movement.js';
+import { BALANCE_WARNING, FALL_SECONDS } from '/shared/movement.js';
 import { gaitSpan, stanceFraction, gaitPhaseRate, gaitLegProfile, gaitContact } from '/shared/gait.js';
 import { updateRagdoll, resetRagdoll } from './ragdoll.js';
 import { groundY } from './relief.js';
@@ -136,7 +136,7 @@ export function createHiker(color, name, loadout = 'balanced') {
   return {
     ...outfit, root, tag, name, color, loadout, phase: 0, stride: 0,
     windPhase: Math.random()*Math.PI*2, breathPhase: Math.random()*Math.PI*2,
-    bubble: null, flight: 0, landing: 0, drive: 0,
+    bubble: null, flight: 0, landing: 0, drive: 0, balancePhase: 0, balanceSway: 0,
     runMix: 0, stance: stanceFraction(), span: .36, plantSpan: .36, exhaustMix: 0,
     footAnchors: [null, null],
     gaitPrevYaw: 0, gaitPrevSlope: 0, gaitPrevX: 0, gaitPrevZ: 0,
@@ -262,6 +262,13 @@ function resetPose(hiker) {
 }
 
 export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airborne = false) {
+  // Weight shifts also time the gravel sound when visual motion is reduced.
+  const resetBalance = hiker.downed || hiker.fallLeft || hiker.tumbling;
+  const risk = hiker.imbalance ?? (hiker.sliding ? 1 : 0);
+  const unsteady = !resetBalance && !airborne && risk > BALANCE_WARNING;
+  hiker.balancePhase = unsteady ? hiker.balancePhase + dt * (5 + risk * 2) : 0;
+  const sway = unsteady ? Math.sin(hiker.balancePhase) * risk : 0;
+  hiker.balanceSway = resetBalance || hiker.reducedMotion ? 0 : damp(hiker.balanceSway, sway, 16, dt);
   if (hiker.downed) {
     hiker.downPhase += dt;
     if (hiker.downedMarker) hiker.downedMarker.material.opacity = .72 + .28*Math.sin(hiker.downPhase*5.5);
@@ -391,7 +398,7 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const upperYawTarget = (0.145 + 0.065 * run) * legNorm[0] * stride * reduced
     + idle * 0.024 * Math.sin(hiker.breathPhase * 0.42) + shiverWave * 0.06 + (itemPose?.upperY || 0);
   upper.rotation.y = damp(upper.rotation.y, upperYawTarget, 12, dt);
-  const upperRollTarget = (hiker.imbalance || 0) * .28 + limp * .15 - pelvicRoll * 0.85
+  const upperRollTarget = hiker.balanceSway * .34 + limp * .15 - pelvicRoll * 0.85
     - hiker.turnBank * 0.45 + idle * .012 * Math.sin(hiker.breathPhase * .5 + .8) + shiverWave * .05;
   upper.rotation.z = damp(upper.rotation.z, upperRollTarget, 12, dt);
   upper.position.y = 1.035 + ((.008 + tired * .015) * Math.sin(wind * .64) + ((hiker.wet || 0) * .009 + shiverAmt * .008) * Math.sin(wind * 5)) * reduced
@@ -475,9 +482,10 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
     const headYawTarget = -(pelvicYaw + upper.rotation.y) * 0.72 + hiker.turnLook + idleScan + (itemPose?.headY || 0);
     headGroup.rotation.x = damp(headGroup.rotation.x, ex * .22 + descent * .07 - climb * .06 - upper.rotation.x * 0.22 + idle * .018 * breath + (itemPose?.headX || 0), 9, dt);
     headGroup.rotation.y = damp(headGroup.rotation.y, headYawTarget, 9, dt);
-    headGroup.rotation.z = damp(headGroup.rotation.z, (hiker.imbalance || 0) * -.12 - upper.rotation.z * 0.55 + ex * .04 * Math.sin(phase) + shiverWave * .045 + (itemPose?.headZ || 0), 9, dt);
+    headGroup.rotation.z = damp(headGroup.rotation.z, hiker.balanceSway * -.12 - upper.rotation.z * 0.55 + ex * .04 * Math.sin(phase) + shiverWave * .045 + (itemPose?.headZ || 0), 9, dt);
   }
   for (const target of legData) stepLeg(body, target, hipDrop);
+  const armBalance = hiker.reducedMotion ? 0 : (hiker.imbalance || 0);
   for (let i = 0; i < arms.length; i++) {
     const arm = arms[i], s = arm.side;
     const armNorm = legNorm[i] ?? legNorm[0];
@@ -503,7 +511,7 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
       const forwardSwing = clamp(-drive, 0, 1);  // >0 代表手臂向前挥动
       const backSwing = clamp(drive, 0, 1);      // >0 代表手臂向后蹬摆
       const idleSway = idle * 0.026 * Math.sin(hiker.breathPhase + s * 0.9);
-      const baseSz = (0.145 + (pole ? 0.04 : 0) + descent * 0.08 - forwardSwing * 0.045 + (hiker.imbalance || 0) * .86 + air * .46 + dip + shiverWave * .14 + ex * .05) * s;
+      const baseSz = (0.145 + (pole ? 0.04 : 0) + descent * 0.08 - forwardSwing * 0.045 + armBalance * .86 + air * .46 + dip + shiverWave * .14 + ex * .05) * s;
       const swingAmp = pole ? (cautious ? 0.30 : 0.44 + 0.14 * climb) : (cautious ? 0.34 : 0.56 + 0.34 * run);
       const baseSx = (pole ? (0.04 - 0.10 * climb - 0.08 * descent) : 0.03)
         + drive * swingAmp - upper.rotation.x * (pole ? 0.72 : 0.65) - air * .28 + ex * .06 + idleSway - shiverWave * .035;
