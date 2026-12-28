@@ -43,7 +43,7 @@ export function wrapSave(payload) {
 }
 // 1.4.2 将必经门控精简为核心里程碑，旧 1.4.0/1.4.1 同地图离线档先按旧门控防篡改校验，再平滑迁移；协议 4 兼容协议 3 离线存档。
 const LEGACY_RULES_14 = new Set(['1.4.0', '1.4.1']);
-const compatibleRules = version => version === RULES_VERSION || version === '1.4.3' || version === '1.4.2' || LEGACY_RULES_14.has(version);
+const compatibleRules = version => version === RULES_VERSION || version === '1.4.4' || version === '1.4.3' || version === '1.4.2' || LEGACY_RULES_14.has(version);
 const compatibleProtocol = protocol => protocol === PROTOCOL || (PROTOCOL === 4 && protocol === 3);
 export function parseSave(input, { mode = null } = {}) {
   let obj;

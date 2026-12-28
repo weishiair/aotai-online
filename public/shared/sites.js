@@ -194,7 +194,7 @@ export const HAZARD_REGIONS = [
 ].map((h) => ({ ...h, ...near(h.s, h.dx, h.dz) }));
 export const HAZARD_BY_KIND = Object.fromEntries([...HAZARD_REGIONS].reverse().map((h) => [h.kind, h]));
 
-export function hazardPlan(seed, modeId) {
+export function hazardPlan(seed, modeId, front) {
   const mode = MODES[modeId] || MODES.trek;
   const day = mode.dayLen;
   const plan = [];
@@ -203,13 +203,18 @@ export function hazardPlan(seed, modeId) {
     const hseed = hash(seed, h.id);
     const firstBase = h.id === 'r-down' || h.id === 'r-gully' ? (h.s / mode.pace) * (modeId === 'roam' ? 1 : 1.15) : h.kind === 'rockfall' ? day * 0.88 : h.kind === 'ice' ? day * 0.42 : h.kind === 'whiteout' ? day * 0.28 : h.kind === 'crosswind' ? day * 0.54 : h.kind === 'thunder' ? day * 0.96 : day * 0.68;
     const first = Math.max(120, firstBase + (hseed % Math.max(1, Math.floor(day * 0.12))) - Math.floor(day * 0.05));
-    const repeats = modeId === 'roam' ? 3 : 10;
+    // Keep one geographic anchor for each atmospheric risk. The room
+    // resolves its warning and active intervals against the passing front.
+    const weatherDriven = Number.isFinite(front?.startDay) && ['whiteout','thunder','crosswind'].includes(h.kind);
+    const groundDriven = Number.isFinite(front?.startDay) && (h.kind === 'ice' || h.kind === 'snowpit');
+    const repeats = weatherDriven ? 1 : modeId === 'roam' ? 3 : 10;
     for (let k = 0; k < repeats; k++) {
       const start = first + k * (h.activeSec + h.cooldownSec + h.warningSec + Math.floor(day * 0.34));
       plan.push({
         id: `${h.id}-${k + 1}`, kind: h.kind, regionId: h.id, name: h.name, x: h.x, z: h.z, radius: h.radius,
         start, warningSec: h.warningSec, activeSec: h.activeSec, end: start + h.warningSec + h.activeSec,
-        phase: 'upcoming', guide: h.guide, seed: hseed,
+        phase: 'upcoming', guide: h.guide, seed: hseed, ...(weatherDriven ? {weatherDriven:true} : {}),
+        ...(groundDriven ? {groundDriven:true} : {}),
       });
     }
   }

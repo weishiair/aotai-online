@@ -1,6 +1,8 @@
 // 路途危险：由房间种子、地形区域、模拟时间与事件 ID 驱动；客户端只做表现。
 import { inHazard, nearHazard, windStrength } from './hazard-shape.js';
 import { project } from './progress.js';
+import { sampleV13 } from './weather.js';
+import { byId } from './mountain.js';
 import { addInjury } from './needs.js';
 import { HAZARD_REGIONS, HAZARD_BY_KIND, hazardPlan, hazardPhaseAt } from './sites.js';
 export { hazardPlan, hazardPhaseAt } from './sites.js';
@@ -36,9 +38,49 @@ export function hazardStateAt(plan, simSec, p, lookahead = 35) {
   return near;
 }
 
+// Atmospheric risk regions are evaluated at their centre. Nearby players
+// receive the same event id even when they enter from opposite sides.
+function forecastHazard(front, time, region, point, plan) {
+  const sample = sampleV13(front, time, point);
+  if (sample.phase === 'sunny') return;
+  const onset = Math.round(sample.onset*100)/100;
+  const start = onset-region.warningSec;
+  const end = onset+Math.min(region.activeSec, sample.duration);
+  if (time < start-35 || time >= end) return;
+  const peak = sampleV13(front, onset+Math.min(16, sample.duration/2), point);
+  if (region.kind === 'thunder' && peak.thunder < .35) return;
+  if (region.kind === 'crosswind' && peak.wind.gust < 10) return;
+  if (region.kind === 'whiteout' && peak.blowing < .2) return;
+  plan.push({...region, x:point.x, z:point.z, start, end, activeSec:end-onset,
+    id:region.regionId+'-'+(point.id || 'ridge')+'-'+onset});
+}
+
+const plans = new WeakMap();
 export function currentHazards(room, p) {
-  const sim = room.simSec;
-  return hazardStateAt(room.hazardPlan, sim, p);
+  const {simSec,front,hazardPlan:regions}=room;
+  if (!Number.isFinite(front.startDay)) return hazardStateAt(regions,simSec,p);
+  let cached=plans.get(room);
+  if (cached?.time !== simSec || cached.front !== front || cached.regions !== regions) {
+    const plan=[];
+    for (const region of regions) {
+      if (region.groundDriven) {
+        if (simSec < region.start-35 || simSec >= region.end) continue;
+        const onset=region.start+region.warningSec;
+        const {ground}=sampleV13(front,Math.max(simSec,onset),region);
+        if (region.kind==='ice' ? ground.ice<.12 : ground.snow<.25) continue;
+      }
+      if (!region.weatherDriven) {
+        plan.push(region);
+        continue;
+      }
+      forecastHazard(front,simSec,region,region,plan);
+      if (region.kind === 'whiteout') forecastHazard(front,simSec,region,byId.ao,plan);
+      if (region.kind === 'thunder') forecastHazard(front,simSec,region,byId.summit,plan);
+    }
+    cached={time:simSec,front,regions,plan};
+    plans.set(room,cached);
+  }
+  return hazardStateAt(cached.plan,simSec,p);
 }
 
 // 只返回效果，不重复走需求积分；同时将明确命中（落石、雷暴累计、雪坑）记入个人事件集合。
@@ -53,6 +95,12 @@ export function applyHazards(room, p, dt, ctx) {
   const inTent = !!ctx.inTent;
   const mode = ctx.mode;
   const roam = mode.id === 'roam';
+  const surface = ctx.weather?.ground;
+  if (surface && !inTent && ctx.moving) {
+    const slip = surface.ice*.45 + surface.wet*.09 + surface.loose*.08;
+    effects.imbalanceMul *= 1 + slip*(ctx.derived?.grip || ctx.steady ? .3 : 1);
+    effects.paceMul *= 1 - .095*surface.loose;
+  }
   for (const ev of active) {
     const inside = inHazard(ev,p);
     if (!inside) continue;
@@ -67,10 +115,10 @@ export function applyHazards(room, p, dt, ctx) {
       effects.visibilityMul = Math.min(effects.visibilityMul, 0.34 + .66 * (1 - wind));
       const safe = inTent || !ctx.moving || ctx.steady || ctx.nearTeammate || ctx.followingTracks;
       if (!safe) {
-        const tr = project(p);
-        const dx = (tr.branch ? -1 : 1) * 0.36 * (ev.seed % 2 ? 1 : -1);
-        effects.driftX += dx * 0.45 * wind;
-        effects.driftZ += dx * 0.32 * wind;
+        const flow = ctx.weather?.wind;
+        const drift = flow ? 0 : (project(p).branch ? -1 : 1) * (ev.seed % 2 ? 1 : -1);
+        effects.driftX += (flow?.x ?? drift) * .162 * wind;
+        effects.driftZ += (flow?.z ?? drift) * .1152 * wind;
         effects.paceMul *= 1 - .26 * wind;
         effects.energyDrainMul *= 1 + .16 * wind;
         once('whiteout:' + ev.id, '白毛风遮蔽路标：停步、查图，或跟随队友与足迹。');
@@ -78,7 +126,8 @@ export function applyHazards(room, p, dt, ctx) {
     } else if (ev.kind === 'crosswind') {
       const safe = inTent || ctx.sheltered || ctx.steady || !ctx.moving;
       if (!safe) {
-        effects.driftZ += (ev.seed % 2 ? 1 : -1) * 0.34 * wind;
+        effects.driftX += (ctx.weather?.wind?.x ?? 0) * .34 * wind;
+        effects.driftZ += (ctx.weather?.wind?.z ?? (ev.seed % 2 ? 1 : -1)) * .34 * wind;
         effects.imbalanceMul *= 1 + .42 * wind;
         effects.staminaDrainMul *= 1 + .12 * wind;
         once('cross:' + ev.id, '山脊横风推偏脚步：切稳步、停步或绕走背风支路。');

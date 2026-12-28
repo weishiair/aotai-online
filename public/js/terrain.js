@@ -349,9 +349,12 @@ function mountainMaterial() {
       float wheel = 1.-smoothstep(.063,.41,abs(abs(lane.x)-.69+.073*clump.g));
       float smoke = 1.-.18*wheel-.24*seams-.29*smoothstep(1.01,1.57,abs(lane.x));
       base = mix(base,vec3(.312,.285,.239)*(.51+.64*grain+.61*grit+.16*clump.r)*smoke,street);
-      float blanket = smoothstep(91.,171.,p.y + (clast.r-.5)*12.)*uSnowCover;
+      float snowDistance = smoothstep(20.,148.,distance(cameraPosition.xz,xz));
+      float snowField = mix(uSnowCover,weatherAtPoint(xz).b,snowDistance*uWeatherEnabled);
+      float pockets = hill.g*.34+clast.r*.29+clump.g*.37;
+      float blanket = smoothstep(.03,.8,snowField+(.47-pockets)*.62)*smoothstep(.0,.11,snowField);
       float frost = smoothstep(197.,219.,p.y+18.*(hill.r-.5)-face.z*12.)*(1.-.8*bias);
-      float snow = (1.-smoothstep(.13,.42,slope))*max(blanket,frost*.23);
+      float snow = (1.-smoothstep(.13,.42,slope))*max(blanket,frost*.23*(1.-uWeatherEnabled));
       base = mix(base,vec3(.79,.82,.83)*(.74+.41*clump.g),snow);
       float light = (.82+.33*survey.a)*clamp(1.15-.49*(horizon.a-.4)-.29*horizon.b,.71,1.18);
       vec2 contactUV = (xz-uShadeOrigin.xy)/uShadeOrigin.z;
@@ -709,6 +712,7 @@ export function buildGrass() {
     uMap: { value: makeGrassTexture() },
     uTime: { value: 0 },
     uWind: { value: 0 },
+    uWindDir: { value: new THREE.Vector2(1,0) },
     uSnow: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0.45, 0.55, 0.3).normalize() },
     uSunColor: { value: new THREE.Color(0xfff3de) },
@@ -725,6 +729,7 @@ export function buildGrass() {
     vertexShader: `
       uniform float uTime;
       uniform float uWind;
+      uniform vec2 uWindDir;
       varying vec2 vUv;
       varying vec3 vTint;
       varying float vFogDepth;
@@ -751,8 +756,7 @@ export function buildGrass() {
         float dz = cos(phase * 0.85 + worldPos.z * 0.17) * (0.26 + 0.18 * wClamp) * lean;
         // 按实际弯曲幅度同步压低叶梢高度，保持草叶自然弧长
         float disp2 = dx * dx + dz * dz;
-        worldPos.x += dx;
-        worldPos.z += dz;
+        worldPos.xz += uWindDir*dx + vec2(-uWindDir.y,uWindDir.x)*dz;
         worldPos.y -= min(0.18 * bend, disp2 * 1.55);
         vec4 mvPos = viewMatrix * worldPos;
         vFogDepth = -mvPos.z;

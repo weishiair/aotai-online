@@ -226,6 +226,12 @@ export function heatRate(p, ctx) {
   const warmActive = (p.warmUntilSim || 0) > (ctx.simSec || 0);
   // 外界冷负荷（每分钟 °C 需求）
   let coldLoadPerMin = (storm * 1.55 + (ctx.night ? 0.78 : 0) + altCold * 0.32) * (mode.cold || 1);
+  if (ctx.weather?.wind) {
+    const {temperature, wind} = ctx.weather;
+    const chill = clamp((9-temperature)/24, 0, 1.5);
+    const windLoad = clamp((wind.speed-2)/14, 0, 1.35);
+    coldLoadPerMin = (chill*.81 + windLoad*(.26+chill*.42) + storm*.89) * (mode.cold || 1);
+  }
   coldLoadPerMin *= inside ? 0.22 : ctx.shelter === 'lee' ? 0.5 : ctx.shelter === 'camp' ? 0.42 : 1;
   if (ctx.exposed && storm > 0.5) coldLoadPerMin *= 1.12; // 山脊暴露风道
   // 装备保暖（每分钟 °C 抵消）
@@ -298,9 +304,13 @@ export function stepNeeds(p, dt, ctx) {
   if (inside) n.wet = Math.max(0, n.wet - dt * 0.00022);
   else if (ctx.storm > 0.05 && (!ctx.weather || ctx.weather.on)) {
     const liquid = ctx.weather?.precip?.liquid ?? 0;
-    const gain = (0.00155 + 0.0026 * liquid) * ctx.storm * (1 - d.wetResistance * 0.82) * (ctx.shelter === 'lee' ? 0.72 : 1);
+    const intensity = ctx.weather?.wind ? Math.min(1, ctx.weather.rainRate / 9) : ctx.storm;
+    const gain = (0.00155 + 0.0026 * liquid) * intensity * (1 - d.wetResistance * 0.82) * (ctx.shelter === 'lee' ? 0.72 : 1);
     n.wet = clamp(n.wet + gain * dt, 0, 1);
-  } else n.wet = Math.max(0, n.wet - dt * (ctx.night ? 0.00018 : 0.00042));
+  } else {
+    const drying = ctx.weather?.wind ? clamp((100-ctx.weather.humidity)/42 + ctx.weather.wind.speed*.035, .2, 1.7) : 1;
+    n.wet = Math.max(0, n.wet - dt * (ctx.night ? 0.00018 : 0.00042) * drying);
+  }
   if (ctx.waterExposure) n.wet = clamp(n.wet + 0.004 * dt, 0, 1);
 
   const rate = heatRate(p, ctx);

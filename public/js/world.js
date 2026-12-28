@@ -1,3 +1,4 @@
+import { updateWeatherField, weatherUniforms, weatherGLSL } from './weather-field.js';
 import { mountainSky } from '/shared/weather.js';
 import { HIKER_HEIGHT } from './player.js';
 import { rockCollision } from './rock-collision.js';
@@ -98,13 +99,15 @@ export function initWorld(container, foothills) {
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
+      ...weatherUniforms,
+      uLightning: { value: 0 },
       cZen: { value: new THREE.Color(0x1e4ea8) }, cMid: { value: new THREE.Color(0x6ea9e2) }, cHor: { value: new THREE.Color(0xe2eef8) },
       sZen: { value: new THREE.Color(0x4c5661) }, sMid: { value: new THREE.Color(0x77828d) }, sHor: { value: new THREE.Color(0xb6c0c9) },
       uSunColor: { value: new THREE.Color(0xffd9a0) },
       uCloudColor: { value: new THREE.Color(0xf4f7fa) },
       uHaze: { value: new THREE.Color() },
       uMist: { value: 0 }, uOvercast: { value: 0 },
-      sunDir: { value: SUN_DIR }, uStorm: { value: 0 }, uTime: { value: 0 }, uDaylight: { value: 1 },
+      sunDir: { value: SUN_DIR }, uStorm: { value: 0 }, uDaylight: { value: 1 },
     },
     // The distant GLO-30 mesh can extend beyond the sky sphere's radius.
     // Both the main lens and the reflected view need the sky at far depth.
@@ -114,8 +117,10 @@ export function initWorld(container, foothills) {
         gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww;
       }`,
     fragmentShader: `
+      ${weatherGLSL}
+      uniform float uLightning;
       uniform vec3 uHaze, cZen, cMid, cHor, sZen, sMid, sHor, uSunColor, uCloudColor, sunDir;
-      uniform float uStorm, uTime, uDaylight, uMist, uOvercast;
+      uniform float uStorm, uDaylight, uMist, uOvercast;
       varying vec3 vP;
       float shash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float snoise(vec2 p) {
@@ -153,14 +158,16 @@ export function initWorld(container, foothills) {
         // 高空油画流云与卷云（零额外 DrawCall，云边随太阳方向泛起金/银边）
         if (dir.y > 0.02) {
           vec2 cuv = dir.xz / (dir.y + 0.22);
-          vec2 drift = vec2(uTime * 0.0085, uTime * 0.0025);
+          vec2 drift = -uAirDrift*.0058;
+          vec4 bank = weatherAtPoint(cameraPosition.xz + dir.xz*min(1900.,260./(h+.07)));
+          float localCover = mix(uOvercast,bank.g,uWeatherEnabled*.85);
           float cum = sfbm(cuv * vec2(3.2,1.8) + drift);
           float cir = sfbm(vec2(cuv.x * 6.1, cuv.y * 1.58) - drift * 1.3 + vec2(3.7, 9.2));
           float wisps = sfbm(cuv * vec2(27.,12.) + drift*2.);
           cum += (wisps-.5)*.23;
           float cloudMask = smoothstep(0.46, 0.72, cum) * 0.94 + smoothstep(0.54, 0.82, cir) * 0.36;
           {
-            float cloudBase=.49-.225*uOvercast;
+            float cloudBase=.49-.225*localCover;
             cloudMask=smoothstep(cloudBase,cloudBase+.17,cum+.12*(cir-.48))+.25*cloudMask;
           }
           cloudMask = clamp(cloudMask, 0.0, 1.0);
@@ -170,9 +177,11 @@ export function initWorld(container, foothills) {
           vec3 cloudRim = mix(uCloudColor, uSunColor * 1.15, pow(sd, 3.5) * 0.75 * dayGlow);
           vec3 cCol = vec3(.95,.43,.16)*amber + mix(cloudShade, cloudRim, smoothstep(0.35, 0.80, cum * 0.7 + pow(sd, 2.0) * 0.35));
           {
-            float depth=smoothstep(.36,.69,cum+.15*uOvercast);
+            float depth=smoothstep(.36,.69,cum+.15*localCover);
             vec3 underside=mix(mid*.66,uCloudColor*.54,.58);
-            cCol=mix(cCol,underside,depth*(.21+.72*uOvercast));
+            cCol=mix(cCol,underside,depth*(.21+.72*localCover));
+            cCol*=1.-.51*bank.r*uWeatherEnabled;
+            cCol+=vec3(.26,.38,.55)*uLightning*depth;
           }
           float vis = (0.18 + 0.82 * dayGlow) * (1.0 - uStorm * 0.65);
           col = mix(col, cCol, cloudMask * skyFade * 0.91 * vis);
@@ -202,7 +211,23 @@ export function initWorld(container, foothills) {
         col += (vec3(.48,.67,1.) * (smoothstep(.99945,.99962,moon) + .16*pow(moon,150.))
              + mix(vec3(.053,.074,.155),vec3(.12,.086,.12),dust*.65) * dust*dust * exp(-band*band*52.) * smoothstep(.015,.23,dir.y))
              * (1.-smoothstep(-.20,.0,sunDir.y)) * (1.-uStorm) * (1.-uOvercast);
-        col=mix(col,uHaze,uMist*.95);
+        // Shafts hanging below approaching cloud bases. The same texture
+        // darkens the mountains under the rain, including off-axis views.
+        if (uWeatherEnabled>.5 && dir.y<.42) {
+          vec2 bearing=dir.xz/max(.01,length(dir.xz));
+          vec2 remote=cameraPosition.xz+bearing*1160.;
+          vec4 bandWx=weatherAtPoint(remote);
+          vec2 bankUV=(remote-uAirDrift)*.003+vec2(1.6,-2.9)*h;
+          float ragged=sfbm(bankUV);
+          float shaft=snoise(bankUV*6.+ragged+vec2(h,3.*h));
+          float ceiling=.09+.25*ragged;
+          float curtain=bandWx.r*(1.-smoothstep(ceiling-.09,ceiling+.09,h));
+          float wisps=smoothstep(.21,.81,ragged+.12*shaft);
+          vec3 falling=mix(uHaze,mid*.73, .12+wisps*.57);
+          col=mix(col,falling,curtain*(.26+.49*wisps));
+        }
+        col+=vec3(.25,.34,.5)*uLightning*(1.-h);
+        col=mix(col,uHaze,uMist*(1.-.12*h));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -376,27 +401,6 @@ export function initWorld(container, foothills) {
     return t;
   }
   const dotTex = makeDotTexture();
-  function makeRainTexture() {
-    const canvas = document.createElement('canvas');
-    // Point sprites fill a square even when the source texture is narrow.
-    canvas.width = canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-    const gradient = ctx.createLinearGradient(27, 1, 37, 63);
-    gradient.addColorStop(0, 'rgba(216,235,255,0)');
-    gradient.addColorStop(.2, 'rgba(216,235,255,.72)');
-    gradient.addColorStop(.75, 'rgba(216,235,255,.92)');
-    gradient.addColorStop(1, 'rgba(216,235,255,0)');
-    ctx.strokeStyle = gradient;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(27, 1);
-    ctx.lineTo(37, 63);
-    ctx.stroke();
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
-  }
-  const rainTex = makeRainTexture();
   const fireGlow = new THREE.SpriteMaterial({
     map: dotTex, color: 0xff7724, blending: THREE.AdditiveBlending,
     depthWrite: false, transparent: true, opacity: 0.4
@@ -427,24 +431,25 @@ export function initWorld(container, foothills) {
   }
   const snowFar = makeSnow(3000, 0.48, 0.86, 135);
   const snowNear = makeSnow(1150, 0.30, 0.82, 54);
+  const hail = makeSnow(1150, .085, .95, 26);
 
   // Rain shares the same seeded front as the server-side weather sample.
-  const rainCount = 3200;
+  const rainCount = 4900;
   const rainGeometry = new THREE.BufferGeometry();
-  const rainPositions = new Float32Array(rainCount * 3);
+  // Each streak follows its velocity in world space, including when the camera turns.
+  const rainPositions = new Float32Array(rainCount * 6);
   for (let i = 0; i < rainCount; i++) {
-    const j = i * 3;
+    const j = i * 6;
     rainPositions[j] = (Math.random() - .5) * 64;
-    rainPositions[j + 1] = Math.random() * 65;
+    rainPositions[j + 1] = Math.random() * 36 - 6;
     rainPositions[j + 2] = (Math.random() - .5) * 64;
   }
   rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
   rainGeometry.setDrawRange(0, 0);
-  const rainMaterial = new THREE.PointsMaterial({
-    map: rainTex, color: 0xb9d5e8, size: .55, transparent: true, opacity: .82,
-    depthWrite: false, sizeAttenuation: true,
+  const rainMaterial = new THREE.LineBasicMaterial({
+    color: 0xb9d5e8, transparent: true, opacity: .28, depthWrite: false,
   });
-  const rain = new THREE.Points(rainGeometry, rainMaterial);
+  const rain = new THREE.LineSegments(rainGeometry, rainMaterial);
   rain.frustumCulled = false;
   scene.add(rain);
 
@@ -468,8 +473,8 @@ export function initWorld(container, foothills) {
   scene.add(spinPts);
 
   function updateSpindrift(dt, m, fx, fy, fz, tintColor) {
-    // 在海拔约 3080–3350m 渐强或起风预警/暴风雪时激活贴地横扫的雪雾烟尘
-    const altFactor = weather.clearAir ? 0 : smooth01(135, 168.75, fy);
+    // A dry, wind-scoured ridge has nothing to blow into the air.
+    const altFactor = weather.clearAir || weather.sample ? 0 : smooth01(135, 168.75, fy);
     const strength = Math.min(1.15, Math.max(altFactor * 0.72, m * 1.05));
     const active = Math.floor(spinCount * Math.min(1, strength));
     spinGeo.setDrawRange(0, active);
@@ -478,7 +483,9 @@ export function initWorld(container, foothills) {
     spinMat.opacity = 0.14 + strength * 0.22;
     spinMat.size = 3.4 + Math.min(1.2, Math.max(0, m - 0.55) * 3.2);
     const half = spinBox / 2;
-    const vx = 28 + strength * 38, vz = 11 + strength * 18;
+    const wind = weather.sample?.wind;
+    const vx = (wind?.x ?? 1) * (16 + strength * 28);
+    const vz = (wind?.z ?? .34) * (16 + strength * 28);
     for (let i = 0; i < active; i++) {
       const j = i * 3;
       spinArr[j] += vx * dt;
@@ -500,13 +507,15 @@ export function initWorld(container, foothills) {
     mat.size = sys.baseSize * (1 + Math.min(0.4, Math.max(0, m - 0.55) * 0.9));
     if (activeCount <= 0) return;
     const arr = geo.attributes.position.array;
-    const speed = (3 + 6 * m + 2.5 * m * m) * mul;
-    const drift = (6 + 14 * m + (m > 0.6 ? (m - 0.6) * 16 : 0)) * mul * 0.7;
+    const wind = weather.sample?.wind;
+    const speed = sys === hail ? 23 : (3 + 6 * m + 2.5 * m * m) * mul;
+    const drift = wind ? wind.speed * mul : (6 + 14 * m + Math.max(0, m - .6) * 16) * mul * .7;
     const half = box / 2;
     for (let i = 0; i < activeCount; i++) {
       const j = i * 3;
       arr[j + 1] -= speed * dt;
-      arr[j] += (Math.sin(arr[j + 1] * 0.11 + i) * 0.27 + 1) * drift * dt; // 风向飘移
+      arr[j] += ((wind?.x ?? 1) + Math.sin(arr[j + 1] * .11 + i) * .27) * drift * dt;
+      arr[j+2] += (wind?.z ?? 0) * drift * dt;
       // 每层独立环绕视点，避免小范围的近雪全部沉到镜头以下。
       const range = box * 0.7;
       if (Math.abs(arr[j + 1] - fy) > range / 2) {
@@ -552,24 +561,30 @@ export function initWorld(container, foothills) {
       const bounds = cell.boundingSphere;
       cell.visible = bounds.center.distanceToSquared(focus) < (bounds.radius + (cell.userData.range || 160)*presets[quality].range) ** 2;
     }
+    updateWeatherField(weather);
+    const wx = weather.sample;
+    const wind = wx?.wind;
+    const windMix = Math.min(1, (wind?.gust || 0)/22);
     const dir = Math.sign(weather.target - weather.mix);
     weather.mix += dir * Math.min(Math.abs(weather.target - weather.mix), dt / 3);
-    // Local hazards share their phase and footprint with the room. They only
-    // change perception here, without advancing or replacing the weather front.
+    // Local warnings may start ahead of the wider weather event.
+    const ambient = {whiteout:wx?.blowing, thunder:wx?.thunder, crosswind:wx?.crosswind};
     for (const key of ['whiteout','thunder','crosswind']) {
-      const target=localAir?.[key]||0;
+      const target=Math.max(localAir?.[key]||0, ambient[key]||0);
       weather[key]=THREE.MathUtils.damp(weather[key],target,target>weather[key]?2.6:1.74,dt);
       if (Math.abs(target-weather[key])<.001)weather[key]=target;
     }
     const {whiteout,thunder,crosswind}=weather;
     const front = weather.mix * weather.mix * (3 - 2 * weather.mix);
-    const rainTarget = weather.precipKind === 'rain' || weather.precipKind === 'sleet'
-      ? front * (weather.liquid ?? 1) : 0;
+    const falling = wx ? (wx.on ? front : 0) : front;
+    const rainTarget = wx?.ground.wet ?? (front * (weather.liquid ?? 0));
     weather.wetness = THREE.MathUtils.damp(weather.wetness, rainTarget, rainTarget > weather.wetness ? 1.4 : .06, dt);
     const m = Math.max(front,whiteout*.79,thunder*.57);
-    const snowMix = weather.precipKind === 'snow' ? front : weather.precipKind === 'sleet' ? front * .48 : 0;
-    const snowCover = Math.max(snowMix,whiteout);
-    const squall = Math.max(snowCover,crosswind*.16);
+    const snowMix = weather.precipKind === 'hail' ? 0 : falling * (1 - weather.liquid);
+    const snowCover = wx?.ground.snow ?? Math.max(snowMix,whiteout);
+    const squall = Math.max(snowMix,whiteout*.55);
+    const flashAge = (weather.simSec + 1.93) % 7.6;
+    const flash = weather.reducedMotion ? 0 : thunder * Math.exp(-flashAge*9);
 
     const tod = dayInfo.timeOfDay;
     sampleDay(tod, dayColors, dayNums);
@@ -585,7 +600,7 @@ export function initWorld(container, foothills) {
     // Use the shared simulation clock so sleeping, rejoining and spectating
     // keep the same cloud phase. These passing clouds carry no hazard.
     const skyTime=weather.simSec;
-    const rawAir = mountainSky(weather.seed,skyTime,feet,Math.max(weather.frontCloud,front));
+    const rawAir = wx?.sky ?? mountainSky(weather.seed,skyTime,feet,Math.max(weather.frontCloud,front));
     const air = weather.clearAir ? { ...rawAir, overcast: 0.04, moisture: 0.04, fog: 0, layer: 40, label: '晴' } : rawAir;
     const {overcast,fog} = air;
     weather.label = air.label;
@@ -631,6 +646,15 @@ export function initWorld(container, foothills) {
     scene.fog.density *= 1-.31*(1-m)*daylight;
     scene.fog.density += (.00031*bank + .00054*night + .014*fog*fog)*(1-m);
     scene.fog.color.lerp(nightStormFog,Math.min(1,bank*.42+fog*.5));
+    if (wx) {
+      // Exp2 reaches about 5% contrast at the simulated sight distance.
+      const obscured = Math.min(.59, 13.85/wx.visibility);
+      scene.fog.density = Math.max(obscured,whiteout*.12,thunder*.004,
+        dayNums.fogDen*.29 + .00033*bank + .00056*night);
+    }
+    hemi.intensity += flash*1.6;
+    scene.fog.color.lerp(dayColors.cloud,flash*.46);
+    skyMat.uniforms.uLightning.value = flash;
     // 天空穹顶颜色/太阳位置——昼夜与暴风雪全联动
     skyMat.uniforms.cZen.value.copy(dayColors.zen);
     skyMat.uniforms.cMid.value.copy(dayColors.mid);
@@ -642,8 +666,7 @@ export function initWorld(container, foothills) {
     skyMat.uniforms.sunDir.value.copy(sunDir);
     skyMat.uniforms.uSunColor.value.copy(dayColors.sun);
     skyMat.uniforms.uCloudColor.value.copy(dayColors.cloud);
-    skyMat.uniforms.uTime.value = skyTime*2.1;
-    skyMat.uniforms.uMist.value = fog;
+    skyMat.uniforms.uMist.value = Math.max(fog, whiteout, smooth01(.015,.13,scene.fog.density));
     skyMat.uniforms.uOvercast.value = overcast;
     skyMat.uniforms.uHaze.value.copy(scene.fog.color);
     skyMat.uniforms.uSunColor.value.multiplyScalar(1-.84*overcast);
@@ -652,7 +675,8 @@ export function initWorld(container, foothills) {
     // 同步风吹高山草浪的光照、风力、挂雪与雾效
     if (grass && grass.uniforms) {
       grass.uniforms.uTime.value = fxTime;
-      grass.uniforms.uWind.value = Math.max(m, crosswind);
+      grass.uniforms.uWind.value = Math.max(windMix, m, crosswind);
+      grass.uniforms.uWindDir.value.set(wind?.x ?? 1,wind?.z ?? 0);
       if (grass.uniforms.uSnow) grass.uniforms.uSnow.value = snowCover;
       grass.uniforms.uSunDir.value.copy(lightDir);
       grass.uniforms.uSunColor.value.copy(sun.color);
@@ -679,9 +703,10 @@ export function initWorld(container, foothills) {
     fxTime += dt;
     // 所有路桩共享同一面分段布条，只需更新一次顶点。
     const cloth = markers.ribbonGeo.attributes.position;
+    const flutter = Math.max(windMix, m);
     for (let i = 0; i < cloth.count; i++) {
       const x = cloth.getX(i);
-      cloth.setZ(i,x*(.13+.13*m)*Math.sin(11*x - fxTime*(5+6*m)));
+      cloth.setZ(i,x*(.13+.13*flutter)*Math.sin(11*x - fxTime*(5+6*flutter)));
     }
     cloth.needsUpdate = true;
 
@@ -726,7 +751,9 @@ export function initWorld(container, foothills) {
     // 大爷海湖面：时间推进 + 风雪影响
     if (lakeWater && lakeWater.material && lakeWater.material.uniforms) {
       lakeWater.material.uniforms.uTime.value = fxTime;
-      lakeWater.material.uniforms.uStorm.value = m;
+      lakeWater.material.uniforms.uStorm.value = Math.max(m, windMix*.78);
+      lakeWater.material.uniforms.uLakeIce.value = wx?.lakeIce ?? 0;
+      lakeWater.material.uniforms.uLakeWind.value.set(wind?.x ?? 1,wind?.z ?? 0);
       lakeWater.material.uniforms.uSunDir.value.copy(sunDir);
       lakeWater.material.uniforms.uSkyColor.value.copy(dayColors.water);
     }
@@ -761,7 +788,7 @@ export function initWorld(container, foothills) {
         const height = Math.max(1.4, d * 0.048);
         sprite.scale.set(height * sprite.userData.aspect, height, 1);
         sprite.material.opacity = opacity;
-        sprite.visible = !panorama && !blocked && opacity > 0.02;
+        sprite.visible = !panorama && !blocked && opacity > 0.02 && (!wx || d*8 < wx.visibility);
         if (sprite.visible) {
           // 相邻航点投影重叠时保留更近的一个。
           const size = height * camera.projectionMatrix.elements[5] * innerHeight /
@@ -778,23 +805,31 @@ export function initWorld(container, foothills) {
     // 风雪与高海拔山脊地吹雪烟
     updateSnow(snowFar, dt, squall, focus.x, focus.y, focus.z, 1, whiteout * 0.5);
     updateSnow(snowNear, dt, squall, focus.x, focus.y, focus.z, 2.0, whiteout * 0.8);
-    updateSpindrift(dt, Math.max(squall, crosswind, whiteout), focus.x, focus.y, focus.z, dayColors.cloud);
-    const rainMix = weather.precipKind === 'rain' ? front : weather.precipKind === 'sleet' ? front * .38 : 0;
+    updateSpindrift(dt, wx?.blowing ?? Math.max(squall,crosswind,whiteout), focus.x, focus.y, focus.z, dayColors.cloud);
+    updateSnow(hail, dt, weather.precipKind === 'hail' ? falling : 0, focus.x, focus.y, focus.z, .45);
+    const rainMix = falling * (weather.liquid || 0);
     rain.position.set(focus.x, focus.y, focus.z);
     const rainActive = Math.floor(rainCount * rainMix * (1 - whiteout * .65));
-    rainGeometry.setDrawRange(0, rainActive);
-    rainMaterial.opacity = .45 + rainMix * .38;
-    const windDrift = weather.windDirection || 1;
+    rainGeometry.setDrawRange(0, rainActive * 2);
+    rainMaterial.opacity = .15 + rainMix * .27;
+    const driftX = wind ? wind.x*wind.speed : (weather.windDirection || 1)*10;
+    const driftZ = wind ? wind.z*wind.speed : 3;
     for (let i = 0; i < rainActive; i++) {
-      const j = i * 3;
+      const j = i * 6;
       rainPositions[j + 1] -= dt * 27;
-      rainPositions[j] += dt * (5 + windDrift * 10) * rainMix;
-      rainPositions[j + 2] += dt * windDrift * 3 * rainMix;
+      rainPositions[j] += dt * driftX;
+      rainPositions[j + 2] += dt * driftZ;
+      if (Math.abs(rainPositions[j])>32) rainPositions[j]-=64*Math.sign(rainPositions[j]);
+      if (Math.abs(rainPositions[j+2])>32) rainPositions[j+2]-=64*Math.sign(rainPositions[j+2]);
       if (rainPositions[j + 1] < -5) {
-        rainPositions[j + 1] = 40 + Math.random() * 35;
+        rainPositions[j + 1] = 26 + Math.random() * 5;
         rainPositions[j] = (Math.random() - .5) * 64;
         rainPositions[j + 2] = (Math.random() - .5) * 64;
       }
+      const trace = .009 + (i % 13) * .0009;
+      rainPositions[j + 3] = rainPositions[j] - driftX * trace;
+      rainPositions[j + 4] = rainPositions[j + 1] + 27 * trace;
+      rainPositions[j + 5] = rainPositions[j + 2] - driftZ * trace;
     }
     rainGeometry.attributes.position.needsUpdate = rainActive > 0;
     reflect(presets[quality].mirror);

@@ -23,7 +23,8 @@ export function isLakeWater(x, z) {
   return lakeShoreDistance(x, z) < .3;
 }
 
-export function terrainLabel(p) {
+const SHELTER_THRESHOLD = .68;
+export function terrainLabel(p, weather) {
   const { x, z } = p;
   const alt = worldYToAlt(heightAt(x, z));
   const sl = slopeAt(x, z);
@@ -49,9 +50,8 @@ export function terrainLabel(p) {
   if (sl.grade > 0.62) return { label: '陡坡', status: 'blocked', reason: `坡度过陡（${(sl.grade * 100).toFixed(0)}%）`, slope: sl, alt, camp };
   if (trail.dist < 5 && sl.grade < 0.60 && alt < 2930)
     return { label: '林间空地', status: 'ok', reason: '林间缓坡空地', slope: sl, alt, camp };
-  const wind = 1;
-  const shield = heightAt(x - wind * 7, z - 3) - heightAt(x, z);
-  if (shield > 1.8 && sl.grade < 0.48) return { label: '背风山坳', status: 'ok', reason: '地形挡风', slope: sl, alt, camp };
+  const sheltered = weather?.wind ? weather.wind.shelter > SHELTER_THRESHOLD : heightAt(x - 7, z - 3) - heightAt(x, z) > 1.8;
+  if (sheltered && sl.grade < 0.48) return { label: '背风山坳', status: 'ok', reason: '地形挡风', slope: sl, alt, camp };
   if (alt < 2930 && sl.grade < 0.42) return { label: '林间空地', status: 'ok', reason: '林带内相对平整', slope: sl, alt, camp };
   if (alt >= 2930 || trail.dist < 55)
     return { label: '暴露山脊', status: 'risk', reason: '暴露山脊风雪强，需二次确认', slope: sl, alt, camp };
@@ -59,7 +59,8 @@ export function terrainLabel(p) {
   return { label: '陡坡', status: 'blocked', reason: '坡面不稳且缺少遮蔽', slope: sl, alt, camp };
 }
 
-export function wearPerSecond(tentId, stormIntensity, label) {
+export function wearPerSecond(tentId, stormIntensity, label, weather) {
+  if (weather?.wind) stormIntensity = Math.min(1, Math.max(stormIntensity*.78, (weather.wind.gust-6)/15));
   // 晴天/静风几乎无损耗；强风暴露下普通帐每 30 秒约 15、高山帐约 7.5，受庇护显著减损。
   const intensity = stormIntensity <= 0.08 ? 0.02 : stormIntensity <= 0.35 ? 0.28 : stormIntensity;
   const base = (tentId === 'alpineTent' ? 7.5 : 15) / 30;
@@ -69,12 +70,16 @@ export function wearPerSecond(tentId, stormIntensity, label) {
 
 // Project stationary wear in the same 250 ms intervals as Room.advanceTents.
 // A later change of weather or tent repair can change this forecast.
-export function tentForecast(tent, front, simSec, duration, site = terrainLabel(tent).label) {
+export function tentForecast(tent, front, simSec, duration, site = terrainLabel(tent, sampleV13(front, simSec, tent)).label) {
+  // Only the wind-dependent shelter test can change for a stationary tent.
+  const open = terrainLabel(tent, {wind:{shelter:0}}).label;
+  const lee = terrainLabel(tent, {wind:{shelter:1}}).label;
   let wear = 0;
   for (let step = 1; step <= Math.ceil(duration * 4); step++) {
     const seconds = Math.min(step / 4, duration);
     const wx = sampleV13(front, simSec + seconds, tent);
-    wear += wearPerSecond(tent.tentId, wx.intensity, site) * (seconds - (step-1)/4);
+    const exposure = wx.wind ? (wx.wind.shelter > SHELTER_THRESHOLD ? lee : open) : site;
+    wear += wearPerSecond(tent.tentId, wx.intensity, exposure, wx) * (seconds - (step-1)/4);
     if (wear >= tent.durability - 1e-8) return { left:0, breakSec:Math.ceil(seconds), site };
   }
   return { left:Math.ceil(tent.durability-wear-1e-8), breakSec:null, site };
@@ -105,7 +110,8 @@ export function nearestCampCandidates(p, pace, mode = p.mode) {
 // 正式预览与提交都用这个函数。occupancy 包含现有帐篷与正在搭建的占位。
 export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
   const pos = { x, z };
-  const label = terrainLabel(pos);
+  const weather = room?.weatherAt?.(pos);
+  const label = terrainLabel(pos, weather);
   const corners = [[-TENT_RADIUS, -TENT_RADIUS], [TENT_RADIUS, -TENT_RADIUS], [-TENT_RADIUS, TENT_RADIUS], [TENT_RADIUS, TENT_RADIUS]];
   let minY = Infinity, maxY = -Infinity, sumY = 0, cornerBlocked = '';
   for (const [dx, dz] of corners) {
@@ -131,12 +137,12 @@ export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
     if (distance(occ, pos) < TENT_RADIUS * 2.05) { blockReason = blockReason || '与已有帐篷或搭建占位重叠'; break; }
   }
 
-  const storm = room ? room.weatherIntensity(pos) : 0;
+  const storm = weather?.intensity ?? room?.weatherIntensity?.(pos) ?? 0;
   const tentId = p.derived?.tentId || 'tent';
-  const wear30 = +(wearPerSecond(tentId, storm, label.label) * 30).toFixed(1);
+  const wear30 = +(wearPerSecond(tentId, storm, label.label, weather) * 30).toFixed(1);
   const alt = worldYToAlt(centerY);
   const heat = p.needs && !blockReason ? heatRate(p, {
-    storm, alt, night:room?.dayAt?.().isNight, simSec:room?.simSec, inTent:true, tentType:tentId,
+    storm, alt, weather, night:room?.dayAt?.().isNight, simSec:room?.simSec, inTent:true, tentType:tentId,
   }) : 0;
   const tempTrend = blockReason ? '无法在此搭帐' : heat > .0004 ? '回暖' : heat < -.0004 ? '降温' : '平稳';
   const pace = (p.derived?.pace || MODES[p.mode]?.pace || 2.7) * (p.derived?.tier?.speedMul ?? 1);
@@ -148,7 +154,7 @@ export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
     alt, tempTrend, heatPerMinute: +(heat*60).toFixed(2),
     wearPer30: wear30, stormWearPer30:+(wearPerSecond(tentId, 1, label.label)*30).toFixed(1),
     candidates: nearestCampCandidates(pos, pace, p.mode),
-    weather: room ? { phase: room.weatherAt(pos).phase, intensity: storm } : null,
+    weather: room ? { phase: weather?.phase, intensity: storm } : null,
   };
 }
 

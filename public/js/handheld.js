@@ -179,7 +179,7 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
     const alt = Math.round(run._alt || 2000);
     const phase = weather?.phase || 'sunny';
     const baroEl = $('handheldBaro');
-    const baroText = phase === 'storm'
+    const baroText = weather?.pressure ? alt + 'm · ' + weather.pressure + ' hPa' : phase === 'storm'
       ? `${alt}m · 低压${weather?.precip?.label || '风雪'}`
       : phase === 'warning'
         ? `${alt}m · 气压骤降`

@@ -719,6 +719,12 @@ function leaveDownVisual() {
 }
 function clearMotionOnly() { resetMotionLocal(); localActor.danger = 0; }
 
+function weatherReading(w) {
+  const from = Math.atan2(-w.wind.x, w.wind.z);
+  const direction = ['北','东北','东','东南','南','西南','西','西北'][(Math.round(from*4/Math.PI)+8)%8];
+  const sight = w.visibility >= 1000 ? (w.visibility/1000).toFixed(1)+' km' : w.visibility+' m';
+  return w.temperature.toFixed(1)+'℃ · '+direction+'风 '+w.wind.speed.toFixed(1)+' m/s · 能见度 '+sight;
+}
 function applyWeatherState(w) {
   if (!w) return;
   const phase = w.phase || 'sunny';
@@ -726,6 +732,9 @@ function applyWeatherState(w) {
     ? Math.max(0, Math.min(1, w.intensity))
     : phase === 'storm' ? 1 : phase === 'warning' ? 0.35 : 0;
   world.weather.target = intensity;
+  world.weather.sample = w.wind ? w : null;
+  world.weather.front = w.wind ? climate : null;
+  world.weather.reducedMotion = reduceMotion.matches;
   // Thicken the cloud layer before the warning. Keep the simulation's
   // warning and whiteout timers authoritative for both offline and online.
   world.weather.frontCloud = frontCover(phase, w.remainSec);
@@ -741,7 +750,7 @@ function applyWeatherState(w) {
   const manual = $('weatherBtn'), show = state.offline || allowManualWeather;
   const storm = phase === 'storm';
   const badge = $('stormBadge');
-  if (badge && storm) badge.textContent = (w.precip?.kind === 'rain' ? '🌧 ' : w.precip?.kind === 'sleet' ? '🌨 ' : '❄ ') + (w.precip?.label || '白毛风');
+  if (badge && storm) badge.textContent = (w.precip?.kind === 'hail' ? '' : w.precip?.kind === 'rain' ? '🌧 ' : w.precip?.kind === 'sleet' ? '🌨 ' : '❄ ') + (w.precip?.label || '白毛风');
   if ($('stormBadge')?.hidden === storm) $('stormBadge').hidden = !storm;
   if (manual && manual.getAttribute('aria-pressed') !== String(storm)) manual.setAttribute('aria-pressed', String(storm));
   if (manual && manual.hidden === !!show) manual.hidden = !show;
@@ -789,7 +798,7 @@ net.on('init', (msg) => {
   if (msg.cairns) { markers = msg.cairns; world.syncPlayerCairns(msg.cairns); scenery.signs(msg.cairns); }
   if (msg.memorials) renderMemorials(msg.memorials);
   if (Array.isArray(msg.leaderboard)) ui.setLeaderboard(msg.leaderboard);
-  if (msg.weather) applyWeatherState(msg.weather);
+  if (msg.weather) applyWeatherState(msg.state.weather || msg.weather);
 
   $('joinOverlay').hidden = true; $('hud').hidden = !!pendingOnlineCart && !msg.resumed;
   state.joined = true; state.disconnected = false;
@@ -1069,7 +1078,7 @@ net.on('leaderboard', (m) => ui.setLeaderboard(m.list));
 net.on('cairn_sync', (m) => { markers = m.cairns || []; world.syncPlayerCairns(markers); scenery.signs(markers); });
 net.on('weather', (m) => {
   if (m.front) climate = m.front;
-  applyWeatherState(m);
+  applyWeatherState(climate && run ? sampleV13(climate, m.simSec ?? run.simSec, state.pos) : m);
 });
 net.on('legacyStory', (m) => {
   legacyStory = m.story;
@@ -1681,7 +1690,7 @@ function localPreviewRoom() {
   return {
     simSec:run?.simSec, dayAt:()=>run?.day,
     weatherIntensity: () => world.weather.target,
-    weatherAt: () => ({ phase: state.weatherPhase, intensity: world.weather.target }),
+    weatherAt: pos => climate ? sampleV13(climate, run.simSec, pos) : run.weather,
     occupancy: () => (run?.allTents || []).map((t) => ({ ...t, ownerId: t.ownerId })),
   };
 }
@@ -1717,7 +1726,7 @@ function uiEscape(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':
 
 function setCampTitle(pos, purpose) {
   const landmark = WAYPOINTS.find(w => distance(w,pos)<45);
-  const area = landmark?.name || terrainLabel(pos).label;
+  const area = landmark?.name || terrainLabel(pos, run?.weather).label;
   $('campTitle').textContent = purpose + ' · ' + area + ' · ' +
     Math.round(worldYToAlt(heightAt(pos.x,pos.z))) + ' m';
 }
@@ -1729,11 +1738,11 @@ function renderTentPanel() {
   setCampTitle(t, '帐内');
   const w = s.weather || {};
   const trend = s.needs?.change ?? 0;
-  $('tentWeather').textContent = `帐外：${w.phase === 'storm' ? '白毛风' : w.phase === 'warning' ? '变天预警' : world.weather.label} · 第 ${s.day?.dayNumber ?? 1} 天`;
+  $('tentWeather').textContent = `帐外：${w.phase === 'storm' ? (w.precip?.label || '风雪') : w.phase === 'warning' ? '变天预警' : world.weather.label} · 第 ${s.day?.dayNumber ?? 1} 天`;
   $('tentInsideTemp').textContent = trend > 0 ? '↑ 回暖' : trend < 0 ? '↓ 降温' : '→ 平稳';
   $('tentDurability').textContent = `${Math.round(t.durability ?? 100)} / 100${(t.durability ?? 100) < 30 ? '（撕裂风险！）' : ''}`;
   if (s.front) {
-    const site=terrainLabel(t).label;
+    const site=terrainLabel(t,w).label;
     const outlook=$('tentOutlook');
     const duration = Math.min(180, w.phase==='storm' ? Math.max(1,Math.ceil(w.remainSec)) : 120);
     const forecast=tentForecast(t,s.front,s.simSec,duration,site);
@@ -2339,9 +2348,9 @@ bindClick('restartBtn', () => confirmRestart());
 bindClick('weatherBtn', () => {
   if (state.offline && solo) {
     const wantStorm = state.weatherPhase !== 'storm';
-    solo.front = manualV13(solo.front, solo.simSec, wantStorm, { x: soloPlayer.x });
+    solo.front = manualV13(solo.front, solo.simSec, wantStorm, soloPlayer);
     climate = solo.front; applyWeatherState(solo.weatherAt(soloPlayer));
-    ui.toast(wantStorm ? '离线演示：切换为白毛风' : '离线演示：风雪结束');
+    ui.toast(wantStorm ? '离线演示 · ' + state.weatherLabel : '离线演示 · 降水结束');
     maybeSaveNow('天气切换');
   } else if (allowManualWeather) net.send({ t: 'weather', on: state.weatherPhase !== 'storm' });
 });
@@ -2513,11 +2522,18 @@ $('journal')?.addEventListener('click', (e) => {
     const txt = points.map((w) => {
       const front = climate || v13Front(1, state.mode);
       const s = sampleV13(front, nowSim + 120, w);
-      const sky = mountainSky(front.seed, nowSim + 120, {...w, y:heightAt(w.x,w.z)}, frontCover(s.phase,s.remainSec));
+      const sky = s.sky || mountainSky(front.seed, nowSim + 120, {...w, y:heightAt(w.x,w.z)}, frontCover(s.phase,s.remainSec));
       const wx = s.phase === 'sunny' ? sky.label : s.phase === 'warning' ? (s.precip?.label || '天气') + '预警' : (s.precip?.label || '风雪') + ' · 风力增强';
-      return `${w.name}：${wx}（天气阶段约剩 ${s.remainSec} 秒）`;
+      const detail = s.wind ? ' · ' + weatherReading(s) : '';
+      return `${w.name}：${wx}${detail}（天气阶段约剩 ${s.remainSec} 秒）`;
     }).join('\n');
-    $('outlook').hidden = false; $('outlook').textContent = '120 秒后各地天气（按当前锋面推算，剩余时间从预报时刻起算）\n' + txt;
+    const here = world.weather.sample;
+    const current = here ? here.month + ' 月 · ' + (here.on ? here.precip.label : here.sky.label) + ' · ' + weatherReading(here) +
+      '\n相对湿度 ' + here.humidity + '% · 气压 ' + here.pressure + ' hPa · 云底 ' + here.cloudBase + ' m\n' +
+      '阵风 ' + here.wind.gust.toFixed(1) + ' m/s' + (here.on ? ' · 降水强度 ' + here.rainRate.toFixed(1) + ' mm/h' : '') +
+      ' · 地表' + (here.ground.ice > .15 ? '结冰' : here.ground.snow >= .12 ? '积雪' : here.ground.wet > .12 ? '潮湿' : '干燥') + '\n\n' : '';
+    $('outlook').hidden = false;
+    $('outlook').textContent = current + '120 秒后各地天气（剩余时间从预报时刻起算）\n' + txt;
   } else if (b.dataset.jact === 'wait') {
     action('help', { text: '在营地等队友' }, { force: true });
   }
@@ -3467,7 +3483,9 @@ function updateAudioLocal(dt,focus,watched) {
   ));
   audioSys.update({
     pos:focus, yaw:state.yaw, camYaw:state.yaw,
-    weatherPhase:state.weatherPhase, weatherMix:Math.max(sky.mix,sky.whiteout,.72*sky.crosswind),
+    weatherPhase:state.weatherPhase, weatherMix:Math.max(sky.mix,sky.whiteout,.72*sky.crosswind,Math.min(1,(sky.sample?.wind.speed || 0)/23)),
+    rain:sky.sample?.on ? sky.sample.intensity * sky.liquid : 0,
+    hail:sky.sample?.on && sky.precipKind === 'hail',
     nightMix:world.dayInfo.nightMix, thunder:sky.thunder, ice:trailSigns.air.ice,
     inTent:remote?!!remote.tentId:state.insideTent, wet:pose.wet,
     stoveActive, tentDoorOpen: tentInterior.doorOpen ? 1 : 0,
@@ -3832,7 +3850,7 @@ function clampBounds() { state.pos.x = clamp(state.pos.x, -BOUND_X, BOUND_X); st
 
 function updateStormFx() {
   const el = $('stormFx'); if (!el) return;
-  const frost = Math.max(world.weather.mix, Math.max(0, (36 - state.temp) / 6) * 0.85, world.weather.whiteout * .4);
+  const frost = Math.max(world.weather.mix * (1 - world.weather.liquid), Math.max(0, (36 - state.temp) / 6) * 0.85, world.weather.whiteout * .4);
   el.style.opacity = Math.min(0.92, frost).toFixed(3);
   const squall = clamp(Math.max(world.weather.mix || 0, world.weather.whiteout || 0, (world.weather.crosswind || 0) * 0.6), 0, 1);
   const veil = squall > 0.45 ? Math.min(0.20, 0.12 + ((squall - 0.45) / 0.55) * 0.08) : 0;
@@ -3859,14 +3877,14 @@ function updateHUDFrame(dt, now) {
   const simNow = visualTime(now);
   ui.updateNeedsHUD(s, { mode: state.mode, offline: state.offline, simSec: simNow });
   const day = v13Day(MODES[state.mode], simNow, MODES[state.mode].startTod);
-  ui.updateProgressHUD({...s, day}, state.pos, simNow, {
+  ui.updateProgressHUD({...s, day}, state.pos, simNow, world.weather.sample || {
     phase: state.weatherPhase, remainSec: state.weatherRemainSec,
     precip: state.weatherKind ? { kind: state.weatherKind, liquid: state.weatherLiquid, label: state.weatherLabel } : null,
   });
   if (state.insideTent && handheld.isOpen()) handheld.setOpen(false);
   handheld.update({
     run: s, pos: state.pos, yaw: state.yaw, simSec: simNow, dt: 0.15, day,
-    weather: { phase: state.weatherPhase, remainSec: state.weatherRemainSec, precip: state.weatherKind ? { kind: state.weatherKind, label: state.weatherLabel } : null },
+    weather: world.weather.sample || { phase: state.weatherPhase, remainSec: state.weatherRemainSec, precip: state.weatherKind ? { kind: state.weatherKind, label: state.weatherLabel } : null },
     trail: diary.trail, remotes, mode: state.mode, nowMs: now,
     canAlert: !state.insideTent && !state.finished && !state.downed && !fly.active && !state.spectating && s.stage === 'active',
   });
