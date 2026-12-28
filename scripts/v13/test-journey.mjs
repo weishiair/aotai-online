@@ -31,6 +31,8 @@ async function page() {
 const play = async (p, button) => {
   await p.click('#' + button);
   await p.waitForFunction(() => gameTest.run?.stage === 'active');
+  if (await p.isVisible('#skipArrival')) await p.keyboard.press('Escape');
+  await p.waitForSelector('#hud');
 };
 const tab = async (p, name) => {
   await p.keyboard.press('j');

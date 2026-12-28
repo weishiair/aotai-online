@@ -1,4 +1,23 @@
 /* 归途 */
+#vanArrival {
+  position:fixed; inset:0; z-index:180; touch-action:none;
+  background:linear-gradient(#080e1566, transparent 17%, transparent 68%, #050b12a8),
+    radial-gradient(ellipse at center, transparent 50%, #07101855);
+}
+#vanCaption {
+  position:absolute; bottom:max(10%, env(safe-area-inset-bottom)); left:4%; right:4%;
+  margin:0; text-align:center; color:#fff9ec; font-size:clamp(16px,2.35vmin,24px); line-height:1.65; font-weight:500;
+  text-shadow:0 1px 3px #000, 0 1px 8px #000, 0 0 18px #000;
+}
+#vanCaption::before { content:'司机'; color:#ffd79b; margin-right:.9em; font-size:.85em; letter-spacing:.15em }
+#skipArrival {
+  position:absolute; top:max(16px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right));
+  min-height:44px; padding:0 17px; border:1px solid #ffffff66; border-radius:24px;
+  color:#fff9ec; background:#0b1219a6; font-size:14px; cursor:pointer;
+}
+#skipArrival:hover, #skipArrival:focus-visible { background:#1c313b }
+#skipArrival:focus-visible { outline:2px solid #ffdb99; outline-offset:3px }
+@media (hover:hover) { #skipArrival::after { content:'Esc'; margin-left:10px; opacity:.72; font-size:12px } }
 #shopFrameLimit { color:var(--amber); background:transparent; border:0; height:32px; font-size:12.5px; cursor:pointer }
 #frameLimit { width:100%; min-width:0; color:#f2dfca; background:#162b3e; border:1px solid #465363; border-radius:7px; padding:6px }
 #frameLimitNote { grid-column:2; color:#adbecd; line-height:1.5 }

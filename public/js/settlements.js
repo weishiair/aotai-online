@@ -286,6 +286,17 @@ function village(group, wp) {
   }
   const site = new Site(group,wp);
   wires(site,[[1.68,-2],[1.71,10.22],[1.79,22.8],[1.93,36.8]]);
+  // Face down the lane towards the drop-off, just inside the low wall.
+  const notice = new Site(group, site.point(-1.39, 10.48), headingAt(wp.s) + Math.PI - .48);
+  for (const x of [-.38, .38]) {
+    notice.beam(0x636666, [x, notice.floor(x, 0) - .06, 0], [x, .84, 0], .039);
+  }
+  notice.box(0x625c51, 0, .63, .015, 1.05, .55, .034);
+  notice.box(0xebe6cd, 0, .63, .036, 1.03, .53, .012);
+  lettering(notice, '秦岭自然保护区', 0, .801, .044, 1.01, .154, '#fff6dc', '#a32418');
+  lettering(notice, '严禁穿越鳌太线', 0, .552, .044, .99, .21, '#971f16');
+  for (const x of [-.49, .49]) notice.box(0x58574f, x, .401, .045, .018, .018, .01);
+  notice.finish();
   for (const [side,from,length] of [[-1.94,6.97,3.77],[2.01,10.8,3.89],[-2,15.6,5.1],[2.37,21.5,11.69]]) {
     for (let i=0;i<length;i+=.48) {
       const v = from+i, y = site.floor(side,v);

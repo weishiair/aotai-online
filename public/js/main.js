@@ -11,6 +11,7 @@ import { loadAlpine, bindQuality } from './alpine.js';
 import { prepareResources } from './preload.js';
 import { setStoneImage } from './terrain.js';
 import { initWorld } from './world.js';
+import { createVanArrival } from './van-arrival.js';
 import { landmarkView } from './viewpoints.js';
 import { ACTIVITY_LABEL } from './labels.js';
 import { bindFrameLimit } from './frame-limit.js';
@@ -143,6 +144,7 @@ const localActor = { pos: state.pos, mode: 'trek', loadout: { speedMul: 1, coldM
 const keys = new Set();
 const clock = new THREE.Clock();
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let arrival = null, arriving = false;
 const BOUND_X = WORLD_W / 2 - 20, BOUND_Z = WORLD_D / 2 - 20;
 
 function storage() { try { return window.localStorage; } catch { return null; } }
@@ -767,6 +769,8 @@ let allowManualWeather = false;
 
 // ---------------- 网络与离线事件处理 ----------------
 net.on('init', (msg) => {
+  finishArrival();
+  arrival?.reset();
   $('onlineText').hidden = false;
   $('saveExitBtn').textContent = '离开房间并放弃恢复';
   $('resumeOnlineBtn')?.remove();
@@ -804,7 +808,7 @@ net.on('init', (msg) => {
   if (Array.isArray(msg.leaderboard)) ui.setLeaderboard(msg.leaderboard);
   if (msg.weather) applyWeatherState(msg.weather);
 
-  $('joinOverlay').hidden = true; $('hud').hidden = false;
+  $('joinOverlay').hidden = true; $('hud').hidden = !!pendingOnlineCart && !msg.resumed;
   state.joined = true; state.disconnected = false;
   ui.setSessionMode('online');
   ui.setNetStatus('已连接 · 局域网'); ui.setOnline(onlineCount());
@@ -837,12 +841,30 @@ net.on('state', (m) => {
   }
 });
 
+function showDepartureReceipt() {
+  ui.toast(`已出发 · 花费 ¥${run.receipt?.totalYuan ?? 0}，余 ¥${run.receipt?.balanceYuan ?? 0} · 携行 ${(run.massG / 1000).toFixed(2)} kg`);
+}
+
+function finishArrival() {
+  if (!arriving) return;
+  arriving = false;
+  arrival.releaseCamera();
+  world.setPanorama(false);
+  releaseInputs();
+  $('hud').hidden = false;
+  lastHud = 0;
+  if (run?.stage === 'active' && !state.disconnected) showDepartureReceipt();
+}
+$('skipArrival').addEventListener('click', finishArrival);
+reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) finishArrival(); });
+
 net.on('result', (m) => {
   if (!m) return;
   const p = pending.get(m.requestId);
   if (p) pending.delete(m.requestId);
   if (m.state?.maxRequest && m.state.maxRequest > reqSeq) reqSeq = m.state.maxRequest;
   if (!m.ok) {
+    if (p?.packet.action === 'submitPurchase') $('hud').hidden = false;
     if (m.state && (m.state.runId === (run?.runId ?? null))) accept(m.state);
     if (p) ui.toast(m.reason || '操作未完成');
     else if (m.reason) ui.toast(m.reason);
@@ -866,7 +888,17 @@ net.on('result', (m) => {
     trekGuide.resetRun(state.mode, { resumed: false });
     if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
     if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
-    ui.toast(`已出发 · 花费 ¥${m.receipt?.totalYuan ?? m.state.receipt?.totalYuan ?? 0}，余 ¥${m.state.receipt?.balanceYuan ?? 0} · 携行 ${(m.state.massG / 1000).toFixed(2)} kg`);
+    if (reduceMotion.matches) showDepartureReceipt();
+    else {
+      releaseInputs();
+      arrival ??= createVanArrival(scene, camera);
+      audioSys?.setMuted(state.muted || document.hidden);
+      arrival.start(state.pos, audioSys);
+      arriving = true;
+      world.setPanorama(true);
+      $('hud').hidden = true;
+      $('skipArrival').focus({ preventScroll: true });
+    }
     moment('完成行前采购，自塘口启程');
     if (state.offline) maybeSaveNow('采购成功');
     sendPosNow();
@@ -958,6 +990,8 @@ function handleResetToShop(snapState) {
 }
 
 function freshResetUi() {
+  finishArrival();
+  arrival?.reset();
   audioSys?.setMuted(true);
   setFlyMode(false);
   clearHikerItemAction(self);
@@ -1098,6 +1132,7 @@ net.on('fatal', (m) => {
 net.on('down', ({reason,retry,attempt}) => {
   if (state.offline || net.manualClose) return;
   state.disconnected = true; resetMotionLocal();
+  finishArrival();
   ui.setPing(null); pingMs=null;
   const message = reason==='handshake' ? '未收到房间响应，连接超时' :
     reason==='idle' ? '房间响应超时' : '连接已断开';
@@ -2562,6 +2597,8 @@ function exitToHome(note = '') {
   $('joinStatus').textContent = note || '已保存并返回准备页。';
 }
 function closeAllSessions() {
+  finishArrival();
+  arrival?.reset();
   setPanorama(false);
   setMoreTools(false);
   audioSys?.setMuted(true);
@@ -2891,6 +2928,12 @@ function toggleSteady() {
 }
 
 addEventListener('keydown', (e) => {
+  if (arriving) {
+    if (e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    if (!e.repeat && ['Escape', ' ', 'Enter'].includes(e.key)) finishArrival();
+    return;
+  }
   // The map's document-level handler consumes Escape, arrows, Home, 0 and zoom
   // before they reach this window listener. Respect native browser shortcuts.
   if (e.key === 'Alt') {
@@ -3511,7 +3554,7 @@ function updateCamera(dt) {
   }
   const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
   const fpActive = isOutdoorFirstPerson();
-  setCameraNear(fpActive ? 0.04 : 0.1);
+  setCameraNear(arriving ? .015 : fpActive ? .04 : .1);
   setSelfFirstPersonBody(fpActive);
 
   if (fpActive) {
@@ -3648,6 +3691,7 @@ function updateRemotes(dt, now) {
     if (r.isBot) aiVisibility(h, Math.sqrt(d2));
     else h.root.visible = (lookAt===r || d2 < (h.root.visible ? 230*230 : 205*205)) &&
       !['shopping','expired','ended'].includes(tp.stage);
+    if (arriving && d2 < 1.5) h.root.visible = false;
     if (h.tag && h.root.visible) {
       const range=camera.position.distanceTo(h.root.position);
       const pixel=2*range/(innerHeight*camera.projectionMatrix.elements[5]);
@@ -4149,10 +4193,18 @@ function tick(frameTime) {
   const draw = frameGate.take(frameTime);
   // 离线模拟时间只在游戏活动且页面可见时推进；飞天巡览期间暂停体能/时间消耗
   if (state.offline && solo && !document.hidden) {
-    if (fly.active) solo.lastWall = Date.now();
+    if (fly.active || arriving) solo.lastWall = Date.now();
     else solo.tick(Date.now());
   }
-  if (!fly.active) updateLocal(dt);
+  if (arriving && (state.downed || state.finished || run?.stage !== 'active')) finishArrival();
+  if (arriving) {
+    self.root.position.copy(state.pos);
+    self.root.rotation.y = state.ry;
+    if (!state.offline && frameTime - lastNet > 115) {
+      lastNet = frameTime;
+      sendPosNow();
+    }
+  } else if (!fly.active) updateLocal(dt);
   if (!run) {
     if (self) { self.root.visible = false; }
     if (draw) {
@@ -4193,6 +4245,15 @@ function tick(frameTime) {
   scenery.update(state, legacyStory, remotes, frameTime / 1000, dt, storySec, departingLight, isNight, localActor);
   if (fly.active) updateFly(dt);
   else { updateCamera(dt); updateHeadlamp(dt); }
+  if (!document.hidden) arrival?.advance(Math.min(rawDt, .3));
+  if (arriving) {
+    const blend = arrival.updateCamera();
+    if (blend === 1) finishArrival();
+    else {
+      if (state.firstPerson || camera.position.distanceTo(state.pos) < .85) self.root.visible = false;
+      fpRig.root.visible = false;
+    }
+  }
   world.syncDayTime(flyTod, modeTime.dayLen);
   world.weather.mode = state.mode;
   world.weather.simSec = storySec;
@@ -4216,7 +4277,7 @@ function tick(frameTime) {
   trailSigns.update(run?.hazards||[],run?.waterSources||[],focus,storySec,reduceMotion.matches,
     state.nav && !state.finished && !document.body.classList.contains('panorama'));
 
-  if (nowMs() - lastHud > 150) { lastHud = nowMs(); updateHUDFrame(dt, nowMs()); }
+  if (!arriving && nowMs() - lastHud > 150) { lastHud = nowMs(); updateHUDFrame(dt, nowMs()); }
   updateTentInteriorHud();
   updateAudioLocal(dt,focus,watched);
   // 近景气泡尺寸限制
