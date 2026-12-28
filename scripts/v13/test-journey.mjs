@@ -63,7 +63,7 @@ try {
   });
   assert.equal(sample[0][0], '第1天 23:59');
   assert.equal(sample[1][0], '第2天 00:00');
-  assert.match(sample[0][1], /剩 13 秒/);
+  assert.match(sample[0][1], /强风持续 13 秒/);
   assert.match(sample[0][2], /落石（13 秒）/);
   assert.equal(sample[1][2], '');
   console.log('PASS midnight rollover, weather rounding and local hazard priority');
@@ -71,8 +71,11 @@ try {
   assert.equal((await saved(a)).derived.waterServings, 5);
   await a.keyboard.press('v');
   await a.waitForFunction(() => gameTest.localActor.steady);
-  if (await a.evaluate(() => gameTest.state.weatherPhase !== 'storm')) await a.click('#weatherBtn');
-  await a.waitForFunction(() => /预计剩 \d+ 秒/.test(document.querySelector('#weatherBanner').innerText));
+  if (await a.evaluate(() => gameTest.state.weatherPhase !== 'storm')) {
+    if (!await a.isVisible('#weatherBtn')) await a.click('#moreBtn');
+    await a.click('#weatherBtn');
+  }
+  await a.waitForFunction(() => /强风持续 \d+ 秒/.test(document.querySelector('#weatherBanner').innerText));
   await a.screenshot({ path: out + '/hud.png' });
   await build(a);
   await a.waitForFunction(() => document.querySelector('#weatherBanner').innerText.includes('留意帐篷耐久'));
@@ -127,7 +130,7 @@ try {
   await b.click('#accept');
   await a.waitForFunction(() => !!gameTest.run.team);
   for (const p of [a, b]) await p.click('#journalClose');
-  await a.keyboard.press('m');
+  await a.keyboard.press('Shift+m');
   await a.locator('#mapTeamList [data-player-id]').first().click();
   await a.keyboard.press('Escape');
   await a.waitForSelector('#buddyBadge');

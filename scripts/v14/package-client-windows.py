@@ -128,6 +128,7 @@ for required in (
     'public/shared/needs.js',
     'public/shared/pass-v14.bin',
     'public/art/ridgelight.bin',
+    'public/art/surface-cover.bin',
     'public/art/traverse-relief.png',
 ):
     if not files.get(required):

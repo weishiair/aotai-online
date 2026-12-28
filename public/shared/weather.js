@@ -1,5 +1,5 @@
 import { smooth01 } from './util.js';
-import { SX } from './mountain.js';
+import { SX, worldYToAlt } from './mountain.js';
 // A front takes at most 68 s to cross the western ridge and the river camp.
 export function front(seed, epoch, mode) {
   return {
@@ -50,6 +50,18 @@ export function v13Front(seed, modeId) {
   };
 }
 
+// The same band falls as rain in the valley and snow on the ridge. Its
+// freezing level shifts with the time of day, air mass and intensity.
+function precipitation(f, cycle, time, p, strength) {
+  const daylight = Math.cos(2 * Math.PI * (START_TOD + time / f.dayLen - 0.58));
+  const snowLine = 3070 + 215 * daylight + 180 * Math.sin(f.seed + cycle * 2.3) - 155 * strength;
+  const altitude = Number.isFinite(p.y) ? worldYToAlt(p.y) : p.alt ?? 2000;
+  const liquid = 1 - smooth01((altitude - snowLine + 150) / 300);
+  if (liquid > 0.95) return { kind: 'rain', label: strength >= 0.76 ? '大雨' : '冷雨', liquid: 1 };
+  if (liquid < 0.05) return { kind: 'snow', label: strength >= 0.76 ? '暴风雪' : '风雪', liquid: 0 };
+  return { kind: 'sleet', label: '雨夹雪', liquid };
+}
+
 export function sampleV13(f, simSec, p = { x: 0, z: 0 }) {
   const [west, east] = f.range || [-2400, 2400];
   const u = Math.min(1, Math.max(0, ((p.x ?? 0) - west) / (east - west)));
@@ -58,21 +70,30 @@ export function sampleV13(f, simSec, p = { x: 0, z: 0 }) {
   const period = f.period || f.clearSec + f.warningSec + f.stormSec;
   // A front that has yet to reach this valley has no previous storm.
   const t = local < 0 && f.manualAtSim == null ? local : ((local % period) + period) % period;
-  // Keep forecasts and warnings on their original clock. Wind builds across
-  // the warning, peaks inside the storm and dies away before the next cycle.
-  const onset = f.clearSec + f.warningSec;
-  const warning = smooth01((t - f.clearSec) / f.warningSec);
-  const intensity = (.45 * warning + .55 * smooth01((t - onset) / 12))
-    * smooth01((period - t) / 20);
-  let phase, remainSec;
-  if (t < f.clearSec) {
-    phase = 'sunny'; remainSec = f.clearSec - t;
-  } else if (t < f.clearSec + f.warningSec) {
-    phase = 'warning'; remainSec = f.clearSec + f.warningSec - t;
-  } else {
-    phase = 'storm'; remainSec = period - t;
-  }
+  const cycle = Math.max(0, Math.floor(local / period));
+  const pattern = (f.seed + 37 * cycle) >>> 0;
+  // Fit a passing shower into long fair periods. Derive it from the clock
+  // so forecasts and resumed games can jump to any point in a cycle.
+  const showerStart = 125 + (Math.imul(pattern, 71) >>> 0) % 195;
+  const showerEnd = showerStart + f.warningSec + 60 + (Math.imul(pattern, 43) >>> 0) % 65;
+  const shower = f.clearSec > showerEnd + 75 && t < showerEnd;
+  const start = shower ? showerStart : f.clearSec;
+  const end = shower ? showerEnd : period;
+  const onset = start + f.warningSec;
+  const warning = smooth01((t - start) / f.warningSec);
+  const elapsed = t - onset;
+  const surge = Math.sin(elapsed / (9 + pattern % 11) + pattern % 17);
+  const peak = shower ? 0.68 + 0.26 * surge : 0.88 + 0.12 * surge;
+  const intensity = (0.45 * warning + (peak - 0.45) * smooth01(elapsed / 12))
+    * smooth01((end - t) / 20);
+  const phase = t < start ? 'sunny' : t < onset ? 'warning' : 'storm';
+  const remainSec = (phase === 'sunny' ? start : phase === 'warning' ? onset : end) - t;
+  // At warning time show predicted precipitation at onset, before it falls.
+  const precip = phase === 'sunny' ? null : phase === 'warning'
+    ? precipitation(f, cycle, simSec + remainSec, p, 0.45)
+    : precipitation(f, cycle, simSec, p, intensity);
   return {
+    precip,
     phase, on: phase === 'storm', intensity: +intensity.toFixed(3),
     cloudBank: +((warning * (1 - smooth01((t - onset) / 9)))).toFixed(3),
     remainSec: Math.max(0, Math.ceil(remainSec)), cycle: Math.max(0, Math.floor(local / period)),

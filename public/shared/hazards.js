@@ -97,8 +97,7 @@ export function applyHazards(room, p, dt, ctx) {
     } else if (ev.kind === 'ice') {
       if (!inTent) {
         const grip = ctx.derived?.grip;
-        effects.gripMul *= (grip ? 0.62 : 1) * (ctx.steady ? 0.6 : 1);
-        effects.imbalanceMul *= grip ? 1.08 : 1.45;
+        effects.imbalanceMul *= grip ? (ctx.steady ? 1.02 : 1.08) : (ctx.steady ? 1.18 : 1.45);
         once('ice:' + ev.id, '暗冰反光、脚步发滑：穿防滑套或切稳步绕行。');
       }
     } else if (ev.kind === 'thunder') {

@@ -9,6 +9,8 @@ import { LOADOUTS } from '../public/shared/supplies.js';
 
 export function stepHiker(bot, mode, phase, dt) {
   if (!bot.walker) {
+    const spawn = point(bot.s);
+    spawn.y = heightAt(spawn.x, spawn.z);
     bot.direction = 1;
     bot.walker = {
       ...footing(),
@@ -16,7 +18,7 @@ export function stepHiker(bot, mode, phase, dt) {
       mode,
       loadout: LOADOUTS[bot.loadout],
       tool: 'poles',
-      pos: point(bot.s),
+      pos: spawn,
       careful: 0,
     };
   }

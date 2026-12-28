@@ -24,11 +24,13 @@ try {
   await page.waitForFunction(() => document.getElementById('hud') && !document.getElementById('hud').hidden, { timeout: 10000 });
   await page.waitForTimeout(800);
 
-  // 静音按钮切换验证
+  // 静音按钮切换验证（极简界面下声音钮在「更多」抽屉内）
   const muteBtn = await page.$('#muteBtn');
   if (muteBtn) {
+    if (!(await muteBtn.isVisible())) await page.click('#moreBtn');
     await muteBtn.click();
     const pressed1 = await muteBtn.getAttribute('aria-pressed');
+    if (!(await muteBtn.isVisible())) await page.click('#moreBtn');
     await muteBtn.click();
     const pressed2 = await muteBtn.getAttribute('aria-pressed');
     log(`PASS mute-toggle: ${pressed1} -> ${pressed2}`);

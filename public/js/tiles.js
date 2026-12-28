@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ALT_SCALE, WORLD_W, WORLD_D } from '/shared/mountain.js';
+import { foothillsGrid } from './alpine.js';
 import { groundVertex, DX, DZ, NX, NZ } from '/shared/height.js';
 
 // A balanced quadtree. All leaf grids have the same topology. The 16 index
@@ -64,11 +66,98 @@ function fill(mesh, x, z, size) {
   position.needsUpdate = normal.needsUpdate = true;
   g.computeBoundingSphere();
 }
-export function landscape(material) {
+// In the 9-arcsecond grid the playable extent spans columns 100–380 and
+// rows 96–192. Stop one cell outside it. The last row of triangles follows
+// the current quadtree exactly, including changes in LOD along the border.
+function distantRanges(group, material, buffer) {
+  const elevations = new DataView(buffer);
+  const { w, h, across, along } = foothillsGrid;
+  const cx = (w-1)/2, cz = (h-1)/2;
+  const left = cx-across/2-1, right = cx+across/2+1;
+  const top = cz-along/2-1, bottom = cz+along/2+1;
+  function sample(col, row) {
+    const y = elevations.getInt16((row * w + col) * 2, true) / (10 * ALT_SCALE);
+    return [(col - cx) * WORLD_W / across, y, (row - cz) * WORLD_D / along];
+  }
+  function build(positions, faces) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(faces);
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  function strip(x0, z0, x1, z1) {
+    const positions = [], faces = [], width = x1 - x0 + 1;
+    for (let row = z0; row <= z1; row++) {
+      for (let col = x0; col <= x1; col++) {
+        const i = positions.length / 3;
+        positions.push(...sample(col, row));
+        if (row < z1 && col < x1) faces.push(i, i+width, i+1, i+1, i+width, i+width+1);
+      }
+    }
+    group.add(new THREE.Mesh(build(positions, faces), material));
+  }
+  for (let col = 0; col < w-1; col += 100) {
+    const end = Math.min(w-1, col + 100);
+    strip(col, 0, end, top);
+    strip(col, bottom, end, h-1);
+  }
+  strip(0, top, left, bottom);
+  strip(right, top, w-1, bottom);
+
+  const border = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  group.add(border);
+  let previous = '';
+  return (leaves) => {
+    // The quadtree visits tiles in increasing x and z on each side.
+    const north = [], east = [], south = [], west = [];
+    for (const [x, z, size] of leaves.values()) {
+      if (z === 0) north.push(size);
+      if (x + size === NX) east.push(size);
+      if (z + size === NZ) south.push(size);
+      if (x === 0) west.push(size);
+    }
+    const layout = [north, east, south, west].join('|');
+    if (layout === previous) return;
+    previous = layout;
+    const positions = [], faces = [];
+    // Walk two clockwise polylines. Advance whichever next vertex comes
+    // first along the side, using every vertex once without T-junctions.
+    function join(sizes, x, z, col, row, dx, dz) {
+      const span = dx ? NX : NZ, count = dx ? right-left : bottom-top;
+      const outer = positions.length / 3;
+      for (let i = 0; i <= count; i++) positions.push(...sample(col + i*dx, row + i*dz));
+      let k = 0, along = 0;
+      positions.push((x - NX/2)*DX, groundVertex(x,z), (z - NZ/2)*DZ);
+      for (const size of sizes) {
+        for (let i = 0; i < SIZE; i++) {
+          along += size / SIZE;
+          const a = x + dx*along, b = z + dz*along;
+          const inner = positions.length / 3 - 1;
+          positions.push((a - NX/2)*DX, groundVertex(a,b), (b - NZ/2)*DZ);
+          while ((k+1)*span <= along*count) {
+            faces.push(outer+k, inner, outer+k+1);
+            k++;
+          }
+          faces.push(outer+k, inner, inner+1);
+        }
+      }
+    }
+    join(north, 0, 0, left, top, 1, 0);
+    join(east, NX, 0, right, top, 0, 1);
+    join(south.reverse(), NX, NZ, right, bottom, -1, 0);
+    join(west.reverse(), 0, NZ, left, bottom, 0, -1);
+    border.geometry.dispose();
+    border.geometry = build(positions, faces);
+  };
+}
+
+export function landscape(material, foothills) {
   const group = new THREE.Group(),
     pool = [],
     live = new Map();
   group.name = 'Qinling';
+  const joinBorder = foothills && distantRanges(group, material, foothills);
   let lastX = Infinity,
     lastZ = Infinity;
   const key = (x, z, size) => size * 1e9 + z * (NX + 1) + x;
@@ -83,7 +172,7 @@ export function landscape(material) {
     function split(i, j, s) {
       const half = s / 2;
       const distance = Math.max(Math.abs(x - i - half), Math.abs(z - j - half)) - half;
-      if (s > SIZE && distance < s * 1.15) {
+      if (s > SIZE && distance < s * 1.65) {
         split(i, j, half);
         split(i + half, j, half);
         split(i, j + half, half);
@@ -91,6 +180,7 @@ export function landscape(material) {
       } else leaves.set(key(i, j, s), [i, j, s]);
     }
     for (let j = 0; j < NZ; j += ROOT) for (let i = 0; i < NX; i += ROOT) split(i, j, ROOT);
+    joinBorder?.(leaves);
     for (const [id, m] of live)
       if (!leaves.has(id)) {
         live.delete(id);

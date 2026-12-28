@@ -16,7 +16,7 @@ export const PREP_MODE_GUIDES = {
     title: '沉浸穿越行前提示',
     bullets: [
       '默认关闭小地图与罗盘指向，随时按 M 看大地图（图内可直接开关导航辅助）。',
-      '2900 营地、西塬、放羊寺各备 1 份应急干粮，抵近后按 J 在手记领取。',
+      '2900 营地、西塬、放羊寺各备 1 份应急干粮，走到补给箱旁按 F 或在手记领取。',
       '变天预警先按 C 预览背风扎营；入夜按 H 开头灯，陡坡碎石按 V 切稳步。',
     ],
   },
@@ -187,7 +187,9 @@ export class TrekGuide {
     if (this.offRouteCooldown > 0) this.offRouteCooldown = Math.max(0, this.offRouteCooldown - stepDt);
     if (this.activeTip) {
       this.activeTip.remainSec -= stepDt;
-      if (this.activeTip.remainSec <= 0) this.activeTip = null;
+      const leftWater = this.activeTip.id === 'water_full' &&
+        (this.activeTip.sourceId !== ctx.nearFullWater?.id || ctx.inTent || ctx.building);
+      if (leftWater || this.activeTip.remainSec <= 0) this.activeTip = null;
     }
 
     const dist = Number(ctx.distanceUnits) || 0;
@@ -230,11 +232,12 @@ export class TrekGuide {
         this._showTip(
           'water_full',
           pick(
-            `路过「${ctx.nearFullWater}」· 水瓶当前已满，饮水有空余后可按 F 补水`,
-            `路过「${ctx.nearFullWater}」· 水瓶当前已满，饮水有空余后可点补水`,
+            `路过「${ctx.nearFullWater.name}」· 水瓶当前已满，饮水有空余后可按 F 补水`,
+            `路过「${ctx.nearFullWater.name}」· 水瓶当前已满，饮水有空余后可点补水`,
           ),
           9,
         );
+        this.activeTip.sourceId = ctx.nearFullWater.id;
       }
     }
 

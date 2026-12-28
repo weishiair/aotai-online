@@ -29,7 +29,7 @@ try{
      const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
      const canvas=game.renderer.domElement;
      for(const [type,x] of [['pointerdown',450],['pointermove',450-turn/.0045],['pointerup',450]])
-       canvas.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:320,pointerId:251,bubbles:true,pointerType:'mouse'}));
+       canvas.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:320,buttons:type==='pointerup'?0:1,pointerId:251,bubbles:true,pointerType:'mouse'}));
    },100);
  });
  await b.keyboard.down('Shift');await b.keyboard.down('w');

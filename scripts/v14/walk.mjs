@@ -2,6 +2,7 @@
 // coordinates, inventory, weather, clock, damage, collision or progress.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {GATES} from '../../public/shared/progress.js';
 import {launch, open, start, validate} from './browser.mjs';
 const mode=process.env.MODE||'trek', dual=!!process.env.DUAL;
 const dir=process.env.OUT||'docs/tests/v14/'+(dual?'pair-':'walk-')+mode;
@@ -23,21 +24,38 @@ async function install(page,alt,saved=null) {
     const {project,distance,canFinish,goal}=await import('/shared/progress.js');
     const {byId,routePointByDist,branches}=await import('/shared/mountain.js');
     const {evaluateCamp}=await import('/shared/camp.js');
+    const {withinReach}=await import('/shared/sites.js');
     const turn=(angle)=>{
       let delta=angle-game.state.yaw;
       delta=Math.atan2(Math.sin(delta),Math.cos(delta));
       if(Math.abs(delta)<.002)return;
       const cv=game.renderer.domElement;
       for(const [type,x] of [['pointerdown',450],['pointermove',450-Math.max(-.7,Math.min(.7,delta))/.0045],['pointerup',450]])
-        cv.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:320,pointerId:251,bubbles:true,pointerType:'mouse'}));
+        cv.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:320,buttons:type==='pointerup'?0:1,pointerId:251,bubbles:true,pointerType:'mouse'}));
     };
     const errors=saved?.errors||[];
     game.net.on('result',r=>{if(!r.ok)errors.push(r.reason)});
     const log=saved?.actions||[];
     const doAction=(k,extra={})=>{log.push([Math.floor(game.run.simSec),k]); game.action(k,extra)};
-    let lastS=0,lastProgress=0,waitForTent=-99,packed=-99,stuck=0;
+    let lastS=0,lastProgress=0,waitForTent=-99,packed=-99;
     const {worldYToAlt}=await import('/shared/mountain.js');
+    let followTrail=false;
+    function routeAim(pos,progress) {
+      const pr=project(pos),s=pr.s;
+      const branch=alt && branches.find(b=>s>=b.start-1 && s<b.end-1);
+      const lead=pr.dist>1.6 ? 1 : 3;
+      return routePointByDist(Math.min(s+lead,goal(progress).s),branch?.line);
+    }
+    function guideFrame() {
+      if(followTrail && game.run && !game.run.outcome){
+        const pos=game.state.pos,target=routeAim(pos,game.run.progress);
+        turn(Math.atan2(target.x-pos.x,target.z-pos.z));
+      }
+      requestAnimationFrame(guideFrame);
+    }
+    requestAnimationFrame(guideFrame);
     window.hike=()=>{
+      followTrail=false;
       const {state,run,localActor:a}=game;
       const pos=state.pos,n=run.needs,t=project(pos),s=t.s,dt=run.simSec,d=run.derived;
       const stage=run.progress.stage;
@@ -59,13 +77,16 @@ async function install(page,alt,saved=null) {
       if(run.day.isNight!==!!run.lampOn && d.lamp)doAction('toggleLamp',{on:run.day.isNight});
       if(n.hydration<58 && d.waterServings>0) {doAction('drink');return status;}
       if(!run.tentId && n.satiety<50 && d.food>0) {doAction('eat');return status;}
-      if(!run.tentId && mode!=='roam'){
-        const supply=run.campSupplies.find(c=>c.remaining>0 && distance(byId[c.campId],pos)<33 && run.massG<24600);
-        if(supply){doAction('claimSupply',{campIndex:supply.campIndex});return status;}
+      let approach=null;
+      if(!run.tentId){
+        const supply=run.campSupplies.find(c=>c.remaining>0 && distance(c,pos)<12 && run.massG<24600);
+        if(supply && withinReach(pos,supply)){doAction('claimSupply',{campIndex:supply.campIndex});return status;}
+        approach=supply;
         if(d.bottles*2>d.waterServings && run.massG<=24500) {
-          const w=run.waterSources.find(w=>!w.dry&&w.remainingHalf>0&&distance(w,pos)<29 &&
-            (w.kind!=='snow' || d.stove&&d.fuelUnits>1&&d.waterServings<2&&run.massG<=24000));
-          if(w){doAction('fillWater',{sourceId:w.id});return status;}
+          const w=run.waterSources.find(w=>!w.dry&&w.remainingHalf>0&&distance(w,pos)<12 &&
+            (w.kind!=='snow' || d.stove&&d.fuelUnits>0&&d.bottles*2-d.waterServings>=2&&w.remainingHalf>=2&&run.massG<=24000));
+          if(w && withinReach(pos,w)){doAction('fillWater',{sourceId:w.id});return status;}
+          approach??=w;
         }
       }
       const storm=state.weatherPhase!=='sunny',dark=run.day.isNight,hot=run.warmUntilSim>dt;
@@ -99,7 +120,9 @@ async function install(page,alt,saved=null) {
         }
         const rest=n.energy<30||dark&&n.energy<55;
         if((rest || n.temp<35.3 || storm&&worldYToAlt(pos.y)>2890) && d.tentId && !a.sliding && !a.fallLeft){
-          const ev=evaluateCamp(game.player,game.room);
+          // The room can be a movement packet behind the camera. Inspect
+          // the same patch of slope that buildTent will submit, as in the UI.
+          const ev=evaluateCamp(game.player,game.room,pos);
           const stop=ev.status==='ok'?dt-packed>55||n.temp<34.8:n.temp<34.6||n.energy<21||rest&&dt-packed>210;
           if(ev.status!=='blocked' && stop) {
             waitForTent=dt;
@@ -107,15 +130,18 @@ async function install(page,alt,saved=null) {
           }
         }
       }
-      if(Math.abs(lastS-s)>1.5) {lastS=s;lastProgress=dt;stuck=0;}
+      if(Math.abs(lastS-s)>1.5) {lastS=s;lastProgress=dt;}
       const delay=dt-lastProgress;
       if(delay>15)return {...status,blocked:true};
-      const route=branches.find(b=>s>=b.start-4 && s<b.end-4 && alt);
-      const lead=mode==='roam'?10:8;
-      const aim=routePointByDist(Math.min(s+lead,goal(run.progress).s),route?.line);
-      const avoid=delay>2?Math.sin(delay*1.4)*1.2:0;
-      turn(Math.atan2(aim.x-pos.x,aim.z-pos.z)+avoid);
-      if(delay>6 && !stuck){doAction('recoverPosition');stuck++;}
+      const route=alt && branches.find(b=>s>=b.start-1 && s<b.end-1);
+      const aim=approach || routeAim(pos,run.progress);
+      followTrail=!approach;
+      const avoid=approach && delay>2?Math.sin(delay*1.4)*.4:0;
+      const bearing=Math.atan2(aim.x-pos.x,aim.z-pos.z)+avoid;
+      const angle=Math.atan2(Math.sin(bearing-state.yaw),Math.cos(bearing-state.yaw));
+      turn(bearing);
+      if(approach && Math.abs(angle)>.35)return status;
+      if(approach && distance(approach,pos)<6)return {...status,nudge:true};
       const brake=mode!=='roam' && (a.danger>.18||a.sliding||state.weatherPhase==='storm'||(s>byId.divide.s && s<byId.shelter.s && !route)||(run.hazardEffects?.imbalanceMul||1)>1.1);
       return {...status,move:true,toggle:brake!==!!state.steady};
     };
@@ -145,6 +171,11 @@ async function update(c) {
     await page.screenshot({path:dir+'/resumed.jpg',quality:86});
     console.log('LAKE RELOAD PASS',before.seconds,after.seconds);
     return;
+  }
+  if(status.nudge) {
+    if(c.held)await page.keyboard.up('w');
+    c.held=false;
+    await page.keyboard.down('w');await page.waitForTimeout(mode==='roam'?42:110);await page.keyboard.up('w');
   }
   if(status.toggle)await page.keyboard.press('v');
   if(!status.move&&c.held) {await page.keyboard.up('w');c.held=false;}
@@ -218,9 +249,10 @@ try{
    fs.writeFileSync(dir+'/'+c.name+'-result.json',JSON.stringify(details,null,2));
    await c.page.screenshot({path:dir+'/'+c.name+'-result.jpg',quality:90});
    assert.equal(details.outcome,'home');
-   assert.equal(details.progress.passed.length,16);
+   assert.deepEqual(details.progress.passed,GATES);
    assert.ok(details.stats.distanceUnits>8200);
    assert.equal(details.progress.visited.length,34);
+   assert.deepEqual(details.progress.alternatives,c.alt?{wind:true,slope:true}:{});
    assert.deepEqual(details.errors,[]);
    if(dual){
      assert.equal(details.teamStatus,'全员穿越');

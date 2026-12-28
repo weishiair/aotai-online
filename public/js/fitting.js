@@ -2,6 +2,7 @@ import {equip} from './field.js';
 // 复用游戏的渲染器和角色。只有打开试装时才绘制，关掉后把画布归还游戏。
 import * as THREE from 'three';
 import { createHiker, animateHiker } from './player.js';
+import { preloadHikerModel } from './outfit.js';
 
 export function initFitting(world, loadouts, getChoice, select) {
   const dialog = document.querySelector('#fitting');
@@ -58,6 +59,7 @@ export function initFitting(world, loadouts, getChoice, select) {
   }
   const observer = new ResizeObserver(resize);
   document.querySelector('#previewBtn').onclick = () => {
+    preloadHikerModel(0);
     exposure = renderer.toneMappingExposure;
     renderer.toneMappingExposure = 1.04;
     stage.appendChild(canvas);

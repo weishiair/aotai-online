@@ -1,0 +1,859 @@
+{
+  "rules": "1.4.3",
+  "legs": [
+    {
+      "from": "village",
+      "to": "shed",
+      "km": 2.95,
+      "upM": 861.17,
+      "downM": 4.83,
+      "maxGrade": 80.13,
+      "minGrade": -15.37,
+      "gradeP95": 56.8
+    },
+    {
+      "from": "shed",
+      "to": "camp2900",
+      "km": 2.39,
+      "upM": 314.82,
+      "downM": 47.88,
+      "maxGrade": 53.89,
+      "minGrade": -24.4,
+      "gradeP95": 38.53
+    },
+    {
+      "from": "camp2900",
+      "to": "bonsai",
+      "km": 1.84,
+      "upM": 329.06,
+      "downM": 11.29,
+      "maxGrade": 78.64,
+      "minGrade": -25.91,
+      "gradeP95": 34.29
+    },
+    {
+      "from": "bonsai",
+      "to": "baiqi",
+      "km": 0.56,
+      "upM": 31.77,
+      "downM": 9.1,
+      "maxGrade": 22.11,
+      "minGrade": -17.02,
+      "gradeP95": 17.02
+    },
+    {
+      "from": "baiqi",
+      "to": "beacon",
+      "km": 3.86,
+      "upM": 279.51,
+      "downM": 135.01,
+      "maxGrade": 63.86,
+      "minGrade": -37.49,
+      "gradeP95": 25.34
+    },
+    {
+      "from": "beacon",
+      "to": "ao",
+      "km": 0.64,
+      "upM": 16.98,
+      "downM": 26.49,
+      "maxGrade": 31.26,
+      "minGrade": -37.88,
+      "gradeP95": 19.97
+    },
+    {
+      "from": "ao",
+      "to": "meadow",
+      "km": 1.81,
+      "upM": 18.49,
+      "downM": 124.35,
+      "maxGrade": 25.93,
+      "minGrade": -28.38,
+      "gradeP95": 17.43
+    },
+    {
+      "from": "meadow",
+      "to": "shrine",
+      "km": 1.32,
+      "upM": 45.59,
+      "downM": 42.83,
+      "maxGrade": 27.03,
+      "minGrade": -27.81,
+      "gradeP95": 18.03
+    },
+    {
+      "from": "shrine",
+      "to": "buckwheat",
+      "km": 2.86,
+      "upM": 331.04,
+      "downM": 133.56,
+      "maxGrade": 110.71,
+      "minGrade": -46.73,
+      "gradeP95": 52.53
+    },
+    {
+      "from": "buckwheat",
+      "to": "hollow",
+      "km": 0.99,
+      "upM": 0.45,
+      "downM": 220.1,
+      "maxGrade": 5.6,
+      "minGrade": -52.08,
+      "gradeP95": 39.94
+    },
+    {
+      "from": "hollow",
+      "to": "plane",
+      "km": 1.21,
+      "upM": 235.41,
+      "downM": 41.27,
+      "maxGrade": 66.25,
+      "minGrade": -61.77,
+      "gradeP95": 55.22
+    },
+    {
+      "from": "plane",
+      "to": "saddle",
+      "km": 8.02,
+      "upM": 637.54,
+      "downM": 1248.51,
+      "maxGrade": 92.96,
+      "minGrade": -126.4,
+      "gradeP95": 59.16
+    },
+    {
+      "from": "saddle",
+      "to": "pyramid",
+      "km": 3.1,
+      "upM": 544.58,
+      "downM": 50.32,
+      "maxGrade": 85.25,
+      "minGrade": -29.45,
+      "gradeP95": 43.83
+    },
+    {
+      "from": "pyramid",
+      "to": "notch",
+      "km": 1.41,
+      "upM": 93.34,
+      "downM": 113.17,
+      "maxGrade": 63.96,
+      "minGrade": -58.44,
+      "gradeP95": 39.95
+    },
+    {
+      "from": "notch",
+      "to": "west",
+      "km": 5.02,
+      "upM": 336.77,
+      "downM": 593.8,
+      "maxGrade": 73.1,
+      "minGrade": -73.51,
+      "gradeP95": 44.46
+    },
+    {
+      "from": "west",
+      "to": "scree",
+      "km": 1.02,
+      "upM": 388.9,
+      "downM": 5.62,
+      "maxGrade": 100.3,
+      "minGrade": -19.82,
+      "gradeP95": 72.74
+    },
+    {
+      "from": "scree",
+      "to": "east",
+      "km": 2.79,
+      "upM": 33.94,
+      "downM": 393.16,
+      "maxGrade": 25.45,
+      "minGrade": -59.43,
+      "gradeP95": 38.48
+    },
+    {
+      "from": "east",
+      "to": "array",
+      "km": 2.02,
+      "upM": 410.97,
+      "downM": 10.8,
+      "maxGrade": 57.03,
+      "minGrade": -21.46,
+      "gradeP95": 40.88
+    },
+    {
+      "from": "array",
+      "to": "thunder",
+      "km": 0.76,
+      "upM": 11.97,
+      "downM": 47.36,
+      "maxGrade": 15.58,
+      "minGrade": -38.35,
+      "gradeP95": 19.57
+    },
+    {
+      "from": "thunder",
+      "to": "taibai",
+      "km": 1.72,
+      "upM": 38.85,
+      "downM": 83.28,
+      "maxGrade": 24.52,
+      "minGrade": -40.85,
+      "gradeP95": 18.74
+    },
+    {
+      "from": "taibai",
+      "to": "plateau",
+      "km": 1.57,
+      "upM": 209.13,
+      "downM": 10.86,
+      "maxGrade": 48.34,
+      "minGrade": -18.45,
+      "gradeP95": 30.19
+    },
+    {
+      "from": "plateau",
+      "to": "upper",
+      "km": 0.89,
+      "upM": 25.6,
+      "downM": 52.73,
+      "maxGrade": 39.04,
+      "minGrade": -27.72,
+      "gradeP95": 25.84
+    },
+    {
+      "from": "upper",
+      "to": "lake",
+      "km": 1.16,
+      "upM": 45.75,
+      "downM": 106.59,
+      "maxGrade": 43.37,
+      "minGrade": -80.33,
+      "gradeP95": 32.41
+    },
+    {
+      "from": "lake",
+      "to": "summit",
+      "km": 0.53,
+      "upM": 162.37,
+      "downM": 3.92,
+      "maxGrade": 91.99,
+      "minGrade": -14.02,
+      "gradeP95": 69.05
+    },
+    {
+      "from": "summit",
+      "to": "highGate",
+      "km": 2.07,
+      "upM": 281.77,
+      "downM": 581.51,
+      "maxGrade": 101.49,
+      "minGrade": -132.1,
+      "gradeP95": 91.21
+    },
+    {
+      "from": "highGate",
+      "to": "divide",
+      "km": 1.14,
+      "upM": 54.12,
+      "downM": 198.69,
+      "maxGrade": 51.62,
+      "minGrade": -79.88,
+      "gradeP95": 51.62
+    },
+    {
+      "from": "divide",
+      "to": "shelter",
+      "km": 1.8,
+      "upM": 148.13,
+      "downM": 384.55,
+      "maxGrade": 69.32,
+      "minGrade": -109.42,
+      "gradeP95": 65.09
+    },
+    {
+      "from": "shelter",
+      "to": "mingxing",
+      "km": 2.57,
+      "upM": 174.82,
+      "downM": 377.75,
+      "maxGrade": 73.91,
+      "minGrade": -75.16,
+      "gradeP95": 55.35
+    },
+    {
+      "from": "mingxing",
+      "to": "forest",
+      "km": 2.73,
+      "upM": 267.85,
+      "downM": 380.41,
+      "maxGrade": 74.82,
+      "minGrade": -98.27,
+      "gradeP95": 57.13
+    },
+    {
+      "from": "forest",
+      "to": "rest",
+      "km": 1.43,
+      "upM": 12.7,
+      "downM": 414.3,
+      "maxGrade": 32.16,
+      "minGrade": -76.77,
+      "gradeP95": 58.53
+    },
+    {
+      "from": "rest",
+      "to": "brook",
+      "km": 1.17,
+      "upM": 0.47,
+      "downM": 405.32,
+      "maxGrade": 5.85,
+      "minGrade": -123.86,
+      "gradeP95": 81.11
+    },
+    {
+      "from": "brook",
+      "to": "fields",
+      "km": 2.23,
+      "upM": 25.32,
+      "downM": 458.76,
+      "maxGrade": 32.03,
+      "minGrade": -92.4,
+      "gradeP95": 57.49
+    },
+    {
+      "from": "fields",
+      "to": "exit",
+      "km": 2.81,
+      "upM": 80.79,
+      "downM": 438.36,
+      "maxGrade": 41.47,
+      "minGrade": -64.43,
+      "gradeP95": 44.27
+    }
+  ],
+  "branches": [
+    {
+      "id": "wind",
+      "km": 7.45,
+      "upM": 687.41,
+      "downM": 1298.37,
+      "maxGrade": 107.07,
+      "minGrade": -112.5,
+      "gradeP95": 67.08
+    },
+    {
+      "id": "slope",
+      "km": 1.93,
+      "upM": 181.44,
+      "downM": 417.86,
+      "maxGrade": 89.79,
+      "minGrade": -79.54,
+      "gradeP95": 66.9
+    }
+  ],
+  "dry": {
+    "withFuel": {
+      "longestKm": 23.61,
+      "worstSeed": 524,
+      "between": [
+        "w-liang",
+        "w-tower"
+      ],
+      "counts": {
+        "w-dong": 101,
+        "w-house": 197,
+        "w-yao": 481,
+        "w-xi": 113,
+        "w-hollow": 103,
+        "w-liang": 95,
+        "w-xiao": 75,
+        "w-2900": 81
+      },
+      "legs": [
+        {
+          "to": "shed",
+          "p50Km": 2.95,
+          "p95Km": 2.95,
+          "maxKm": 2.95,
+          "worstSeed": 1
+        },
+        {
+          "to": "camp2900",
+          "p50Km": 5.34,
+          "p95Km": 5.34,
+          "maxKm": 5.34,
+          "worstSeed": 1
+        },
+        {
+          "to": "bonsai",
+          "p50Km": 5.47,
+          "p95Km": 7.19,
+          "maxKm": 7.19,
+          "worstSeed": 22
+        },
+        {
+          "to": "baiqi",
+          "p50Km": 2.27,
+          "p95Km": 7.75,
+          "maxKm": 7.75,
+          "worstSeed": 22
+        },
+        {
+          "to": "beacon",
+          "p50Km": 6.14,
+          "p95Km": 11.61,
+          "maxKm": 11.61,
+          "worstSeed": 22
+        },
+        {
+          "to": "ao",
+          "p50Km": 6.4,
+          "p95Km": 11.87,
+          "maxKm": 11.87,
+          "worstSeed": 22
+        },
+        {
+          "to": "meadow",
+          "p50Km": 2.2,
+          "p95Km": 8.59,
+          "maxKm": 8.59,
+          "worstSeed": 9
+        },
+        {
+          "to": "shrine",
+          "p50Km": 3.52,
+          "p95Km": 9.92,
+          "maxKm": 9.92,
+          "worstSeed": 9
+        },
+        {
+          "to": "buckwheat",
+          "p50Km": 6.38,
+          "p95Km": 10.16,
+          "maxKm": 12.77,
+          "worstSeed": 12
+        },
+        {
+          "to": "hollow",
+          "p50Km": 3.61,
+          "p95Km": 7.37,
+          "maxKm": 13.77,
+          "worstSeed": 12
+        },
+        {
+          "to": "plane",
+          "p50Km": 4.83,
+          "p95Km": 8.59,
+          "maxKm": 14.98,
+          "worstSeed": 12
+        },
+        {
+          "to": "saddle",
+          "p50Km": 9.21,
+          "p95Km": 12.86,
+          "maxKm": 23.02,
+          "worstSeed": 12
+        },
+        {
+          "to": "pyramid",
+          "p50Km": 9.32,
+          "p95Km": 12.98,
+          "maxKm": 23.13,
+          "worstSeed": 12
+        },
+        {
+          "to": "notch",
+          "p50Km": 4.41,
+          "p95Km": 13.73,
+          "maxKm": 21.15,
+          "worstSeed": 524
+        },
+        {
+          "to": "west",
+          "p50Km": 6.87,
+          "p95Km": 16.19,
+          "maxKm": 23.61,
+          "worstSeed": 524
+        },
+        {
+          "to": "scree",
+          "p50Km": 2.71,
+          "p95Km": 3.19,
+          "maxKm": 3.19,
+          "worstSeed": 2
+        },
+        {
+          "to": "east",
+          "p50Km": 3.2,
+          "p95Km": 3.2,
+          "maxKm": 3.2,
+          "worstSeed": 1
+        },
+        {
+          "to": "array",
+          "p50Km": 3.23,
+          "p95Km": 5.22,
+          "maxKm": 5.22,
+          "worstSeed": 1
+        },
+        {
+          "to": "thunder",
+          "p50Km": 2.75,
+          "p95Km": 5.98,
+          "maxKm": 5.98,
+          "worstSeed": 1
+        },
+        {
+          "to": "taibai",
+          "p50Km": 4.48,
+          "p95Km": 7.71,
+          "maxKm": 7.71,
+          "worstSeed": 1
+        },
+        {
+          "to": "plateau",
+          "p50Km": 6.05,
+          "p95Km": 9.27,
+          "maxKm": 9.27,
+          "worstSeed": 1
+        },
+        {
+          "to": "upper",
+          "p50Km": 6.93,
+          "p95Km": 10.16,
+          "maxKm": 10.16,
+          "worstSeed": 1
+        },
+        {
+          "to": "lake",
+          "p50Km": 8.08,
+          "p95Km": 11.31,
+          "maxKm": 11.31,
+          "worstSeed": 1
+        },
+        {
+          "to": "summit",
+          "p50Km": 0.55,
+          "p95Km": 0.55,
+          "maxKm": 0.55,
+          "worstSeed": 1
+        },
+        {
+          "to": "highGate",
+          "p50Km": 2.62,
+          "p95Km": 2.62,
+          "maxKm": 2.62,
+          "worstSeed": 1
+        },
+        {
+          "to": "divide",
+          "p50Km": 3.76,
+          "p95Km": 3.76,
+          "maxKm": 3.76,
+          "worstSeed": 1
+        },
+        {
+          "to": "shelter",
+          "p50Km": 5.57,
+          "p95Km": 5.57,
+          "maxKm": 5.57,
+          "worstSeed": 1
+        },
+        {
+          "to": "mingxing",
+          "p50Km": 2.57,
+          "p95Km": 8.14,
+          "maxKm": 8.14,
+          "worstSeed": 1
+        },
+        {
+          "to": "forest",
+          "p50Km": 5.3,
+          "p95Km": 10.87,
+          "maxKm": 10.87,
+          "worstSeed": 1
+        },
+        {
+          "to": "rest",
+          "p50Km": 6.66,
+          "p95Km": 12.23,
+          "maxKm": 12.23,
+          "worstSeed": 1
+        },
+        {
+          "to": "brook",
+          "p50Km": 1.15,
+          "p95Km": 1.15,
+          "maxKm": 1.15,
+          "worstSeed": 1
+        },
+        {
+          "to": "fields",
+          "p50Km": 2.33,
+          "p95Km": 2.33,
+          "maxKm": 2.33,
+          "worstSeed": 1
+        },
+        {
+          "to": "exit",
+          "p50Km": 5.15,
+          "p95Km": 5.15,
+          "maxKm": 5.15,
+          "worstSeed": 1
+        }
+      ]
+    },
+    "withoutFuel": {
+      "longestKm": 26.73,
+      "worstSeed": 363,
+      "between": [
+        "w-tower",
+        "w-spring"
+      ],
+      "counts": {
+        "w-dong": 101,
+        "w-house": 197,
+        "w-yao": 481,
+        "w-xi": 113,
+        "w-hollow": 103,
+        "w-liang": 95,
+        "w-xiao": 75,
+        "w-2900": 81
+      },
+      "legs": [
+        {
+          "to": "shed",
+          "p50Km": 2.95,
+          "p95Km": 2.95,
+          "maxKm": 2.95,
+          "worstSeed": 1
+        },
+        {
+          "to": "camp2900",
+          "p50Km": 5.34,
+          "p95Km": 5.34,
+          "maxKm": 5.34,
+          "worstSeed": 1
+        },
+        {
+          "to": "bonsai",
+          "p50Km": 5.47,
+          "p95Km": 7.19,
+          "maxKm": 7.19,
+          "worstSeed": 22
+        },
+        {
+          "to": "baiqi",
+          "p50Km": 2.27,
+          "p95Km": 7.75,
+          "maxKm": 7.75,
+          "worstSeed": 22
+        },
+        {
+          "to": "beacon",
+          "p50Km": 6.14,
+          "p95Km": 11.61,
+          "maxKm": 11.61,
+          "worstSeed": 22
+        },
+        {
+          "to": "ao",
+          "p50Km": 6.4,
+          "p95Km": 11.87,
+          "maxKm": 11.87,
+          "worstSeed": 22
+        },
+        {
+          "to": "meadow",
+          "p50Km": 2.2,
+          "p95Km": 8.59,
+          "maxKm": 8.59,
+          "worstSeed": 9
+        },
+        {
+          "to": "shrine",
+          "p50Km": 3.52,
+          "p95Km": 9.92,
+          "maxKm": 9.92,
+          "worstSeed": 9
+        },
+        {
+          "to": "buckwheat",
+          "p50Km": 6.38,
+          "p95Km": 10.16,
+          "maxKm": 12.77,
+          "worstSeed": 12
+        },
+        {
+          "to": "hollow",
+          "p50Km": 3.61,
+          "p95Km": 7.37,
+          "maxKm": 13.77,
+          "worstSeed": 12
+        },
+        {
+          "to": "plane",
+          "p50Km": 4.83,
+          "p95Km": 8.59,
+          "maxKm": 14.98,
+          "worstSeed": 12
+        },
+        {
+          "to": "saddle",
+          "p50Km": 9.21,
+          "p95Km": 12.86,
+          "maxKm": 23.02,
+          "worstSeed": 12
+        },
+        {
+          "to": "pyramid",
+          "p50Km": 9.32,
+          "p95Km": 12.98,
+          "maxKm": 23.13,
+          "worstSeed": 12
+        },
+        {
+          "to": "notch",
+          "p50Km": 4.41,
+          "p95Km": 13.73,
+          "maxKm": 21.15,
+          "worstSeed": 524
+        },
+        {
+          "to": "west",
+          "p50Km": 6.87,
+          "p95Km": 16.19,
+          "maxKm": 23.61,
+          "worstSeed": 524
+        },
+        {
+          "to": "scree",
+          "p50Km": 2.71,
+          "p95Km": 3.59,
+          "maxKm": 3.59,
+          "worstSeed": 2
+        },
+        {
+          "to": "east",
+          "p50Km": 3.68,
+          "p95Km": 6.39,
+          "maxKm": 6.39,
+          "worstSeed": 2
+        },
+        {
+          "to": "array",
+          "p50Km": 3.71,
+          "p95Km": 6.42,
+          "maxKm": 8.42,
+          "worstSeed": 8
+        },
+        {
+          "to": "thunder",
+          "p50Km": 2.75,
+          "p95Km": 6.47,
+          "maxKm": 9.18,
+          "worstSeed": 8
+        },
+        {
+          "to": "taibai",
+          "p50Km": 4.48,
+          "p95Km": 8.19,
+          "maxKm": 10.9,
+          "worstSeed": 8
+        },
+        {
+          "to": "plateau",
+          "p50Km": 6.05,
+          "p95Km": 9.76,
+          "maxKm": 12.47,
+          "worstSeed": 8
+        },
+        {
+          "to": "upper",
+          "p50Km": 6.93,
+          "p95Km": 10.65,
+          "maxKm": 13.36,
+          "worstSeed": 8
+        },
+        {
+          "to": "lake",
+          "p50Km": 8.09,
+          "p95Km": 11.81,
+          "maxKm": 14.52,
+          "worstSeed": 8
+        },
+        {
+          "to": "summit",
+          "p50Km": 8.63,
+          "p95Km": 12.34,
+          "maxKm": 15.05,
+          "worstSeed": 8
+        },
+        {
+          "to": "highGate",
+          "p50Km": 10.7,
+          "p95Km": 14.41,
+          "maxKm": 17.12,
+          "worstSeed": 8
+        },
+        {
+          "to": "divide",
+          "p50Km": 11.84,
+          "p95Km": 15.55,
+          "maxKm": 18.26,
+          "worstSeed": 8
+        },
+        {
+          "to": "shelter",
+          "p50Km": 13.65,
+          "p95Km": 17.36,
+          "maxKm": 20.07,
+          "worstSeed": 363
+        },
+        {
+          "to": "mingxing",
+          "p50Km": 2.57,
+          "p95Km": 16.22,
+          "maxKm": 22.64,
+          "worstSeed": 363
+        },
+        {
+          "to": "forest",
+          "p50Km": 5.3,
+          "p95Km": 18.95,
+          "maxKm": 25.37,
+          "worstSeed": 363
+        },
+        {
+          "to": "rest",
+          "p50Km": 6.66,
+          "p95Km": 20.31,
+          "maxKm": 26.73,
+          "worstSeed": 363
+        },
+        {
+          "to": "brook",
+          "p50Km": 1.15,
+          "p95Km": 1.15,
+          "maxKm": 1.15,
+          "worstSeed": 1
+        },
+        {
+          "to": "fields",
+          "p50Km": 2.33,
+          "p95Km": 2.33,
+          "maxKm": 2.33,
+          "worstSeed": 1
+        },
+        {
+          "to": "exit",
+          "p50Km": 5.15,
+          "p95Km": 5.15,
+          "maxKm": 5.15,
+          "worstSeed": 1
+        }
+      ]
+    }
+  }
+}

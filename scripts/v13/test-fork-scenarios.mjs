@@ -10,7 +10,7 @@ import {heightAt} from '../../public/shared/height.js';
 import {fork, distance, project} from '../../public/shared/progress.js';
 import {evaluateCamp, terrainLabel} from '../../public/shared/camp.js';
 
-const dt=.25, duration=210;
+const dt=.25, duration=260;
 function fixture(){
   const room = new Room('trek',()=>{},10000,263);
   const a=room.join({id:1,name:'甲'},10000), b=room.join({id:2,name:'乙'},10000);
@@ -56,11 +56,11 @@ function compare(choice){
     if(choice==='meet') {
       if(!onBranch && distance(a,L.plane)<6) onBranch=true;
       if(!onBranch) {
-        steer(room,a,routePointByDist(Math.max(RIDGE_START,project(a).s-12)),dt,send);
+        steer(room,a,routePointByDist(Math.max(RIDGE_START,project(a).s-12)),dt,send,{steady:true});
       } else if(distance(a,b)>3 && !a.tentId && !a.task){
         while(branchIndex<fork.length-1 && distance(a,{x:fork[branchIndex][0],z:fork[branchIndex][2]})<5) branchIndex++;
         const [x,,z]=fork[branchIndex];
-        steer(room,a,{x,z},dt,send);
+        steer(room,a,{x,z},dt,send,{steady:true});
       } else if(!a.tentId && !a.task){
         meetSec=room.simSec-begin;
         assert.equal(terrainLabel(a).label,'背风山坳');

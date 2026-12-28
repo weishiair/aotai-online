@@ -21,14 +21,15 @@ try {
   await page.goto(origin);
   await page.waitForSelector('#bootRetry');
   assert.match(await page.innerText('#bootStatus'), /地形、岩石贴图下载失败/);
-  assert.equal(await page.innerText('#bootCount'), '4 / 6');
+  assert.equal(await page.innerText('#bootCount'), '5 / 7');
   assert.equal(await page.locator('#joinOverlay').evaluate(el => el.inert), true);
   assert.equal(sockets, 0);
   await page.tap('#bootRetry');
   await page.waitForSelector('#boot', { state: 'detached' });
   assert.equal(requests.get('/shared/pass-v14.bin'), 2);
+  assert.equal(requests.get('/art/foothills.bin'), 1);
   assert.equal(requests.get('/art/granite.jpg'), 2);
-  for (const path of ['/art/ridgelight.bin', '/art/strata.bin', '/art/traverse-relief.png']) {
+  for (const path of ['/art/ridgelight.bin', '/art/strata.bin', '/art/surface-cover.bin', '/art/traverse-relief.png']) {
     assert.equal(requests.get(path), 1, path);
   }
   assert.equal(sockets, 0);
@@ -44,13 +45,30 @@ try {
     await route.continue();
   });
   await page.goto(origin + '/?resume=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.querySelector('#bootCount')?.textContent === '5 / 6');
+  await page.waitForFunction(() => document.querySelector('#bootCount')?.textContent === '6 / 7');
   assert.equal(sockets, 1);
   release();
   await page.waitForSelector('#hud');
   assert.equal(sockets, 2);
   assert.deepEqual(errors, []);
   await page.close();
+
+  // A broken outer grid must keep the menu locked, then retry only the ring.
+  const foothills = await browser.newPage();
+  const grids = [];
+  foothills.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path === '/art/foothills.bin' || path === '/shared/pass-v14.bin') grids.push(path);
+  });
+  await foothills.route('**/art/foothills.bin', route => route.fulfill({ body: 'short' }), { times: 1 });
+  await foothills.goto(origin);
+  await foothills.waitForSelector('#bootRetry');
+  assert.match(await foothills.innerText('#bootStatus'), /地形下载失败/);
+  assert.equal(await foothills.locator('#joinOverlay').evaluate(el => el.inert), true);
+  await foothills.click('#bootRetry');
+  await foothills.waitForSelector('#boot', { state: 'detached' });
+  assert.deepEqual(grids.sort(), ['/art/foothills.bin', '/art/foothills.bin', '/shared/pass-v14.bin']);
+  await foothills.close();
 
   const desktop = await browser.newPage();
   // Block both the modulepreload hint and any fallback import request.
@@ -74,7 +92,7 @@ try {
   await stalled.route('**/art/strata.bin', () => {}, { times: 1 });
   await stalled.route('**/art/granite.jpg', () => {}, { times: 1 });
   await stalled.goto(origin, { waitUntil: 'domcontentloaded' });
-  await stalled.waitForFunction(() => document.querySelector('#bootCount')?.textContent === '4 / 6');
+  await stalled.waitForFunction(() => document.querySelector('#bootCount')?.textContent === '5 / 7');
   await stalled.clock.fastForward(31000);
   await stalled.waitForSelector('#bootRetry', { timeout: 5000 });
   assert.match(await stalled.innerText('#bootStatus'), /岩层纹理、岩石贴图下载失败/);

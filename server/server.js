@@ -52,7 +52,7 @@ import { v13Front, manualV13, v13Day } from '../public/shared/weather.js';
 import { Room, brief, snapshot } from '../public/shared/room.js';
 import { stepHiker } from './hikers.js';
 import { createClientUpdater } from './client-update.js';
-import { initHeightField } from '../public/shared/height.js';
+import { heightAt, initHeightField } from '../public/shared/height.js';
 import { MODES, PROTOCOL, RULES_VERSION } from '../public/shared/catalog.js';
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -87,6 +87,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
   '.txt': 'text/plain; charset=utf-8',
 };
 const server = http.createServer((req, res) => {
@@ -352,8 +353,8 @@ function createRoomV13(mode) {
     const t = msg.t, now = Date.now();
     if (t === 'join') {
       if (conn.player || conn.superseded) return;
-      if (msg.protocol !== PROTOCOL) {
-        sendJSON(conn, { t: 'err', code: 'upgrade_required', msg: `服务器需要协议 ${PROTOCOL}，请升级客户端并刷新；已停止自动重连` });
+      if (msg.protocol !== PROTOCOL || msg.rulesVersion !== RULES_VERSION) {
+        sendJSON(conn, { t: 'err', code: 'upgrade_required', msg: `服务器需要规则 ${RULES_VERSION} 和协议 ${PROTOCOL}，请升级客户端并刷新；已停止自动重连` });
         try { conn.socket.end(); } catch {}
         return;
       }
@@ -376,7 +377,7 @@ function createRoomV13(mode) {
     }
     if (t === 'resume') {
       if (conn.superseded) return;
-      if (msg.protocol !== PROTOCOL) {
+      if (msg.protocol !== PROTOCOL || msg.rulesVersion !== RULES_VERSION) {
         sendJSON(conn, { t: 'err', code: 'upgrade_required', msg: '恢复请求协议版本不符，请升级客户端' });
         try { conn.socket.end(); } catch {}
         return;
@@ -455,7 +456,7 @@ function createRoomV13(mode) {
     for (const d of defs) {
       const pos = routePointByDist(d.s0);
       bots.push({ id: 'bot-' + bots.length, bot: true, name: '徒步者', color: d.color, loadout: d.loadout,
-        s: d.s0, x: pos.x, y: pos.y, z: pos.z, ry: Math.PI / 2, mv: 1 });
+        s: d.s0, x: pos.x, y: heightAt(pos.x, pos.z), z: pos.z, ry: Math.PI / 2, mv: 1 });
     }
     setInterval(() => {
       for (const b of bots) {

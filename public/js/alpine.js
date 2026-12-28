@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { WORLD_W, WORLD_D } from '/shared/mountain.js';
 
+// Nine-arcsecond Copernicus grid outside the playable area, in decimetres.
+// The playable region spans 280 × 96 intervals centred on the middle post.
+export const foothillsGrid = { w: 481, h: 289, across: 280, along: 96 };
+
 export const alpineTables = [
   { name: 'ridgelight', label: '山脊光照', w: 1025, h: 513, repeat: false },
   { name: 'strata', label: '岩层纹理', w: 512, h: 512, repeat: true },
+  { name: 'surface-cover', label: '卫星地表', w: 1025, h: 513, repeat: false },
 ];
 
 function table({ w, h, repeat }, buffer) {
@@ -94,12 +99,15 @@ export function bindQuality(world) {
 const env = {
   uHorizon: { value: null },
   uField: { value: null },
+  uCover: { value: null },
   uSunPath: { value: new THREE.Vector3() },
   uVapor: { value: new THREE.Color() },
   uTint: { value: new THREE.Color() },
   uSkyLight: { value: 1 },
   uCloudTime: { value: 0 },
   uTempest: { value: 0 },
+  uRain: { value: 0 },
+  uSnowCover: { value: 0 },
   uRoam: { value: 0 },
   uOvercast: { value: 0 },
   uLayer: { value: 100 },
@@ -108,14 +116,16 @@ const env = {
   uDetail: { value: 2 },
 };
 export function loadAlpine(resources) {
-  [env.uHorizon.value, env.uField.value] = alpineTables.map(spec => table(spec, resources[spec.name]));
+  [env.uHorizon.value, env.uField.value, env.uCover.value] = alpineTables.map(spec => table(spec, resources[spec.name]));
 }
-export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air) {
+export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air, rain = 0, snowCover = 0) {
   env.uSunPath.value.copy(sun);
   env.uVapor.value.copy(colors.cloud);
   env.uTint.value.copy(colors.sun);
   env.uSkyLight.value = day;
   env.uTempest.value = storm;
+  env.uRain.value = rain;
+  env.uSnowCover.value = snowCover;
   env.uRoam.value = roaming ? 1 : 0;
   env.uOvercast.value = air.overcast;
   env.uLayer.value = air.layer;
@@ -128,9 +138,9 @@ export function lightAlpine(quality, time, sun, day, storm, colors, roaming, air
 // The same world-space cloud field shades the surface and modulates the
 // scattered light along the eye ray. The player and path stay clear nearby.
 const air = `
- uniform sampler2D uHorizon, uField;
+ uniform sampler2D uHorizon, uField, uCover;
  uniform vec3 uSunPath, uVapor, uTint;
- uniform float uSkyLight, uCloudTime, uTempest, uDetail, uRoam, uOvercast, uLayer, uMoisture;
+ uniform float uSkyLight, uCloudTime, uTempest, uRain, uSnowCover, uDetail, uRoam, uOvercast, uLayer, uMoisture;
  uniform int uSteps;
  varying vec3 vAlpine;
  float cloudCover(vec3 p){
@@ -141,6 +151,10 @@ const air = `
  vec4 reliefAt(vec3 p){
    vec2 uv=p.xz/vec2(${WORLD_W.toFixed(4)},${WORLD_D.toFixed(4)})+.5;
    return texture2D(uHorizon,(uv*vec2(1024.,512.)+.5)/vec2(1025.,513.));
+ }
+ vec4 coverAt(vec3 p){
+   vec2 uv=p.xz/vec2(${WORLD_W.toFixed(4)},${WORLD_D.toFixed(4)})+.5;
+   return texture2D(uCover,(uv*vec2(1024.,512.)+.5)/vec2(1025.,513.));
  }
  float horizonLight(vec4 ridge){
    float horizon=mix(ridge.g,ridge.r,smoothstep(-.12,.12,uSunPath.x));
@@ -154,10 +168,14 @@ const air = `
    float forwardSun=max(0.,dot(ray,uSunPath));
    float gold=(1.-smoothstep(.035,.52,uSunPath.y))*smoothstep(-.09,.08,uSunPath.y);
    float low=1.-smoothstep(34.,170.,(cameraPosition.y+p.y)*.5);
-   float depth=1.-exp(-max(0.,dist-22.)*(.00052+.00054*low));
-   vec3 scatter=mix(vec3(.106,.157,.26),vec3(.475,.635,.798),uSkyLight);
+   float depth=1.-exp(-max(0.,dist-24.)*(.00073+.00028*low));
+   vec3 scatter=mix(vec3(.106,.157,.26),vec3(.398,.582,.754),uSkyLight);
+   // Successive valleys scatter more light behind the ridge. Tie the
+   // distant GLO-30 strips into the horizon without washing out the crest.
+   float valley=(1.-smoothstep(34.,149.,p.y))*smoothstep(120.,540.,dist);
+   scatter+=vec3(.11,.085,.052)*valley*uSkyLight;
    scatter+=vec3(.42,.156,.045)*gold*pow(forwardSun,3.);
-   color=mix(color,scatter,depth*.8*(1.-uTempest));
+   color=mix(color,scatter,min(.97,depth*.86+.21*valley)*(1.-uTempest));
    // Fast quality still samples the cloud top. Only occlude terrain
    // below the bank, so ridges beyond the valley can break through it.
    if(dist>30. && cameraPosition.y>57.){
@@ -171,11 +189,11 @@ const air = `
      float depthInCloud=1.-smoothstep(top-29.,top+15.,p.y);
      float bank=smoothstep(.36,.61,shape+.13*uMoisture+.06*clamp(q.z*.002,-1.,1.))
          *depthInCloud*smoothstep(36.,148.,dist)*smoothstep(57.,137.,cameraPosition.y)
-         *smoothstep(-22.,8.,cameraPosition.y-uLayer)*(.32+.68*uMoisture);
+         *smoothstep(-22.,8.,cameraPosition.y-uLayer)*(.12+.88*uMoisture)*smoothstep(.08,.48,uOvercast+uMoisture*.6);
      vec3 vapor=mix(scatter*.76,uVapor,.31+.67*smoothstep(.29,.68,shape));
      vapor+=gold*vec3(.32,.117,.038)*forwardSun*detail;
-     color=mix(color,vapor,bank*.97*(1.-uTempest)*(.26+.74*uSkyLight));
-     float blue=smoothstep(38.,500.,dist)*(.09+.21*uOvercast);
+     color=mix(color,vapor,bank*.95*(1.-uTempest)*(.26+.74*uSkyLight));
+     float blue=smoothstep(48.,620.,dist)*(.07+.19*uOvercast);
      color=mix(color,scatter,blue*(1.-uTempest)*uSkyLight);
    }
    if(uSteps==0 || dist<46.)return color;
@@ -198,14 +216,14 @@ const air = `
      fogSum+=moisture;
      if(beam>.018)shaft+=(1.-cloudCover(q))*(.42+moisture);
    }
-   float fog=(1.-exp(-fogSum*seg*.0036))*smoothstep(46.,171.,dist);
+   float fog=(1.-exp(-fogSum*seg*.0032))*smoothstep(46.,171.,dist)*smoothstep(.08,.55,uOvercast+uMoisture*.7);
    vec3 mist=mix(scatter,uVapor,.61)+gold*vec3(.21,.055,.014)*forwardSun;
    color=mix(color,mist,fog*(1.-uTempest)*.86);
    color+=uTint*beam*(1.-exp(-shaft*seg*.0029))*.32*(1.-uTempest);
    return color;
  }
 `;
-export function weatherSurface(shader, terrain = false) {
+export function weatherSurface(shader, terrain = false, wettable = terrain) {
   Object.assign(shader.uniforms, env);
   shader.vertexShader =
     'varying vec3 vAlpine;\n' +
@@ -250,6 +268,21 @@ export function weatherSurface(shader, terrain = false) {
    #include <fog_fragment>
  `,
       );
+  if (!wettable) return;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <color_fragment>', `
+      #include <color_fragment>
+      float groundRain=uRain*(.72+.28*sin(vAlpine.x*.043+vAlpine.z*.031));
+      float wetPattern=sin(vAlpine.x*.47+sin(vAlpine.z*.29))*sin(vAlpine.z*.36);
+      float puddle=smoothstep(.3,.76,wetPattern)*smoothstep(.24,.86,uRain);
+      diffuseColor.rgb*=1.-groundRain*(.16+puddle*.28);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.22,.24),puddle*groundRain*.32);
+    `)
+    .replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      float groundRain2=uRain*(.72+.28*sin(vAlpine.x*.043+vAlpine.z*.031));
+      roughnessFactor=mix(roughnessFactor,.24,groundRain2*(.48+puddle*.52));
+    `);
   if (!terrain) return;
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <normal_fragment_maps>',

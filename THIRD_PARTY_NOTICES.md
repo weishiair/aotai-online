@@ -8,7 +8,7 @@
 
 ## Three.js
 
-`public/vendor/three.module.js` 来自 [Three.js r160](https://github.com/mrdoob/three.js/tree/r160)，版权所有 © 2010–2023 Three.js 作者。分发时请保留随附的 [MIT 许可全文及版权声明](public/vendor/three.LICENSE.txt)。
+`public/vendor/three.module.js`、`public/vendor/GLTFLoader.js` 与 `public/vendor/BufferGeometryUtils.js` 来自 [Three.js r160](https://github.com/mrdoob/three.js/tree/r160)，版权所有 © 2010–2023 Three.js 作者。分发时请保留随附的 [MIT 许可全文及版权声明](public/vendor/three.LICENSE.txt)。
 
 ## 地形数据
 
@@ -16,11 +16,11 @@
 
 塘口至大爷海的游戏控制点参考资料包中由 OpenStreetMap 关系 10548040 等整理的路线剖面和 SRTM 高程，经过拟合、简化和关卡调整。路线数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。拟合控制点与生成的路线数据库沿用 ODbL 1.0。原照片仅作造型参考。
 
-### Copernicus DEM GLO-30
+### Copernicus DEM GLO-30 与 Sentinel-2 L2A
 
-`public/shared/qinling-v11.bin` 由 GLO-30 数据重采样生成，`public/shared/pass-v14.bin` 使用该数据并按游戏关卡调整。相关地形渲染资源也使用了这些数据。参见 [Copernicus DEM 数据目录及许可入口](https://registry.opendata.aws/copernicus-dem/)。
+`public/shared/qinling-v11.bin` 由 GLO-30 数据重采样生成。`public/art/foothills.bin` 从相邻四幅 GLO-30 高程图中按 9 角秒网格提取外围山脊。`public/shared/pass-v14.bin` 以 GLO-30 为底图，经 Blender 重建局部山脊、湖盆、峰台和溪谷。`public/art/surface-cover.bin` 由 Copernicus Sentinel-2 L2A 真彩色卫星影像提取地表覆盖分布生成。参见 [Copernicus DEM 数据目录及许可入口](https://registry.opendata.aws/copernicus-dem/) 与 [Copernicus Sentinel 数据条款](https://dataspace.copernicus.eu/)。
 
-produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Contains modified Copernicus Sentinel data (2025).
 
 ### Mapzen Terrain Tiles
 

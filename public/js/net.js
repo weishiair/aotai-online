@@ -88,7 +88,7 @@ export class Net {
     this.watch=setTimeout(check,HANDSHAKE_MS);
     ws.onopen=()=>{
       if(this.ws!==ws) return;
-      const hello={protocol:PROTOCOL,map:MAP_VERSION,mode:this.mode};
+      const hello={rulesVersion:RULES_VERSION,protocol:PROTOCOL,map:MAP_VERSION,mode:this.mode};
       this.send(this.resumeToken ? {...hello,t:'resume',token:this.resumeToken}
         : {...hello,t:'join',tool:this.tool,name:this.name,loadout:this.loadout});
     };

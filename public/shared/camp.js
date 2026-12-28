@@ -42,12 +42,12 @@ export function terrainLabel(p) {
     return { label: '松散碎石', status: 'blocked', reason: '归途短坡有落石，去林侧绕道或放羊寺休整', slope: sl, alt, camp };
   if (Math.abs(trail.s - byId.scree.s) <= 102 && trail.dist < 135)
     return { label: '松散碎石', status: 'blocked', reason: '九重石海碎石带禁止搭帐', slope: sl, alt, camp };
-  if (sl.grade > 0.62) return { label: '陡坡', status: 'blocked', reason: `坡度过陡（${(sl.grade * 100).toFixed(0)}%）`, slope: sl, alt, camp };
-  if (trail.s > RIDGE_START && trail.s < RIDGE_END && trail.branch && trail.dist < 16)
+  if (trail.s > RIDGE_START && trail.s < RIDGE_END && trail.branch && trail.dist < 16 && sl.grade < 1.05)
     return { label: '背风山坳', status: 'ok', reason: '白石支路背风石坳', slope: sl, alt, camp };
-  if (trail.branchId === 'slope' && trail.dist < 12 && sl.grade < .38)
+  if (trail.branchId === 'slope' && trail.dist < 12 && sl.grade < 0.78)
     return { label: '背风山坳', status: 'ok', reason: '林侧绕道挡风', slope: sl, alt, camp };
-  if (trail.dist < 5 && sl.grade < 0.42 && alt < 2930)
+  if (sl.grade > 0.62) return { label: '陡坡', status: 'blocked', reason: `坡度过陡（${(sl.grade * 100).toFixed(0)}%）`, slope: sl, alt, camp };
+  if (trail.dist < 5 && sl.grade < 0.60 && alt < 2930)
     return { label: '林间空地', status: 'ok', reason: '林间缓坡空地', slope: sl, alt, camp };
   const wind = 1;
   const shield = heightAt(x - wind * 7, z - 3) - heightAt(x, z);
@@ -123,7 +123,7 @@ export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
   let blockReason = '';
   if (label.status === 'blocked') blockReason = label.reason;
   else if (cornerBlocked) blockReason = cornerBlocked;
-  else if (maxY - minY > (label.label === '正规营地' ? 4.2 : 3.2)) blockReason = `四角高差 ${((maxY - minY) * ALT_SCALE).toFixed(0)} 游戏米过大`;
+  else if (maxY - minY > (label.label === '正规营地' || label.label === '背风山坳' ? 5.2 : 3.2)) blockReason = `四角高差 ${((maxY - minY) * ALT_SCALE).toFixed(0)} 游戏米过大`;
   else if (effGrade > (label.label === '正规营地' ? 0.75 : 0.62) && label.status !== 'ok') blockReason = `地面坡度过陡（坡度 ${(effGrade * 100).toFixed(0)}%）`;
 
   for (const occ of room?.occupancy?.() || []) {

@@ -1,0 +1,177 @@
+{
+  "progress": {
+    "route": "qinling-1.5.1",
+    "seen": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33
+    ],
+    "visited": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33
+    ],
+    "passed": [
+      "ao",
+      "plane",
+      "scree",
+      "lake",
+      "summit",
+      "forest",
+      "exit"
+    ],
+    "stage": "home",
+    "milestones": {
+      "lake": {
+        "day": 1,
+        "minute": 1277,
+        "simSec": 373.75
+      },
+      "summit": {
+        "day": 1,
+        "minute": 1286,
+        "simSec": 377.75
+      },
+      "home": {
+        "day": 2,
+        "minute": 144,
+        "simSec": 502
+      }
+    },
+    "alternatives": {}
+  },
+  "stats": {
+    "falls": 0,
+    "downs": 0,
+    "lifted": 0,
+    "rescuedByTeam": 0,
+    "rescueOthers": 0,
+    "npc": 0,
+    "watch": 0,
+    "together": 0,
+    "gifts": 0,
+    "builds": 0,
+    "assistedBuilds": 0,
+    "rendezvous": 0,
+    "cook": 0,
+    "melt": 0,
+    "dry": 0,
+    "treat": 0,
+    "repair": 0,
+    "clues": 0,
+    "safe": false,
+    "distanceUnits": 8280.99150901036,
+    "storms": 2
+  },
+  "outcome": "home",
+  "seconds": 502,
+  "teamStatus": null,
+  "errors": [],
+  "actions": [
+    [
+      39,
+      "claimSupply"
+    ],
+    [
+      201,
+      "claimSupply"
+    ],
+    [
+      201,
+      "claimSupply"
+    ],
+    [
+      278,
+      "recoverPosition"
+    ],
+    [
+      321,
+      "claimSupply"
+    ],
+    [
+      321,
+      "claimSupply"
+    ],
+    [
+      323,
+      "drink"
+    ],
+    [
+      328,
+      "toggleLamp"
+    ],
+    [
+      413,
+      "fillWater"
+    ],
+    [
+      459,
+      "claimSupply"
+    ]
+  ],
+  "seed": 67287123,
+  "mode": "roam",
+  "wallSeconds": 506
+}

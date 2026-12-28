@@ -467,12 +467,14 @@ const NEED_DEFS = [
   ['hydration', 0, 100, '水分'], ['energy', 0, 100, '精力'], ['temp', 29.5, 37.5, '体温'],
 ];
 let expandedNeeds = false;
-$('needsExpandBtn')?.addEventListener('click', () => {
-  expandedNeeds = !expandedNeeds;
+function setNeedsExpanded(next) {
+  expandedNeeds = !!next;
   const p = $('needsPanel'); p?.classList.toggle('expanded', expandedNeeds);
   $('needsExpandBtn')?.setAttribute('aria-expanded', String(expandedNeeds));
   if ($('needsExpandBtn')) $('needsExpandBtn').textContent = expandedNeeds ? '收起' : '展开';
-});
+}
+$('needsExpandBtn')?.addEventListener('click', () => setNeedsExpanded(!expandedNeeds));
+$('needsMinimalBar')?.addEventListener('click', () => setNeedsExpanded(!expandedNeeds));
 
 export function updateNeedsHUD(s, { mode, offline, simSec }) {
   if (!s) return;
@@ -531,6 +533,38 @@ export function updateNeedsHUD(s, { mode, offline, simSec }) {
   setText($('resText'), `食 ${s.derived?.food ?? 0} · 水 ${s.derived?.waterServings ?? 0} · 重 ${(s.massG / 1000).toFixed(2)}kg`);
   if ($('stamFill')) $('stamFill').style.width = `${n.stamina ?? 100}%`;
   if ($('tempFill')) $('tempFill').style.width = `${Math.max(0, Math.min(100, ((n.temp ?? 37) - 29.5) / 8 * 100))}%`;
+  if ($('minStamFill')) {
+    const stam = Number(n.stamina ?? 100);
+    $('minStamFill').style.width = `${Math.max(0, Math.min(100, stam)).toFixed(1)}%`;
+    const stamActive = stam < 98.5 || !!s.lock || !!s.sprintRest;
+    $('minStamWrap')?.classList.toggle('is-active', stamActive);
+    $('minStamWrap')?.classList.toggle('is-low', stam < 28 || !!s.lock);
+  }
+  if ($('minAlertPills')) {
+    const pills = [];
+    const temp = Number(n.temp ?? 37);
+    if (temp < 33.5) pills.push(['danger', '❄ 失温']);
+    else if (temp < 35.5) pills.push(['cold', '❄ 偏冷']);
+    if ((n.health ?? 100) < 40) pills.push(['danger', '✚ 危急']);
+    if ((n.hydration ?? 100) < 28) pills.push(['warn', '💧 缺水']);
+    if ((n.satiety ?? 100) < 28) pills.push(['warn', '🍞 饥饿']);
+    if ((n.energy ?? 100) < 25) pills.push(['warn', '🌙 疲惫']);
+    if ((n.wet ?? 0) > 0.30) pills.push(['cold', '💦 湿冷']);
+    if ((s.altitude?.level || 0) > 0) pills.push(['warn', `⛰ 高反${s.altitude.level}`]);
+    const untreated = (s.injuries || []).filter((i) => !i.treated);
+    if (untreated.length) pills.push(['danger', `✚ ${injuryLabel(untreated[0].type)}`]);
+    if (s.lock) pills.unshift(['danger', '力竭']);
+    setMarkup($('minAlertPills'), pills.slice(0, 4).map(([cls, txt]) => `<span class="min-pill ${cls}">${esc(txt)}</span>`).join(''));
+    $('needsPanel')?.setAttribute('data-min-alerts', String(pills.length));
+  }
+}
+
+let lastLandmarkKey = '';
+let landmarkShowUntil = 0;
+export function resetLandmarkBanner() {
+  lastLandmarkKey = '';
+  landmarkShowUntil = 0;
+  $('centerHud')?.classList.remove('landmark-show');
 }
 
 function countdownSeconds(value) {
@@ -544,7 +578,15 @@ export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
     const d = Math.hypot(w.x - pos.x, w.z - pos.z);
     if (d < bd) { bd = d; best = w; }
   }
-  setText($('wpName'), best ? (best.alias ? `${best.name}（${best.alias}）` : best.name) : '山野中');
+  const wpLabel = best ? (best.alias ? `${best.name}（${best.alias}）` : best.name) : '山野中';
+  setText($('wpName'), wpLabel);
+  const nowWall = performance.now();
+  const lmKey = best ? best.id : '';
+  if (lmKey && lmKey !== lastLandmarkKey) {
+    lastLandmarkKey = lmKey;
+    landmarkShowUntil = nowWall + 4600;
+  }
+  $('centerHud')?.classList.toggle('landmark-show', nowWall < landmarkShowUntil);
   setText($('stageName'), STAGES[s.progress?.stage] ?? '入山');
   for (const seal of $('stageStrip').querySelectorAll('[data-seal]')) {
     const done = s.progress?.milestones?.[seal.dataset.seal];
@@ -576,9 +618,10 @@ export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
       b.toggleAttribute('hidden', false); setAttr(b, 'class', wPhase);
       const seconds = countdownSeconds(weather?.remainSec);
       const advice = s.tentId ? '留意帐篷耐久' : '找背风处扎营';
+      const kind = weather?.precip?.label || '风雪';
       const text = wPhase === 'storm'
-        ? `❄ 白毛风肆虐 · 预计剩 ${seconds} 秒 · ${advice}`
-        : `⚠ 变天预警 · 约 ${seconds} 秒后进风雪`;
+        ? `🌧 ${kind} · 强风持续 ${seconds} 秒 · ${advice}`
+        : `⚠ ${kind}预警 · 约 ${seconds} 秒后到达`;
       if (b.textContent !== text) b.textContent = text;
     }
   }
@@ -703,7 +746,7 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
   if ($('campNote')) {
     const supplies = (s.campSupplies || []).map(c => c.campName + '剩 ' + c.remaining + ' 份');
     $('campNote').textContent = s.tent ? '帐内可睡眠、煮食、融雪、烘干、治疗与维修。睡眠期间的时间照常推进，帐篷破损或缺水会使你醒来。' :
-      supplies.length ? '应急干粮 · ' + supplies.join('，') + '。在营地 336 游戏米内领取。' : '极境模式没有应急干粮，请为下山留足口粮。';
+      supplies.length ? '应急干粮 · ' + supplies.join('，') + '。走到补给箱旁领取。' : '极境模式没有应急干粮，请为下山留足口粮。';
   }
   const claim=$('campActions')?.querySelector('[data-jact="claim"]');
   if (claim) claim.hidden = !s.campSupplies?.length;

@@ -236,7 +236,7 @@ body:not(.touch-mode) #hud :is(#rescueBar,#reportHome)[aria-keyshortcuts]::after
   #ctrls button { flex:0 0 calc((100% - 18px) / 7); height:41px; font-size:10px }
   #ctrls #moreBtn { display:inline-flex }
   #ctrls:not(.expanded) .ctrl-secondary { display:none }
-  #ctrls .ctrl-secondary { flex:1 0 16% }
+  #ctrls .ctrl-secondary { flex:1 0 calc((100% - 15px) / 6) }
   #quick { bottom:calc(var(--deck) + var(--tools) + 5px) }
   #quick button { height:36px; padding-inline:13px; background:#0a1c2cd6 }
   #centerHud { top:max(50px,calc(var(--safe-top) + 42px)) }
@@ -331,3 +331,295 @@ body:not(.touch-mode) #hud :is(#rescueBar,#reportHome)[aria-keyshortcuts]::after
 @media(min-width:901px) and (max-width:1100px) {
   #incidentNote { width:32vw; top:23%; padding:10px 12px; font-size:13px }
 }
+
+/* 离线飞天地形巡览模式 */
+#flyBar {
+  position:fixed; top:max(12px,var(--safe-top,0px)); left:50%; transform:translateX(-50%);
+  z-index:26; max-width:min(96vw,960px); padding:8px 12px; border-radius:12px;
+  background:rgba(10,22,30,.86); border:1px solid rgba(225,191,136,.32);
+  backdrop-filter:blur(10px); color:#f3efe6; box-shadow:0 8px 26px rgba(0,0,0,.38);
+}
+#flyBar .fly-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px }
+#flyBar .fly-tag {
+  padding:2px 8px; border-radius:99px; background:rgba(225,191,136,.2); color:#f1d19d;
+  font-size:12px; letter-spacing:.04em;
+}
+#flyTelemetry { color:#cfe0e8; font-variant-numeric:tabular-nums; font-size:12px; margin-right:auto }
+#flyBar select, #flyBar .fly-btn {
+  height:28px; padding:0 9px; border-radius:7px; border:1px solid rgba(255,255,255,.18);
+  background:rgba(20,38,49,.9); color:#f3efe6; font-size:12px; cursor:pointer;
+}
+#flyBar .fly-btn:hover, #flyBar select:hover { border-color:rgba(241,209,157,.6) }
+#flyBar .fly-btn-primary { background:rgba(218,162,84,.28); border-color:rgba(241,209,157,.55); color:#ffe4b8 }
+#flyBar :is(.fly-keys,.fly-gesture) { margin-top:5px; font-size:11px; color:#b7cbd4; text-align:center; letter-spacing:.02em }
+.fly-gesture, body.touch-mode #flyBar :is(.fly-keys,#flyExitBtn span) { display:none }
+body.touch-mode #flyBar .fly-gesture { display:block }
+body.touch-mode #flyBar { top:auto; bottom:max(8px,var(--safe-bottom,0px)) }
+@media (max-width:900px), (max-height:500px), (pointer:coarse) {
+  #flyBar { width:min(96vw,560px); padding:7px 9px }
+  #flyBar .fly-tag { display:none }
+  #flyBar .fly-row { display:grid; grid-template-columns:1fr auto auto auto; gap:6px }
+  #flyTelemetry { grid-column:1 / -1; margin:0; font-size:11px; text-align:center }
+  #flyBar select, #flyBar .fly-btn { min-width:0; height:36px; padding:0 7px; font-size:13px }
+}
+@media (max-width:520px) {
+  #flyBar .fly-row { grid-template-columns:1fr 37% }
+}
+@media (max-width:360px), (max-height:500px) {
+  body.touch-mode #flyTelemetry { display:none }
+}
+/* 隐藏整组步行控件，避免透明按钮截走在山景上的轻触和拖动。 */
+body.fly-mode #hud > :not(#flyBar,#filmVignette,#stormFx,#warmFx,#collapseOverlay) { display:none !important }
+
+/* 帐内 3D 交互空间浮层（复用高山暖金毛玻璃视觉语言） */
+.tent-3d-tip {
+  position:fixed; z-index:28; pointer-events:none; transform:translate(14px, -50%);
+  padding:6px 11px; border-radius:9px; max-width:260px;
+  background:rgba(10,22,30,.90); border:1px solid rgba(235,196,136,.48);
+  color:#f7f1e3; font-size:12.5px; line-height:1.35; box-shadow:0 8px 24px rgba(0,0,0,.42);
+  backdrop-filter:blur(8px); white-space:nowrap;
+}
+.tent-3d-tip small { display:block; color:#b8ccd8; font-size:11px; margin-top:2px }
+.tent-3d-menu {
+  position:fixed; z-index:32; min-width:210px; max-width:min(92vw, 290px);
+  padding:10px; border-radius:12px;
+  background:rgba(11,23,32,.93); border:1px solid rgba(235,196,136,.45);
+  color:#f5efe4; box-shadow:0 12px 34px rgba(0,0,0,.52); backdrop-filter:blur(12px);
+}
+.tent-3d-menu-head {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding-bottom:7px; margin-bottom:7px; border-bottom:1px solid rgba(255,255,255,.12);
+  font-size:13px; color:#f4d49e;
+}
+.tent-3d-menu-head button {
+  background:transparent; border:none; color:#9eb5c2; cursor:pointer; font-size:14px; padding:2px 5px;
+}
+.tent-3d-menu-body { display:flex; flex-direction:column; gap:6px }
+.tent-3d-menu-btn {
+  display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%;
+  padding:8px 10px; border-radius:8px; text-align:left; cursor:pointer;
+  background:rgba(24,44,58,.86); border:1px solid rgba(255,255,255,.15); color:#f5efe4;
+  font-size:13px; transition:border-color .15s, background .15s;
+}
+.tent-3d-menu-btn:hover { border-color:rgba(241,209,157,.65); background:rgba(36,62,80,.95) }
+.tent-3d-menu-btn.is-primary { background:rgba(218,154,74,.26); border-color:rgba(241,209,157,.58); color:#ffe7bc }
+.tent-3d-menu-btn.is-warn { border-color:rgba(235,112,86,.55); color:#ffd2c4 }
+.tent-3d-menu-btn small { font-size:11px; color:#a9c0ce }
+.tent-3d-bar {
+  position:fixed; left:50%; bottom:max(14px, var(--safe-bottom, 0px)); transform:translateX(-50%);
+  z-index:25; max-width:min(95vw, 860px); padding:8px 13px; border-radius:13px;
+  background:rgba(10,22,30,.86); border:1px solid rgba(225,191,136,.34);
+  backdrop-filter:blur(10px); color:#f3efe6; box-shadow:0 8px 28px rgba(0,0,0,.42);
+}
+.tent-3d-bar-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; font-size:12.5px }
+.tent-3d-status { color:#f4d49e; font-weight:600; white-space:nowrap }
+.tent-3d-task { color:#9ad9ff; font-variant-numeric:tabular-nums; font-size:12px }
+.tent-3d-bar-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-left:auto }
+.tent-3d-btn {
+  height:29px; padding:0 10px; border-radius:7px; border:1px solid rgba(255,255,255,.18);
+  background:rgba(22,42,54,.92); color:#f3efe6; font-size:12px; cursor:pointer;
+}
+.tent-3d-btn:hover { border-color:rgba(241,209,157,.6) }
+.tent-3d-btn-primary { background:rgba(218,162,84,.28); border-color:rgba(241,209,157,.58); color:#ffe4b8 }
+.tent-3d-btn-warn { border-color:rgba(235,112,86,.48); color:#ffc7b6 }
+.tent-3d-hint { margin-top:4px; font-size:11px; color:#9eb5c2; text-align:center }
+body.tent-interior-active #ctrls,
+body.tent-interior-active #quick,
+body.tent-interior-active #joyBase,
+body.tent-interior-active #btnJump,
+body.tent-interior-active #btnSprint,
+body.tent-interior-active #mobileToggles { visibility:hidden !important; opacity:0 !important; pointer-events:none !important }
+@media (max-width: 720px) {
+  .tent-3d-hint { display:none }
+  .tent-3d-bar { bottom:max(8px, var(--safe-bottom, 0px)); padding:7px 10px; width:min(94vw, 370px) }
+  body.tent-interior-active #bottomLeft { bottom:calc(max(8px, var(--safe-bottom, 0px)) + 86px) !important }
+}
+
+/* ──────────────── 户外手持离线轨迹仪（按 M 抬起/收起） ──────────────── */
+#gpsBtn { position:relative }
+#gpsBtn .gps-dot {
+  display:none; width:7px; height:7px; border-radius:50%; background:#ffbe55;
+  box-shadow:0 0 8px rgba(255,190,85,.9); margin-left:2px;
+}
+#gpsBtn.off-route-pulse .gps-dot { display:inline-block; animation:gpsPulse 1.1s ease-in-out infinite }
+#gpsBtn.active { border-color:rgba(126,232,196,.65); background:rgba(20,56,48,.88); color:#e6fff6 }
+@keyframes gpsPulse {
+  0%, 100% { transform:scale(1); opacity:1 }
+  50% { transform:scale(1.45); opacity:.45 }
+}
+
+.handheld-gps {
+  position:fixed; right:max(16px, var(--safe-right, 0px));
+  bottom:max(114px, calc(var(--safe-bottom, 0px) + 112px));
+  z-index:24; width:276px; pointer-events:auto;
+  animation:hhRise .18s ease-out;
+}
+@keyframes hhRise {
+  from { opacity:0; transform:translateY(14px) scale(.98) }
+  to { opacity:1; transform:none }
+}
+.hh-bezel {
+  padding:8px 8px 10px; border-radius:20px;
+  background:linear-gradient(165deg, #273236 0%, #161e21 100%);
+  border:2px solid rgba(114,142,148,.42);
+  box-shadow:0 16px 40px rgba(0,0,0,.54), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.hh-speaker {
+  width:46px; height:4px; border-radius:99px; margin:0 auto 7px;
+  background:rgba(160,185,192,.28);
+}
+.hh-screen {
+  padding:8px; border-radius:12px;
+  background:#0e1b18; border:1px solid rgba(80,126,114,.38);
+  color:#e4f3ed; font-size:11.5px;
+}
+.hh-top {
+  display:flex; align-items:center; justify-content:space-between; gap:5px;
+  margin-bottom:6px; font-size:10.5px; font-variant-numeric:tabular-nums;
+  min-width:0;
+}
+#handheldTime { color:#d8efe6; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+#handheldTime.is-urgent { color:#ffd17c }
+#handheldBaro {
+  color:#9ad4c4; white-space:nowrap; font-size:10px; flex-shrink:0;
+  padding:1px 5px; border-radius:5px; background:rgba(36,68,60,.65);
+}
+#handheldBaro[data-phase="warning"] { color:#ffe09b; background:rgba(92,66,20,.72) }
+#handheldBaro[data-phase="storm"] { color:#ffc4b8; background:rgba(104,34,26,.78) }
+
+.hh-map-wrap {
+  position:relative; width:100%; height:168px; border-radius:8px; overflow:hidden;
+  border:1px solid rgba(82,136,120,.4); background:#12221e;
+}
+#handheldCanvas { display:block; width:100%; height:100% }
+.hh-map-tools {
+  position:absolute; top:6px; right:6px; display:flex; gap:4px;
+}
+.hh-map-tools button {
+  height:20px; padding:0 6px; border-radius:5px; cursor:pointer;
+  background:rgba(9,20,18,.82); border:1px solid rgba(132,178,164,.35);
+  color:#d6ece4; font-size:10px;
+}
+.hh-map-tools button:hover { border-color:rgba(154,232,204,.75) }
+.hh-offroute {
+  position:absolute; left:6px; right:6px; bottom:6px; padding:4px 7px; border-radius:6px;
+  background:rgba(82,54,14,.92); border:1px solid rgba(242,190,88,.72);
+  color:#ffe7b0; font-size:10.5px; font-weight:600; text-align:center;
+}
+.hh-cards {
+  display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:7px;
+}
+.hh-card {
+  padding:5px 7px; border-radius:7px; background:rgba(24,44,39,.88);
+  border:1px solid rgba(90,138,124,.22); min-width:0;
+}
+.hh-card .hh-k { display:block; font-size:9.5px; color:#8fb2a7 }
+.hh-card strong {
+  display:block; margin-top:1px; font-size:11px; color:#edf8f3;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.hh-card small { display:block; font-size:9.5px; color:#9fd8c9; margin-top:1px }
+.hh-prog {
+  margin-top:6px; padding:4px 7px; border-radius:6px;
+  background:rgba(20,38,34,.84); color:#c5dfd6; font-size:10.5px;
+  text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.hh-actions {
+  display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:7px;
+}
+.hh-btn {
+  height:27px; border-radius:7px; cursor:pointer; font-size:11px;
+  background:rgba(28,52,46,.92); border:1px solid rgba(114,164,148,.34); color:#e4f4ee;
+}
+.hh-btn:hover { border-color:rgba(154,232,204,.72) }
+.hh-btn-primary {
+  background:rgba(46,96,82,.92); border-color:rgba(130,224,192,.55); color:#f2fff9; font-weight:600;
+}
+body.fly-mode #handheldGps,
+body.tent-interior-active #handheldGps,
+body.panorama #handheldGps { display:none !important }
+@media (max-width: 900px) {
+  .handheld-gps {
+    right:8px; top:max(54px, calc(var(--safe-top, 0px) + 50px)); bottom:auto;
+    width:min(268px, calc(100vw - 16px));
+  }
+  .hh-map-wrap { height:136px }
+}
+
+/* ──────────────── 极简驴友界面（#hud[data-hud="minimal"]） ──────────────── */
+.needs-minimal-bar { display:none }
+
+#hud[data-hud="minimal"][data-session="offline"] #brand .t,
+#hud[data-hud="minimal"][data-session="offline"] #sessionPill,
+#hud[data-hud="minimal"][data-session="online"] #brand .t,
+#hud[data-hud="minimal"][data-session="online"] #sessionPill {
+  display:none;
+}
+#hud[data-hud="minimal"] #mapCard,
+#hud[data-hud="minimal"] #compass,
+#hud[data-hud="minimal"] #progWrap,
+#hud[data-hud="minimal"] #stageStrip,
+#hud[data-hud="minimal"] #topMeta #mountainTime,
+#hud[data-hud="minimal"] #topMeta #progText,
+#hud[data-hud="minimal"] #topMeta .meta-sep {
+  display:none;
+}
+#hud[data-hud="minimal"] #centerHud {
+  opacity:0; pointer-events:none; transition:opacity .7s ease;
+}
+#hud[data-hud="minimal"] #centerHud.landmark-show {
+  opacity:.92;
+}
+#hud[data-hud="minimal"] #topMeta {
+  gap:8px; padding:5px 14px; border-radius:999px;
+  background:rgba(10,22,28,.46); border:1px solid rgba(235,212,174,.24);
+  backdrop-filter:blur(6px);
+}
+#hud[data-hud="minimal"] #topRightBtns #registryBtn { display:none }
+#hud[data-hud="minimal"] #hudAlerts:has(#hazardBanner:not([hidden])) #advice,
+#hud[data-hud="minimal"] #hudAlerts:has(#weatherBanner:not([hidden])) #advice {
+  display:none;
+}
+
+/* 帐内收起的状态条仅在可见内容上接受触控，空白区域可点选地图。 */
+body.tent-interior-active #hud[data-hud="minimal"] #needsPanel:not(.expanded) {
+  width:fit-content;
+}
+
+/* 左下身体状态在极简态收折为「自动隐藏体力细条 + 异常体感徽章」，点击仍可展开六维详情 */
+#hud[data-hud="minimal"] #needsPanel:not(.expanded) {
+  background:transparent; border:none; box-shadow:none; backdrop-filter:none;
+  padding:4px 2px; height:auto; min-height:24px; width:auto; max-width:240px;
+}
+#hud[data-hud="minimal"] #needsPanel:not(.expanded) :is(.needs-head, .needs-grid, .needs-meta, .needs-details) {
+  display:none;
+}
+#hud[data-hud="minimal"] #needsPanel:not(.expanded) .needs-minimal-bar {
+  display:flex; flex-direction:column; align-items:flex-start; gap:5px; cursor:pointer;
+}
+.min-alert-pills { display:flex; flex-wrap:wrap; gap:4px }
+.min-pill {
+  padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600;
+  background:rgba(12,26,34,.78); border:1px solid rgba(255,255,255,.18);
+  color:#eef6fa; backdrop-filter:blur(6px); box-shadow:0 3px 10px rgba(0,0,0,.3);
+}
+.min-pill.cold { color:#aee6ff; border-color:rgba(130,214,255,.5); background:rgba(16,44,62,.82) }
+.min-pill.warn { color:#ffe09c; border-color:rgba(244,192,94,.5); background:rgba(66,46,16,.84) }
+.min-pill.danger { color:#ffc4ba; border-color:rgba(245,108,92,.65); background:rgba(92,24,20,.88) }
+.min-stam-wrap {
+  width:136px; height:5px; border-radius:99px; overflow:hidden;
+  background:rgba(12,24,30,.58); border:1px solid rgba(255,255,255,.16);
+  opacity:.18; transition:opacity .35s ease;
+}
+.min-stam-wrap.is-active,
+#needsPanel:hover .min-stam-wrap { opacity:.92 }
+.min-stam-fill {
+  display:block; height:100%; border-radius:99px;
+  background:linear-gradient(90deg, #62d49b, #9cebc0);
+  transition:width .16s linear;
+}
+.min-stam-wrap.is-low .min-stam-fill { background:linear-gradient(90deg, #ef7a5c, #ffc078) }
+
+/* 极简态下精简底栏，次级按钮由「更多」展开 */
+#hud[data-hud="minimal"] #ctrls #moreBtn { display:inline-flex }
+#hud[data-hud="minimal"] #ctrls:not(.expanded) :is(#cairnBtn, #bagBtn, .ctrl-secondary) { display:none }

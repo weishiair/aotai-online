@@ -357,8 +357,14 @@
       <canvas id="minimap" width="416" height="200" aria-label="全程地形和队友位置"></canvas>
     </div>
     <div id="topRightBtns">
-      <button id="mapBtn" type="button" class="pill-btn" title="打开地图 (M)" aria-label="打开地图" aria-keyshortcuts="M">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/></svg><span>地图</span>
+      <button id="gpsBtn" type="button" class="pill-btn" title="手持离线轨迹 (M)" aria-label="手持离线轨迹" aria-pressed="false" aria-keyshortcuts="M">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M9 6h6m-5 8 2-4 2 4-2-1.2-2 1.2Z"/></svg><span>轨迹</span><i class="gps-dot" aria-hidden="true"></i>
+      </button>
+      <button id="viewModeBtn" type="button" class="pill-btn" title="切换第一/第三人称视角 (T)" aria-label="切换视角" aria-pressed="false" aria-keyshortcuts="T">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.8"/></svg><span id="viewModeLabel">3P</span>
+      </button>
+      <button id="mapBtn" type="button" class="pill-btn" title="打开全屏地图 (Shift+M)" aria-label="打开地图">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/></svg><span>全图</span>
       </button>
       <button id="registryBtn" type="button" class="pill-btn" title="平安出山名录 (Tab)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v7a4 4 0 0 1-8 0V3ZM8 5H3q0 6 5 6m8-6h5q0 6-5 6M12 14v6m-5 1h10"/></svg><span>名录</span>
@@ -366,15 +372,75 @@
       <button id="guideBtn" type="button" class="pill-btn" title="操作指南 (?)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg><span>指南</span>
       </button>
+      <button id="flyBtn" type="button" class="pill-btn ctrl-secondary" title="飞天巡览地形 (O)" aria-keyshortcuts="O" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14 21 5l-5 15-4-5-9-1Zm9 1 9-10"/></svg><span class="ctrl-label">飞天</span>
+      </button>
     </div>
+  </div>
+
+  <div id="flyBar" class="clickable" hidden role="region" aria-label="飞天地形巡览">
+    <div class="fly-row">
+      <strong class="fly-tag">飞天巡览</strong>
+      <span id="flyTelemetry">海拔 -- m · 离地 -- m · 速度 60×</span>
+      <select id="flyJump" aria-label="直飞地标"></select>
+      <select id="flyLight" aria-label="光照预设">
+        <option value="sunny">晴天上午</option>
+        <option value="dawn">日出金顶</option>
+        <option value="dusk">日落晚霞</option>
+        <option value="room">跟随天气</option>
+      </select>
+      <button id="flyLandBtn" type="button" class="fly-btn" title="将角色落到当前下方地面并退出飞天">落在此处</button>
+      <button id="flyExitBtn" type="button" class="fly-btn fly-btn-primary" title="退出飞天回到原位 (O / Esc)">退出<span> (O)</span></button>
+    </div>
+    <div class="fly-keys">WASD 飞行 · 空格/E 上升 · C/X 下降 · Shift 加速 · 滚轮/[ ] 调速 · 左键拖动/Alt 自由转向 · Shift+M 开图 · P 隐藏栏</div>
+    <div class="fly-gesture">拖动环顾 · 轻点风景隐藏或显示工具栏</div>
   </div>
 
   <div id="mobileToggles">
     <button id="btnChatToggle" type="button" title="聊天" aria-label="聊天" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4zM7 9h10m-10 4h6"/></svg></button>
     <button id="btnLbToggle" type="button" title="平安出山名录" aria-label="平安出山名录" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v7a4 4 0 0 1-8 0V3ZM8 5H3q0 6 5 6m8-6h5q0 6-5 6M12 14v6m-5 1h10"/></svg></button>
     <button id="btnGuideMobile" type="button" title="指南" aria-label="指南"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg></button>
+    <button id="btnGpsMobile" type="button" title="手持轨迹" aria-label="手持离线轨迹" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M9 6h6m-5 8 2-4 2 4-2-1.2-2 1.2Z"/></svg></button>
     <button id="btnMapMobile" type="button" title="地图" aria-label="打开地图" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/></svg></button>
   </div>
+
+  <!-- 户外手持离线轨迹仪（按 M 抬起/收起，不遮挡主山景） -->
+  <aside id="handheldGps" class="handheld-gps clickable" hidden aria-label="户外手持离线轨迹仪">
+    <div class="hh-bezel">
+      <div class="hh-speaker" aria-hidden="true"></div>
+      <div class="hh-screen">
+        <div class="hh-top">
+          <span id="handheldTime">06:20 · 距日落 13小时06分</span>
+          <span id="handheldBaro" data-phase="sunny">1930m · 气压平稳</span>
+        </div>
+        <div class="hh-map-wrap">
+          <canvas id="handheldCanvas" width="456" height="336" aria-label="局部等高线离线轨迹"></canvas>
+          <div class="hh-map-tools">
+            <button id="handheldOrientBtn" type="button" title="切换朝向向上或正北向上">朝向</button>
+            <button id="handheldZoomBtn" type="button" title="切换近距或中距比例尺">近距</button>
+          </div>
+          <div id="handheldOffRoute" class="hh-offroute" hidden role="status"></div>
+        </div>
+        <div class="hh-cards">
+          <div class="hh-card">
+            <span class="hh-k">最近营地</span>
+            <strong id="handheldCamp">—</strong>
+            <small id="handheldCampSub"></small>
+          </div>
+          <div class="hh-card">
+            <span class="hh-k">前方水源</span>
+            <strong id="handheldWater">—</strong>
+            <small id="handheldWaterSub"></small>
+          </div>
+        </div>
+        <div id="handheldProgress" class="hh-prog">入山 · 0.0 / 68.5 km</div>
+        <div class="hh-actions">
+          <button id="handheldFullMapBtn" type="button" class="hh-btn hh-btn-primary">展开全图</button>
+          <button id="handheldCloseBtn" type="button" class="hh-btn">收起 (M)</button>
+        </div>
+      </div>
+    </div>
+  </aside>
 
   <aside id="incidentNote" aria-live="polite" hidden><strong></strong><p></p><small></small></aside>
   <div id="storyCaption" aria-live="polite"></div>
@@ -406,6 +472,10 @@
     </div>
 
     <section id="needsPanel" class="clickable" aria-label="身体状态与需求">
+      <div id="needsMinimalBar" class="needs-minimal-bar" title="点击展开详细身体状态">
+        <div id="minAlertPills" class="min-alert-pills"></div>
+        <div id="minStamWrap" class="min-stam-wrap" aria-hidden="true"><span id="minStamFill" class="min-stam-fill" style="width:100%"></span></div>
+      </div>
       <div class="needs-head">
         <span class="needs-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>身体状态</span></span>
         <button id="needsExpandBtn" type="button" aria-expanded="false" aria-controls="needsDetails">展开</button>
@@ -594,6 +664,30 @@
   <button class="choose" type="button">选用这套装备</button>
 </dialog>
 
+<!-- ══════════════════════════ 帐内 3D 交互浮层（悬停标签、点选气泡、底部状态条） ══════════════════════════ -->
+<div id="tentInteriorTip" class="tent-3d-tip" hidden aria-live="polite"></div>
+<div id="tentPropMenu" class="tent-3d-menu" hidden role="menu" aria-label="帐内装备操作">
+  <div class="tent-3d-menu-head">
+    <strong id="tentPropMenuTitle">装备</strong>
+    <button id="tentPropMenuClose" type="button" aria-label="关闭菜单">✕</button>
+  </div>
+  <div id="tentPropMenuBody" class="tent-3d-menu-body"></div>
+</div>
+<div id="tentInteriorBar" class="tent-3d-bar" hidden aria-label="帐内状态">
+  <div class="tent-3d-bar-row">
+    <span id="tentInteriorStatus" class="tent-3d-status">帐内庇护</span>
+    <span id="tentInteriorTask" class="tent-3d-task" hidden></span>
+    <div class="tent-3d-bar-actions">
+      <button id="tentInteriorFFBtn" type="button" class="tent-3d-btn tent-3d-btn-primary" hidden>离线快进睡眠</button>
+      <button id="tentInteriorCancelBtn" type="button" class="tent-3d-btn" hidden>取消</button>
+      <button id="tentInteriorPanelBtn" type="button" class="tent-3d-btn">列表面板 (C)</button>
+      <button id="tentInteriorLeaveBtn" type="button" class="tent-3d-btn">离帐</button>
+      <button id="tentInteriorPackBtn" type="button" class="tent-3d-btn tent-3d-btn-warn" hidden>收帐</button>
+    </div>
+  </div>
+  <div class="tent-3d-hint">拖动环视 · 滚轮微调焦距 · 直接点击睡袋、炉具、地图、急救包或帐门操作</div>
+</div>
+
 <!-- ══════════════════════════ 营地 / 帐内 dialog ══════════════════════════ -->
 <dialog id="campDialog" class="v13-dialog camp-dialog" aria-labelledby="campTitle">
   <header class="modal-head camp-head">
@@ -710,7 +804,7 @@
         <h3 class="journal-h">扎营与路况</h3>
         <div id="campActions" class="journal-action-row">
           <button type="button" data-jact="claim">领取营地应急干粮</button>
-          <button type="button" data-jact="water">附近水源与补水</button>
+          <button type="button" data-jact="water">查水源 · 近身补水</button>
           <button type="button" data-jact="forecast">天气预报</button>
           <button type="button" data-jact="wait">招呼等我</button>
         </div>
@@ -795,6 +889,15 @@
 
     <!-- 设置 -->
     <section class="journal-panel" data-journal-panel="settings" role="tabpanel" aria-label="设置">
+      <h3 class="journal-h">视角与界面</h3>
+      <label class="check-row journal-check" for="firstPersonToggle">
+        <input type="checkbox" id="firstPersonToggle">
+        <span class="check-text"><b>第一人称视角 (T)</b><small>沉浸/极境默认开启，滚轮拉近或按 T 可随时与第三人称互切；滑坠与倒地自动拉回第三人称。</small></span>
+      </label>
+      <label class="check-row journal-check" for="minimalHudToggle">
+        <input type="checkbox" id="minimalHudToggle">
+        <span class="check-text"><b>极简驴友界面</b><small>隐藏常驻罗盘与六维数字条，路线/时间/日落收进手持轨迹仪 (M)，异常时左下角亮体感提示。</small></span>
+      </label>
       <h3 class="journal-h">导航与路标</h3>
       <label class="check-row journal-check" for="nav">
         <input type="checkbox" id="nav" checked>
@@ -940,7 +1043,9 @@
       <div class="guide-item"><span>移动 / 加速</span><span><kbd>WASD</kbd> <kbd>Shift</kbd></span></div>
       <div class="guide-item"><span>稳步 / 等我一下</span><span><kbd>V</kbd> <kbd>Q</kbd></span></div>
       <div class="guide-item"><span>山行手记 / 合作</span><kbd>J</kbd></div>
-      <div class="guide-item"><span>打开 / 关闭地图</span><span><kbd>M</kbd> <kbd>Esc</kbd></span></div>
+      <div class="guide-item"><span>手持离线轨迹仪</span><span><kbd>M</kbd> <kbd>Esc</kbd></span></div>
+      <div class="guide-item"><span>全屏同行地图</span><span><kbd>Shift+M</kbd></span></div>
+      <div class="guide-item"><span>第一 / 第三人称切换</span><span><kbd>T</kbd> / 滚轮</span></div>
       <div class="guide-item"><span>跨越 / 漫游跳跃</span><span><kbd>空格</kbd></span></div>
       <div class="guide-item"><span>扎营预览 / 帐内</span><span><kbd>C</kbd></span></div>
       <div class="guide-item"><span>喝水 / 进食 / 背包</span><span>底栏按钮</span></div>
@@ -962,7 +1067,7 @@
       <b>加速和跨越</b>　沉浸和极境按住 Shift 短时加速，空格每按一次跨越一次。石海和陡坡会限制加速，稳步和搀扶时不能跑跳。超过 20 公斤无法加速，极境下也不能跨越。体力不足时停步休息。漫游可以按住空格连续跳跃。<br>
       <b>沿途风险</b>　红带内可能被落石击中，预警时退到带外。遇深雪先切稳步，陷入雪坑可连续按 F 或点按挣脱，也可以让已系绳的同伴拉出。林下暗冰会影响制动。在有空水瓶的情况下，靠近泉眼可按 F 补水。雪源需要炉具和燃气。<br>
       <b>采购与负重</b>　三种模式预算不同。出发前在采购页配齐帐篷、睡袋、食水、头灯与炉具等物资；同类耐用品互斥，消耗品可叠加。余款出发后封存，总重影响步速与消耗，超过 25 kg 不能新增携行。预设清单只作起点，仍需按自己的计划核对。<br>
-      <b>山中天气</b>　晴稳期也会有云海和过脊雾。夜间远景变暗，头灯可照亮脚下。变天预警与白毛风另有提示。<br>
+        <b>山中天气</b>　晴稳期也会有云海和过脊雾，期间可能穿插阵雨。锋面到来前会有预警，降水随海拔从冷雨转为雨夹雪与风雪。夜间远景变暗，头灯可照亮脚下。<br>
       <b>山中时间</b>　新房间从第 1 天 06:20 开始，联机共用房间时钟。漫游每 10 分钟、沉浸与极境每 18 分钟过一个游戏日。山中时间按小时和分钟显示，行程用时按分钟和秒显示。看图、查手记和打开指南时，山中时间照常推进。离线独行切到后台时暂停。<br>
       <b>六项需求</b>　健康、体力、饱腹、水分、精力与体温相互牵动。留意 HUD 的数值、图标与提醒，不要只凭颜色判断。进食、喝水、休息、扎营与正确处理伤势各有作用；湿冷、高反与旧伤不会因一次睡眠自动消失。<br>
       <b>营地与帐内</b>　按 C 或点扎营查看选址评估。正规营地、林间空地与背风处更稳妥，暴露山脊、碎石、陡坡与水面有风险或禁搭。预览给出帐温趋势、预计损耗与最近候选。帐内可睡眠、煮食、融雪、烘干、治疗、维修、离帐与收帐；未执行完的任务不扣未发生的消耗，移动、强风、破损或缺水会中断。<br>

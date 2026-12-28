@@ -60,6 +60,9 @@ export class NarrativeAudio {
     this._cueLastAt = -10;
     this._cueKind = '';
     this._cuePan = 0;
+    this._stoveGain = 0;
+    this._boilGain = 0;
+    this._tentFxLastAt = -10;
 
     // 当前帧调试快照数值
     this._info = {
@@ -113,6 +116,8 @@ export class NarrativeAudio {
       },
       nightMix: +this._info.nightMix.toFixed(3),
       weatherMix: +this._info.weatherMix.toFixed(3),
+      stove: { gain: +g('stoveGain').toFixed(5), targetGain: +this._stoveGain.toFixed(5), boilGain: +g('boilGain').toFixed(5), targetBoil: +this._boilGain.toFixed(5) },
+      tentFx: { gain: +g('tentFxGain').toFixed(5), lastAt: +this._tentFxLastAt.toFixed(3) },
       cue: { kind: this._cueKind, gain: +g('cueGain').toFixed(5), pan: +this._cuePan.toFixed(3), count: this._cueCount || 0 },
     };
   }
@@ -268,13 +273,16 @@ export class NarrativeAudio {
       relicNear.dist = ext.distance;
     }
     const inShelter = !!(s.camping || s.camp || s.shelter || s.inTent);
-    const suppressEnv = qm * 0.78 + (inShelter ? 0.25 : 0);
+    const doorOpenMix = clamp(numOr(s.tentDoorOpen, 0.5), 0, 1);
+    const shelterMute = inShelter ? (0.30 - 0.14 * doorOpenMix) : 0;
+    const suppressEnv = qm * 0.78 + shelterMute;
 
-    // ---- 1. 风雪低通底噪（靠近遗物时被压低并平滑恢复） ----
-    const windBase = (0.042 + wm * 0.24) * (inShelter ? 0.46 : 1);
+    // ---- 1. 风雪低通底噪（靠近遗物时被压低并平滑恢复；帐内门帘拉开时外风略微透入） ----
+    const windShelterMul = inShelter ? (0.36 + 0.24 * doorOpenMix) : 1;
+    const windBase = (0.042 + wm * 0.24) * windShelterMul;
     const windTarget = windBase * (1 - suppressEnv * 0.72) * (1 - nightMix * 0.12);
     this._windGain = approach(this._windGain, windTarget, stepDt, 2.2, 0.9);
-    this._windFreq = 350 + wm * 520 - nightMix * 55 - qm * 90;
+    this._windFreq = 350 + wm * 520 - nightMix * 55 - qm * 90 - (inShelter ? (1 - doorOpenMix) * 140 : 0);
     this._paramTarget(this._nodes.windGain?.gain, this._windGain, 0.35);
     this._paramTarget(this._nodes.windFilter?.frequency, clamp(this._windFreq, 140, 1100), 0.4);
 
@@ -308,6 +316,18 @@ export class NarrativeAudio {
     }
     this._fireGain = approach(this._fireGain, fireTarget, stepDt, 1.2, 1.4);
     this._paramTarget(this._nodes.fireGain?.gain, this._fireGain, 0.6);
+
+    // ---- 2B. 帐内炉具喷气嘶嘶声 + 钛锅水沸轻柔咕嘟声 ----
+    const stoveActive = !!(inShelter && s.stoveActive);
+    const stoveTarget = stoveActive ? 0.042 * (0.9 + 0.1 * Math.sin(t * 17.0)) : 0;
+    this._stoveGain = approach(this._stoveGain, stoveTarget, stepDt, 0.25, 0.4);
+    this._paramTarget(this._nodes.stoveGain?.gain, this._stoveGain, 0.14);
+    // 水沸冒泡感：双频低速拍频模拟锅内咕嘟节律
+    const bubble = Math.pow(Math.max(0, Math.sin(t * 7.3) * 0.55 + Math.sin(t * 11.9 + 0.7) * 0.45), 2);
+    const boilTarget = stoveActive ? (0.010 + 0.032 * bubble) : 0;
+    this._boilGain = approach(this._boilGain, boilTarget, stepDt, 0.15, 0.35);
+    this._paramTarget(this._nodes.boilGain?.gain, this._boilGain, 0.08);
+    this._paramTarget(this._nodes.boilFilter?.frequency, 360 + bubble * 240, 0.09);
 
     // ---- 3. 脚步（踩雪短促带通噪声包络，按移动距离/步态相位触发，左右交替 pan） ----
     const speed = Math.max(0, numOr(s.speed, 0));
@@ -648,10 +668,72 @@ export class NarrativeAudio {
     this._nodes.cuePan = cuePan;
     this._nodes.cueGain = cueGain;
 
+    // 帐内炉具喷气嘶嘶声（常驻噪声 → 带通 1850Hz → gain）
+    const stoveSrc = this._startLoop(this._noiseBuf, 1.45);
+    const stoveFilter = makeFilter('bandpass', 1850, 1.6);
+    const stoveGain = makeGain(0);
+    connectChain([stoveSrc, stoveFilter, stoveGain, master]);
+    this._nodes.stoveFilter = stoveFilter;
+    this._nodes.stoveGain = stoveGain;
+
+    // 帐内钛锅水沸咕嘟声（常驻棕噪 → 带通 420Hz → gain）
+    const boilSrc = this._startLoop(this._brownBuf, 1.15);
+    const boilFilter = makeFilter('bandpass', 420, 2.8);
+    const boilGain = makeGain(0);
+    connectChain([boilSrc, boilFilter, boilGain, master]);
+    this._nodes.boilFilter = boilFilter;
+    this._nodes.boilGain = boilGain;
+
+    // 帐内短促质感音效通道（拉链滑动 / 睡袋窸窣 / 头灯开关，复用常驻噪声，零新建节点）
+    const tentFxSrc = this._startLoop(this._noiseBuf, 1.6);
+    const tentFxFilter = makeFilter('bandpass', 1900, 3.2);
+    const tentFxPan = makePan(0);
+    const tentFxGain = makeGain(0);
+    connectChain([tentFxSrc, tentFxFilter, tentFxPan, tentFxGain, master]);
+    this._nodes.tentFxFilter = tentFxFilter;
+    this._nodes.tentFxPan = tentFxPan;
+    this._nodes.tentFxGain = tentFxGain;
+
     if (this.muted) this._zeroAllNow(ctx.currentTime || 0);
   }
 
   _scheduleCue(now, kind) {
+    if (kind === 'zipper' || kind === 'sleep' || kind === 'lamp') {
+      const fxG = this._nodes.tentFxGain?.gain;
+      const fxF = this._nodes.tentFxFilter?.frequency;
+      const fxP = this._nodes.tentFxPan?.pan;
+      if (!fxG) return;
+      this._tentFxLastAt = this._clock;
+      this._cancel(fxG, now);
+      if (fxP) this._setAt(fxP, this._cuePan, now);
+      if (kind === 'zipper') {
+        // 尼龙拉链“滋啦”扫频短声
+        if (fxF) {
+          this._setAt(fxF, 1550, now);
+          try { fxF.exponentialRampToValueAtTime?.(2900, now + 0.34); } catch {}
+        }
+        this._setAt(fxG, 0.0001, now);
+        this._linear(fxG, 0.085, now + 0.04);
+        this._linear(fxG, 0.068, now + 0.28);
+        this._exponential(fxG, 0.0001, now + 0.38);
+      } else if (kind === 'sleep') {
+        // 羽绒睡袋柔和布料窸窣声
+        if (fxF) {
+          this._setAt(fxF, 560, now);
+          try { fxF.exponentialRampToValueAtTime?.(310, now + 0.45); } catch {}
+        }
+        this._setAt(fxG, 0.0001, now);
+        this._linear(fxG, 0.065, now + 0.09);
+        this._exponential(fxG, 0.0001, now + 0.48);
+      } else {
+        // 头灯开关短促清脆机械咔哒声
+        if (fxF) this._setAt(fxF, 2400, now);
+        this._setAt(fxG, 0.0001, now);
+        this._linear(fxG, 0.09, now + 0.008);
+        this._exponential(fxG, 0.0001, now + 0.065);
+      }
+      return;
+    }
     const g = this._nodes.cueGain?.gain;
     if (!g) return;
     const freq = this._nodes.cueOsc?.frequency;
@@ -674,7 +756,10 @@ export class NarrativeAudio {
       this._linear(g, level, t0 + 0.018);
       this._exponential(g, 0.0001, t0 + dur);
     };
-    if (isHazard) {
+    if (kind === 'gps') {
+      tone(now, 0.09, 0.036, 1080, 1080);
+      tone(now + 0.13, 0.11, 0.032, 880, 880);
+    } else if (isHazard) {
       tone(now, 0.22, 0.045, 220, 180);
       tone(now + 0.34, 0.26, 0.04, 208, 172);
     } else {
@@ -713,6 +798,7 @@ export class NarrativeAudio {
     const gainKeys = [
       'windGain', 'gustGain', 'thunderGain', 'fireGain', 'footGain', 'heartGain', 'clothGain',
       'lampGain', 'breathGain', 'voidGain', 'distantGain', 'cueGain',
+      'stoveGain', 'boilGain', 'tentFxGain',
     ];
     for (const k of gainKeys) {
       const n = this._nodes[k];
@@ -720,6 +806,8 @@ export class NarrativeAudio {
     }
     this._windGain = 0;
     this._fireGain = 0;
+    this._stoveGain = 0;
+    this._boilGain = 0;
     this._clothGain = 0;
     this._lampGain = 0;
     this._breathGain = 0;

@@ -102,6 +102,11 @@ export const FALL_SECONDS = 2.5;
 export const STANDUP_SECONDS = 1.0;
 export const ROLL_MAX_SECONDS = 6.5;
 export const criticalThreshold = (mode) => (mode === 'extreme' ? 1.94 : 2.32);
+export const fallThresholds = (mode) => (
+  mode === 'extreme'
+    ? { moderate: 1.35, severe: 1.7, critical: criticalThreshold(mode) }
+    : { moderate: 1.5, severe: 2.1, critical: criticalThreshold(mode) }
+);
 const ROLL_GRAVITY = 10;
 const ROLL_FRICTION = 4.4;
 const ROLL_DRAG = 0.6;
@@ -188,15 +193,16 @@ function crossingRisk(a, grade, cross, slope, grip, storm, ridge, sheltered) {
   // On a dry trail, ordinary steps can use the beaten path. Sprinting,
   // leaving the trail or entering a full storm removes this advantage.
   const foothold = a.sprinting ? 1 : 1 - 0.2 * (1 - grip) * (1 - storm);
-  const v13Gear = a.v13 && a.derived
-    ? (a.derived.imbalanceMul || 1) * (a.derived.gripMul || 1) * (a.hazardEffects?.imbalanceMul || 1) * (a.hazardEffects?.gripMul || 1) * (a.shoeGripMul ? 2 - a.shoeGripMul : 1)
+  const hasDerived = !!(a.v13 && a.derived);
+  const v13Gear = hasDerived
+    ? (a.derived.imbalanceMul || 1) * (a.hazardEffects?.imbalanceMul || 1) * (a.shoeGripMul ? 2 - a.shoeGripMul : 1)
     : 1;
   return (
     hazard *
     foothold *
-    (a.tool === 'poles' ? 0.86 : 1) *
+    (hasDerived ? 1 : a.tool === 'poles' ? 0.86 : 1) *
     (a.assisted ? 0.66 : 1) *
-    (a.loadout.speedMul < 1 ? 1.09 : 1) *
+    (hasDerived ? 1 : a.loadout.speedMul < 1 ? 1.09 : 1) *
     (a.steady ? 0.33 : 1) *
     v13Gear
   );

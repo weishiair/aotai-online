@@ -54,8 +54,22 @@ try {
     mark('spawn',q.needsPanel&& (q.needsPanel[2]<width*.39||q.needsPanel[1]>height*.65),'meters cover hiker');
     if(q.moreBtn) {
       await press('#moreBtn');
-      await take('expanded-tools',['labelBtn','muteBtn','restartBtn','weatherBtn','moreBtn','steadyBtn','joyBase']);
+      await take('expanded-tools',['labelBtn','muteBtn','restartBtn','weatherBtn','flyBtn','moreBtn','steadyBtn','joyBase']);
       await press('#moreBtn');
+    }
+    // A keyboard shortcut can mask an unreachable flight button on touch screens.
+    if (mobile) {
+      if (!await tab.isVisible('#flyBtn')) await press('#moreBtn');
+      await press('#flyBtn');
+      assert.equal(await tab.locator('#flyJump option[value]:not([value=""])').count(),42);
+      await tab.selectOption('#flyJump','pyramid');
+      const flight=await take('flight',['flyJump','flyLight','flyLandBtn','flyExitBtn']);
+      mark('flight',Object.keys(flight).length===4,'Incomplete flight controls');
+      await tab.touchscreen.tap(width/2,height*.62);
+      await tab.waitForSelector('body.panorama',{state:'attached'});
+      await tab.touchscreen.tap(width/2,height*.62);
+      await press('#flyExitBtn');
+      await tab.waitForSelector('#flyBar',{state:'hidden'});
     }
     if (await tab.isVisible('#needsExpandBtn')) {
       await press('#needsExpandBtn');
@@ -77,7 +91,7 @@ try {
     await tab.waitForSelector('#campDialog[open]');
     await take('camp',['campDialogClose']);
     await press('#campDialogClose');
-    await viewAt(tab,'lake',-10);
+    await viewAt(tab,'camp2900',0);
     await tab.waitForSelector('#rescueBar');
     await take('prompt',hud);
     await viewAt(tab,'exit',-9);

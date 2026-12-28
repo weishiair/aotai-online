@@ -2,7 +2,7 @@
 import { SAVE_VERSION, RULES_VERSION, PROTOCOL, ITEMS, MODES } from './catalog.js';
 import { MAP_VERSION, WAYPOINTS, LIMIT_X, LIMIT_Z, branches } from './mountain.js';
 import { v13Day } from './weather.js';
-import { GATES, stageOf, stamp } from './progress.js';
+import { GATES, LEGACY_GATES_14, stageOf, legacyStageOf14, stamp } from './progress.js';
 
 export const SAVE_FORMAT = 'aotai-offline-save';
 export class SaveError extends Error {
@@ -41,8 +41,9 @@ export function wrapSave(payload) {
   body.checksum = fnv1a(canonical(body));
   return body;
 }
-// 1.4.1 新增的动作计时器缺省为就绪，旧同地图离线档仍需通过原校验；协议 4 兼容协议 3 离线存档。
-const compatibleRules = version => version === RULES_VERSION || (RULES_VERSION === '1.4.1' && version === '1.4.0');
+// 1.4.2 将必经门控精简为核心里程碑，旧 1.4.0/1.4.1 同地图离线档先按旧门控防篡改校验，再平滑迁移；协议 4 兼容协议 3 离线存档。
+const LEGACY_RULES_14 = new Set(['1.4.0', '1.4.1']);
+const compatibleRules = version => version === RULES_VERSION || version === '1.4.3' || version === '1.4.2' || LEGACY_RULES_14.has(version);
 const compatibleProtocol = protocol => protocol === PROTOCOL || (PROTOCOL === 4 && protocol === 3);
 export function parseSave(input, { mode = null } = {}) {
   let obj;
@@ -83,10 +84,18 @@ export function parseSave(input, { mode = null } = {}) {
   for (const field of ['health', 'stamina', 'satiety', 'hydration', 'energy', 'temp']) {
     if (!Number.isFinite(pl.needs[field])) throw new SaveError('需求数值无效：' + field, 'shape');
   }
+  for (const ledger of [pl.waterUsed,pl.claims]) {
+    if (ledger != null && (typeof ledger !== 'object' || Array.isArray(ledger) ||
+        Object.values(ledger).some(v => !Number.isSafeInteger(v) || v < 0)))
+      throw new SaveError('个人补给账本无效', 'shape');
+  }
   const g = pl.progress;
   const fail = () => { throw new SaveError('路线记录缺失或顺序错误', 'route'); };
-  if (g.route !== MAP_VERSION || !Array.isArray(g.passed) || g.passed.length > GATES.length ||
-      !g.passed.every((id,i) => id === GATES[i]) || !g.milestones || !g.alternatives ||
+  const isLegacyGates = LEGACY_RULES_14.has(obj.rulesVersion);
+  const expectedGates = isLegacyGates ? LEGACY_GATES_14 : GATES;
+  const expectedStageOf = isLegacyGates ? legacyStageOf14 : stageOf;
+  if (g.route !== MAP_VERSION || !Array.isArray(g.passed) || g.passed.length > expectedGates.length ||
+      !g.passed.every((id,i) => id === expectedGates[i]) || !g.milestones || !g.alternatives ||
       !bounded(pl) || !Number.isFinite(pl.y) || Array.isArray(g.milestones) || typeof g.milestones!=='object' ||
       Object.keys(g.milestones).some(key=>!['summit','lake','home'].includes(key)) ||
       Array.isArray(g.alternatives) || typeof g.alternatives!=='object' ||
@@ -95,10 +104,10 @@ export function parseSave(input, { mode = null } = {}) {
     if (!Array.isArray(ary) || new Set(ary).size !== ary.length ||
         !ary.every(i => Number.isInteger(i) && !!WAYPOINTS[i])) fail();
   }
-  const required = g.visited.map(i => WAYPOINTS[i].id).filter(id => GATES.includes(id));
+  const required = g.visited.map(i => WAYPOINTS[i].id).filter(id => expectedGates.includes(id));
   if (!g.visited.every(i => g.seen.includes(i)) || required.join(',') !== g.passed.join(',')) fail();
   const home = pl.outcome === 'home';
-  if (g.stage !== (home ? 'home' : stageOf(g.passed)) || (home && g.passed.length !== GATES.length)) fail();
+  if (g.stage !== (home ? 'home' : expectedStageOf(g.passed)) || (home && g.passed.length !== expectedGates.length)) fail();
   let last = 0;
   for (const key of ['lake', 'summit', 'home']) {
     const t = g.milestones[key];
@@ -143,6 +152,17 @@ export function parseSave(input, { mode = null } = {}) {
       throw new SaveError('放置物无效','shape');
     register(d.item);
     ids.add(d.id);
+  }
+  if (isLegacyGates) {
+    const currentGates = new Set(GATES);
+    const passed = g.passed.filter((id) => currentGates.has(id));
+    return {
+      ...p,
+      player: {
+        ...pl,
+        progress: { ...g, passed, stage: home ? 'home' : stageOf(passed) },
+      },
+    };
   }
   return obj.payload;
 }

@@ -1082,14 +1082,14 @@ h.check('B02-03', '精力耗尽锁定体力且预警，低温触发重度失温�
   okAssert(!!p3.down && p3.down.cause === 'health', `健康耗尽触发 health 倒地：${p3.down?.cause}`);
 });
 
-h.check('B03-01', '补给点布局与可达性：2900 营地至 2800 营地跨度约 23.4km、各水源近路线且带查询信息', () => {
+h.check('B03-01', '补给点布局与可达性：2900 营地至 2800 营地跨度约 23.1km、各水源近路线且带查询信息', () => {
   const spanKm = ((M.byId.saddle.s - M.byId.camp2900.s) * M.ALT_SCALE) / 1000;
-  near(spanKm, 23.38, 0.25, '2900 营地到 2800 营地路线跨度约 23.4 游戏公里');
-  eq(S.WATER_SOURCES.length, 12, '沿途布置 12 处补水点');
+  near(spanKm, 23.13, 0.35, '2900 营地到 2800 营地路线跨度约 23.1 游戏公里');
+  eq(S.WATER_SOURCES.length, 13, '沿途布置 13 处补水点');
   eq(S.WATER_SOURCES.filter(w=>w.s>M.byId.summit.s+1).length,3,'下山后段有三处补水');
   for (const w of S.WATER_SOURCES) {
     const pr = P.project(w);
-    okAssert(pr.dist < 45, `水源 ${w.name} 距路线 ${pr.dist.toFixed(1)} <45 场景单位，可达`);
+    okAssert(pr.dist < 2.1, `水源 ${w.name} 距路线 ${pr.dist.toFixed(1)} <2.1 场景单位`);
     okAssert(w.capacityHalf > 0 && Number.isInteger(w.capacityHalf), `${w.name} 容量以半单位整数记`);
     okAssert(typeof w.next === 'string' && w.next.length > 0, `${w.name} 提供下一个替代点说明`);
   }
@@ -1564,6 +1564,7 @@ h.check('B08-02', '帐内融雪：雪源前置、容量与耗气一致，失败�
     const { room, out } = makeRoom(Room, 'trek');
     const p = addPlayer(room, 'melt', '融雪', 'balanced');
     const camp1 = P.camps[0];
+    room.simSec = 840; // 2900m camp is cold enough for actual snowfall at this time
     setWeatherPhase(room, 'storm', camp1); // 雪天必有雪源
     buildInside(room, p, camp1);
     return { room, out, p };
@@ -1585,6 +1586,70 @@ h.check('B08-02', '帐内融雪：雪源前置、容量与耗气一致，失败�
     eq(invWaterServings(p.inventory) - w0, 2, '融雪产出 2 个半份（1 单位水）');
     eq(f0 - invFuel(p.inventory), 1, '融雪消耗 1 格燃气');
     okAssert(I.totalMass(p.inventory) <= 25000, '融雪后不超重');
+  }
+  for(const emptyDuringTask of [false,true]) {
+    const {room,p}=setupMelt(),snow=S.WATER_BY_ID['w-snow'];
+    place(p,snow.x,snow.z,heightAt);
+    Object.assign(room.tents.get(p.tentId),{x:p.x,y:p.y,z:p.z});
+    act(room,p,{action:'drink'});act(room,p,{action:'drink'});
+    const gas=invFuel(p.inventory),water=invWaterServings(p.inventory);
+    okAssert(act(room,p,{action:'melt'}).ok,'在具体雪窝开始融雪');
+    if(emptyDuringTask)p.waterUsed[snow.id]=snow.capacityHalf;
+    advance(room,45);
+    eq(invWaterServings(p.inventory)-water,emptyDuringTask?0:2,'结算复核雪窝余量');
+    eq(gas-invFuel(p.inventory),emptyDuringTask?0:1,'只在足量时耗气');
+    eq(p.waterUsed[snow.id],emptyDuringTask?snow.capacityHalf:2,'与直接取雪共用个人账本');
+  }
+  {
+    const { room } = makeRoom(Room, 'trek');
+    const owner = addPlayer(room, 'owner', '帐主', 'balanced');
+    const guest = addPlayer(room, 'guest', '队友', 'balanced');
+    teamUp(room, owner, guest);
+    const lake = S.WATER_BY_ID['w-lake'];
+    const site = { x: lake.x - 1, z: lake.z + .6 };
+    buildInside(room, owner, site);
+    const doAction = (p, action, args = {}) => {
+      const result = act(room, p, { action, ...args });
+      assert.ok(result.ok, action + ' ' + result.reason);
+    };
+    const reenter = () => {
+      doAction(owner, 'leaveTent');
+      doAction(owner, 'enterTent');
+      assert.equal(S.withinReach(owner, lake), false, '座位偏移确实超出雪窝操作面');
+    };
+    const melt = (p) => {
+      doAction(p, 'drink');
+      doAction(p, 'drink');
+      const water = invWaterServings(p.inventory), gas = invFuel(owner.inventory);
+      const used = p.waterUsed[lake.id] || 0;
+      doAction(p, 'melt', { stoveOwnerId: owner.id });
+      assert.equal(p.task.params.snowSource, lake.id);
+      advance(room, p.task.remainingSec);
+      assert.equal(invWaterServings(p.inventory), water + 2);
+      assert.equal(invFuel(owner.inventory), gas - 1);
+      assert.equal(p.waterUsed[lake.id], used + 2);
+    };
+    melt(owner);
+    reenter();
+    melt(owner);
+    reenter();
+    doAction(owner, 'drink');
+    doAction(owner, 'drink');
+    const gas = invFuel(owner.inventory), water = invWaterServings(owner.inventory);
+    assert.equal(room.snowSource(owner), null);
+    assert.equal(act(room, owner, { action: 'melt' }).ok, false);
+    assert.equal(invFuel(owner.inventory), gas);
+    assert.equal(invWaterServings(owner.inventory), water);
+    place(guest, site.x, site.z, heightAt);
+    const target = { targetId: guest.id, targetRun: guest.runId };
+    doAction(owner, 'tent', target);
+    doAction(guest, 'accept', { inviteId: guest.invite.id });
+    doAction(owner, 'grantStove', target);
+    const guestGas = invFuel(guest.inventory);
+    melt(guest);
+    assert.equal(invFuel(guest.inventory), guestGas);
+    assert.equal(owner.waterUsed[lake.id], lake.capacityHalf);
+    assert.equal(room.snowSource(owner), null);
   }
   // 无雪源拒绝：晴天低海拔非雪源处
   {

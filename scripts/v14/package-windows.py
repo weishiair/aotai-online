@@ -43,7 +43,7 @@ if not files['runtime/LICENSE.txt'] or b'\r\n' not in files['Start-Windows.bat']
     raise ValueError('Missing license or invalid launcher')
 for required in ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'public/vendor/three.LICENSE.txt',
                  'server/server.js','public/index.html','public/js/frame-limit.js','public/shared/pass-v14.bin',
-                 'public/art/ridgelight.bin','public/art/traverse-relief.png','public/classic/index.html']:
+                 'public/art/ridgelight.bin','public/art/surface-cover.bin','public/art/traverse-relief.png','public/classic/index.html']:
     if not files.get(required):
         raise ValueError('Missing ' + required)
 with TemporaryDirectory(dir=args.output.parent) as tmp:

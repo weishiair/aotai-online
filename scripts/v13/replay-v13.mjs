@@ -4,7 +4,7 @@ import {steer, walker} from '../v14/input-step.mjs';
 import {Room} from '../../public/shared/room.js';
 import {MODES, PRESET_BY_ID, ROAM_PRESET, LIMIT_G} from '../../public/shared/catalog.js';
 import {routePointByDist, branches, byId, ALT_SCALE, worldYToAlt} from '../../public/shared/mountain.js';
-import {distance, project, canFinish, goal, bearingTarget} from '../../public/shared/progress.js';
+import {distance, project, canFinish, goal} from '../../public/shared/progress.js';
 import {evaluateCamp} from '../../public/shared/camp.js';
 import {WATER_SOURCES, campSupplyList, waterView} from '../../public/shared/sites.js';
 
@@ -16,7 +16,7 @@ export function presetCart(pack) {
 
 export function runEpisode({
   mode='trek', pack='balanced', strategy='managed', seed=263, startHour=MODES[mode].startTod*24,
-  id=0, cart=null, maxSimSec=10800, alternate=false, verbose=false,
+  id=0, cart=null, maxSimSec=10800, alternate=false, verbose=false, sample=null, onAction=null,
 }={}) {
   const room=new Room(mode,()=>{},10000,seed,{offline:false});
   const def=MODES[mode], managed=strategy==='managed', dt=.25;
@@ -35,6 +35,7 @@ export function runEpisode({
       const key=action+' '+r.reason;
       failCounts[key]=(failCounts[key]||0)+1;
     }
+    onAction?.(p,room,action,extra,r);
     log(action,r.reason||'',room.weatherAt(p).phase,p.derived.tentDurability?.toFixed(0)||'—');
     return r.ok;
   };
@@ -42,19 +43,28 @@ export function runEpisode({
   const summary=()=>({time:Math.round(p.activitySec),water:p.derived.waterServings,food:p.derived.food,
     gas:p.derived.fuelUnits,energy:Math.round(p.needs.energy),health:Math.round(p.needs.health),temp:+p.needs.temp.toFixed(2)});
 
+  let approach = null;
   function supplies() {
+    approach = null;
     const n=p.needs;
     if(n.hydration<58 && p.derived.waterServings && act('drink')) waterDrunk++;
     if(!p.tentId && n.satiety<50 && p.derived.food && act('eat')) foodEaten++;
+    if (p.tentId) return;
     for(const cs of supplied) {
-      if((p.claims[cs.campIndex]||0)<cs.qty && distance(byId[cs.campId],p)<38 && p.massG<LIMIT_G-300)
-        act('claimSupply',{campIndex:cs.campIndex});
+      const point = cs.x === undefined ? byId[cs.campId] : cs;
+      if ((p.claims[cs.campIndex]||0)>=cs.qty || distance(point,p)>16 || p.massG+200>LIMIT_G) continue;
+      if (distance(point,p) <= .85) act('claimSupply',{campIndex:cs.campIndex});
+      else approach = point;
+      return;
     }
-    if (p.tentId || p.derived.bottles*2 <= p.derived.waterServings || p.massG+500>LIMIT_G) return;
+    if (p.derived.bottles*2 <= p.derived.waterServings || p.massG+500>LIMIT_G) return;
     for (const w of WATER_SOURCES) {
-      if (distance(p,w)>30 || waterView(w,room.seed,p.waterUsed[w.id]||0).remainingHalf<=0) continue;
+      if (distance(p,w)>16) continue;
+      const stock=waterView(w,room.seed,p.waterUsed[w.id]||0).remainingHalf;
+      if (!stock) continue;
       const d=p.derived;
-      if(w.kind==='snow' && (!d.stove || d.fuelUnits<2 || d.waterServings>=2 || p.massG+1000>LIMIT_G)) continue;
+      if(w.kind==='snow' && (!d.stove || d.fuelUnits<1 || d.bottles*2-d.waterServings<2 || stock<2 || p.massG+1000>LIMIT_G)) continue;
+      if(distance(p,w)>.85) { approach=w; break }
       if(act('fillWater',{sourceId:w.id})) refills++;
       break;
     }
@@ -124,20 +134,25 @@ export function runEpisode({
       }
     }
     const pr=project(p);
-    const alt=alternate && branches.find(b=>pr.s>=b.start-12 && pr.s<b.end-10);
-    const target=alt?routePointByDist(pr.s+18,alt.line):bearingTarget(p.progress,p);
+    const alt=alternate && branches.find(b=>(alternate === true || alternate === b.id) && pr.s>=b.start-12 && pr.s<b.end-10);
+    const waypoint=goal(p.progress);
+    const next=pr.s+Math.sign(waypoint.s-pr.s)*Math.min(4,Math.abs(waypoint.s-pr.s));
+    const target=approach || routePointByDist(next,alt?.line);
     const a=walker(p);
     const steady=mode!=='roam' && managed && (a.danger>.25 || a.sliding || wx.phase==='storm' ||
-      p.hazardEffects?.imbalanceMul>1.15 || p.hazardEffects?.gripMul<.9);
-    steer(room,p,target,dt,act,{steady,sprint:strategy==='rush'});
+      p.hazardEffects?.imbalanceMul>1.15);
+    steer(room,p,target,dt,act,{stopAt:!!approach,steady,sprint:strategy==='rush'});
     if(Math.abs(pr.s-lastS)<.12) stuck+=dt; else {stuck=0;lastS=pr.s}
     if(stuck>75) posFail={s:pr.s,d:pr.dist,goal:goal(p.progress).name};
   }
 
   const started=performance.now();
+  sample?.(p,room,0);
   while(!p.outcome && !posFail && room.simSec-p.startedSim<maxSimSec) {
+    const before=room.simSec;
     decide();
     if(!p.outcome) room.tick(room.lastWall+dt*1000);
+    sample?.(p,room,room.simSec-before);
     minTemp=Math.min(minTemp,p.needs.temp);
   }
   const r=p.result||{};

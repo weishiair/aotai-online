@@ -8,10 +8,14 @@ export const camps = W.filter((w) => w.kind === 'camp');
 export const marks = W.map(w => w.s);
 export const fork = branches.find(b => b.id === 'wind').line;
 export const descentFork = branches.find(b => b.id === 'slope').line;
-// Both alternates rejoin at the next required landmark, so either path counts.
-export const GATES = [
+// Both alternates rejoin before the next core milestone, so either path counts.
+// Camps are optional rest/supply stops; only core milestones are mandatory in order.
+export const LEGACY_GATES_14 = [
   'camp2900', 'ao', 'shrine', 'plane', 'saddle', 'west', 'scree', 'array',
   'plateau', 'lake', 'summit', 'divide', 'shelter', 'forest', 'brook', 'exit',
+];
+export const GATES = [
+  'ao', 'plane', 'scree', 'lake', 'summit', 'forest', 'exit',
 ];
 const required = new Set(GATES);
 export const STAGES = {
@@ -19,6 +23,15 @@ export const STAGES = {
   descent: '高山下撤', forest: '下穿林带', exit: '出山', station: '值守站', home: '平安出山',
 };
 export function stageOf(passed) {
+  if (passed.includes('exit')) return 'station';
+  if (passed.includes('forest')) return 'exit';
+  if (passed.includes('summit')) return 'descent';
+  if (passed.includes('lake')) return 'summit';
+  if (passed.includes('scree')) return 'lake';
+  if (passed.includes('ao')) return 'ridge';
+  return 'ascent';
+}
+export function legacyStageOf14(passed) {
   if (passed.includes('exit')) return 'station';
   if (passed.includes('forest')) return 'exit';
   if (passed.includes('shelter')) return 'forest';
@@ -60,11 +73,14 @@ export function visit(g, p, day) {
     }
     changed = true;
   }
-  if (target.id === 'saddle' || target.id === 'shelter') {
-    const here = project(p, null, true);
+  const prevS = g.passed.length ? byId[g.passed.at(-1)].s : 0;
+  const nextTarget = goal(g);
+  if (branches.some(b => !g.alternatives[b.id] && prevS <= b.start && nextTarget.s >= b.end)) {
+    const here = project(p, g.stage, true);
     if (here.branchId && here.dist < 5 && !g.alternatives[here.branchId]) {
       const b = branches.find(b => b.id === here.branchId);
-      if (here.s > b.start + 25 && here.s < b.end - 25 && target.s === b.end) {
+      // Near the merge, parallel main-trail footsteps also project onto the branch.
+      if (b && distance(routePointByDist(here.s),p) > 8 && here.s > b.start + 25 && here.s < b.end - 25 && prevS <= b.start && nextTarget.s >= b.end) {
         g.alternatives[b.id] = true;
         changed = true;
       }

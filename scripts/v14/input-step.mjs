@@ -16,7 +16,7 @@ export function walker(p) {
   return actors.get(p);
 }
 
-export function steer(room,p,aim,dt,act,{steady=false,sprint=false}={}) {
+export function steer(room,p,aim,dt,act,{steady=false,sprint=false,stopAt=false}={}) {
   const a=walker(p), n=p.needs, wx=room.weatherAt(p);
   const limits=restrictions(p);
   const dx=aim.x-p.x, dz=aim.z-p.z, len=Math.hypot(dx,dz)||1;
@@ -32,6 +32,7 @@ export function steer(room,p,aim,dt,act,{steady=false,sprint=false}={}) {
   const input={x:dx/len,z:dz/len,sprint:sprint&&!steady&&n.stamina>35};
   const ctx={dt:dt/substeps,heightAt,surfaceHeightAt,storm:wx.intensity};
   for (let i=0;i<substeps;i++) {
+    if (stopAt && Math.hypot(a.pos.x-aim.x,a.pos.z-aim.z)<.7) break;
     const events=stepLocomotion(a,input,ctx);
     for (const ev of events) {
       if (ev.type==='fall') act('slipFall',{severity:ev.severity,critical:ev.critical});

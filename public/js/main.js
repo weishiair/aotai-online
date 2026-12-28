@@ -1,15 +1,17 @@
 // 鳌太线 v1.4 · 主入口：采购 → 出发 → 行走预测 → 房间权威裁定 → 营地/救援/叙事 → 终局与纪念卡。
 import * as THREE from 'three';
 import {
-  MAP_VERSION, WAYPOINTS, ROUTE_LENGTH, ROUTE_KM, routePointByDist, worldYToAlt, WORLD_W, WORLD_D, ALT_SCALE, RIDGE_START, START_YAW, byId,
+  MAP_VERSION, WAYPOINTS, ALL_LANDMARKS, ROUTE_LENGTH, ROUTE_KM, routePointByDist, worldYToAlt, WORLD_W, WORLD_D, LIMIT_X, LIMIT_Z, ALT_SCALE, RIDGE_START, START_YAW, byId,
   branches, branchPaceFactor,
 } from '/shared/mountain.js';
 import { initHeightField, heightAt, surfaceHeightAt } from '/shared/height.js';
+import { buildTrailTent } from './fabric.js';
 import { groundY } from './relief.js';
 import { loadAlpine, bindQuality } from './alpine.js';
 import { prepareResources } from './preload.js';
 import { setStoneImage } from './terrain.js';
 import { initWorld } from './world.js';
+import { landmarkView } from './viewpoints.js';
 import { ACTIVITY_LABEL } from './labels.js';
 import { bindFrameLimit } from './frame-limit.js';
 import { bindHistory } from './frame-history.js';
@@ -25,18 +27,24 @@ import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
 import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, matchPresetId, validateCart } from '/shared/catalog.js';
-import { nearestWaypoint, distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
+import { distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
 import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
 import { tempStageOf, restrictions, effectiveCap } from '/shared/needs.js';
 import { sampleV13, mountainSky, frontCover, v13Day, v13Front, manualV13 } from '/shared/weather.js';
 import { evaluateCamp, taskDuration, sleepSimSeconds, tentForecast, terrainLabel } from '/shared/camp.js';
-import { STORIES, STORY_NODE_BY_ID, nearNarrativeNode } from '/shared/sites.js';
+import { waterOffer, withinReach, STORIES, STORY_NODE_BY_ID, nearNarrativeNode } from '/shared/sites.js';
 import { SaveStore } from '/shared/saves.js';
 import { initShop } from './shop.js';
+import { resupplyView } from './resupply-view.js';
 import { trailEffects } from './trail-effects.js';
 import { renderItinerary } from './atlas.js';
 import { createMapView } from './map-view.js';
+import { createTentInterior } from './tent-interior.js';
+import { createOutdoorFpRig } from './fp-rig.js';
+import { createHandheldGps } from './handheld.js';
+import { preloadHikerModel } from './outfit.js';
+import { onFpViewmodelReady, preloadFpViewmodel } from './fp-assets.js';
 import { prepModeGuide, formatActionableWarnings, TrekGuide } from '/shared/trek-guide.js';
 
 const {
@@ -49,15 +57,19 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerpAngle = (a, b, t) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 const fmtTime = ui.fmtTime;
 
-{
+async function prepareWorld() {
   const resources = await prepareResources();
   await initHeightField(resources.height);
   loadAlpine(resources);
   setStoneImage(resources.stone);
+  return initWorld($('app'), resources.foothills);
 }
-
-const world = initWorld($('app'));
+const world = await prepareWorld();
 const { scene, camera, renderer } = world;
+scene.add(camera); // 挂在主相机上的室外第一人称双臂/登山杖/手持机骨架依赖 camera 位于 scene 中
+const fpRig = createOutdoorFpRig(camera);
+const tentInterior = createTentInterior(renderer);
+if (typeof window !== 'undefined') window.__tentInterior = tentInterior;
 const scenery = field(scene, camera, world.collision.surface);
 const recovered = travellers(scene, disposeHiker, world.collision.surface);
 bindQuality(world);
@@ -75,6 +87,9 @@ const headlamp = new THREE.SpotLight(0xfff4d6, 0, 32, 1.02, .95, .55);
 headlamp.castShadow = false;
 headlamp.position.set(0,1,0);
 scene.add(headlamp, headlamp.target);
+// The detailed hands can arrive after warmSpawn. Prepare their materials
+// with the landscape lights before the first reach for the headlamp.
+onFpViewmodelReady(() => renderer.compile(fpRig.root, camera, scene));
 
 // 场景帐篷容器（不挂在角色节点下，玩家离线/倒下/观战也不影响他人帐篷与遮蔽）。
 const tentLayer = new THREE.Group();
@@ -89,6 +104,7 @@ const memorialLayer = new THREE.Group();
 memorialLayer.name = 'v13-memorials';
 scene.add(memorialLayer);
 let memorialKey = '';
+const supplyModels = resupplyView(scene,disposeHiker);
 const trailSigns = trailEffects(scene);
 
 let narrative = null, audioSys = null;
@@ -112,12 +128,13 @@ let guideOpenOnce = false;
 
 const state = {
   joined: false, offline: false, id: null, name: '', color: '#7fdcff', mode: 'trek', nav: true,
-  pos: new THREE.Vector3(), ry: START_YAW, yaw: START_YAW, pitch: 0.235, dist: 6.4,
+  firstPerson: false, minimalHud: false,
+  pos: new THREE.Vector3(), ry: START_YAW, yaw: START_YAW, pitch: 0.21, dist: 3.4,
   stamina: 100, temp: 37, tempStage: 0, fatigue: 0, wet: 0, injury: 0, injuries: [],
   camping: false, insideTent: false, inTent: false, tentId: null, building: 0,
   downed: false, downCause: null, finished: false, finishSec: null, outcome: null,
   joy: { x: 0, y: 0 }, jumpPressed: false, touchSprint: false, steady: false, sprinting: false,
-  muted: false, headlampOn: false, pointerLocked: false, weatherPhase: 'sunny', weatherRemainSec: 0, weatherRecvAt: 0, wind: 1,
+  muted: false, headlampOn: false, pointerLocked: false, weatherPhase: 'sunny', weatherRemainSec: 0, weatherRecvAt: 0, weatherKind: null, weatherLiquid: 0, weatherLabel: '', wind: 1,
   lastWp: WAYPOINTS[0], visited: new Set(), localCairns: [], disconnected: false,
   hazardEffects: null, restrictions: restrictions({ needs: { stamina: 100, energy: 100 }, injuries: [] }),
   nearbyNode: null, nearbyDowned: null, nearbyWater: null, spectating: false,
@@ -153,6 +170,65 @@ function renderModeGuideCard(mode) {
     list.appendChild(li);
   }
   box.replaceChildren(head, list);
+}
+
+const VIEW_PREF_KEY = 'aotai-v14-view-pref:';
+const HUD_PREF_KEY = 'aotai-v14-hud-pref:';
+
+function defaultFirstPersonFor(mode) { return mode !== 'roam'; }
+function defaultMinimalHudFor(mode) { return mode !== 'roam'; }
+
+function isOutdoorFirstPerson() {
+  return !!(
+    state.firstPerson && state.joined && !state.insideTent && !state.spectating && !fly.active &&
+    !state.downed && !run?.down && !run?.evac && !run?.carryingId &&
+    !localActor.tumbling && !(localActor.fallLeft > 0)
+  );
+}
+
+function setFirstPerson(on, { persist = true, silent = false } = {}) {
+  const next = !!on;
+  const changed = state.firstPerson !== next;
+  state.firstPerson = next;
+  document.body.classList.toggle('first-person', next);
+  $('viewModeBtn')?.setAttribute('aria-pressed', String(next));
+  if ($('viewModeLabel')) $('viewModeLabel').textContent = next ? '1P' : '3P';
+  if ($('firstPersonToggle')) $('firstPersonToggle').checked = next;
+  if (changed && next) state.pitch = -0.05;
+  if (changed && !next) { state.pitch = clamp(state.pitch, 0.12, 0.42); if (state.dist < 1.5) state.dist = 2.6; }
+  if (persist) {
+    try { storage()?.setItem(VIEW_PREF_KEY + state.mode, next ? '1p' : '3p'); } catch {}
+  }
+  if (changed && !silent && state.joined) {
+    ui.toast(next ? '已切至第一人称（按 T 或滚轮拉远可切回第三人称）' : '已切至第三人称（按 T 或滚轮拉近可切第一人称）', 2200);
+  }
+}
+
+function setMinimalHud(on, { persist = true } = {}) {
+  state.minimalHud = !!on;
+  const hud = $('hud');
+  if (hud) hud.dataset.hud = state.minimalHud ? 'minimal' : 'full';
+  if ($('minimalHudToggle')) $('minimalHudToggle').checked = state.minimalHud;
+  if (persist) {
+    try { storage()?.setItem(HUD_PREF_KEY + state.mode, state.minimalHud ? 'minimal' : 'full'); } catch {}
+  }
+}
+
+function applyModeViewAndHud(mode) {
+  let fp = defaultFirstPersonFor(mode);
+  let minHud = defaultMinimalHudFor(mode);
+  try {
+    const savedView = storage()?.getItem(VIEW_PREF_KEY + mode);
+    if (savedView === '1p') fp = true;
+    else if (savedView === '3p') fp = false;
+    const savedHud = storage()?.getItem(HUD_PREF_KEY + mode);
+    if (savedHud === 'minimal') minHud = true;
+    else if (savedHud === 'full') minHud = false;
+  } catch {}
+  setFirstPerson(fp, { persist: false, silent: true });
+  setMinimalHud(minHud, { persist: false });
+  handheld.reset();
+  ui.resetLandmarkBanner?.();
 }
 
 function syncNavUi(on) {
@@ -401,6 +477,7 @@ function action(kind, extra = {}, { silent = false, force = false } = {}) {
   reqSeq = reqId;
   const packet = { t: 'action', action: kind, requestId: reqId, runId: run?.runId ?? null, ...extra };
   pending.set(reqId, { packet, at: performance.now(), retries: 0 });
+  if (['fillWater','claimSupply','legacyInteract'].includes(kind)) sendPosNow();
   transmit(packet);
   return packet;
 }
@@ -505,6 +582,7 @@ function accept(s, { initial = false } = {}) {
   if (run && typeof s.version === 'number' && s.version < run.version && !initial) return;
   if (run && typeof s.maxRequest === 'number' && s.maxRequest > reqSeq) reqSeq = s.maxRequest;
   const previousGates = run?.progress?.passed?.length ?? 0;
+  const previousVisited = run?.progress?.visited?.length ?? 0;
   run = s;
   // Drops, tents and memorials change on authoritative packets only.
   if (s.allTents) syncTentLayer(s.allTents);
@@ -534,13 +612,24 @@ function accept(s, { initial = false } = {}) {
   const enteringTent = s.tentId && s.tentId !== state.tentId;
   if (enteringTent) {
     resetMotionLocal();
+    exitPointerLock();
     $('tentTarget').value = 'self';
     $('tentStove').replaceChildren();
+    tentInterior.preload(initial ? 450 : 0);
+    preloadHikerModel(initial ? 500 : 0);
+    preloadFpViewmodel(initial ? 350 : 0);
+    tentInterior.resetView(!initial);
+    closeTentPropMenu();
   }
-  if (state.tentId && !s.tentId && $('campDialog').open) $('campDialog').close();
+  if (state.tentId && !s.tentId) {
+    if ($('campDialog').open) $('campDialog').close();
+    closeTentPropMenu();
+  }
   if (initial || enteringTent || drift > 6 || s.stage !== 'active' || s.down) {
     state.pos.set(pos, y, z);
     localActor.vy = 0; localActor.grounded = true; localActor.crossing = false;
+    // Refresh location-dependent alerts before drawing the new surroundings.
+    if (initial || drift > 6) lastHud = 0;
   }
   const isSelfSnapshot = s.derived !== undefined || s.needs !== undefined || s.receipt !== undefined;
   const inTentByState = !!(s.tentId && (s.activity === 'inside' || s.activity === 'sleeping' || s.activity === 'busy' || s.mv === 3));
@@ -573,7 +662,8 @@ function accept(s, { initial = false } = {}) {
   }
   saveDirty = true;
   if (run && isSelfSnapshot) run._syncAt = performance.now();
-  if (!initial && state.offline && run.stage === 'active' && s.progress?.passed?.length > previousGates)
+  if (!initial && state.offline && run.stage === 'active' &&
+      ((s.progress?.passed?.length ?? 0) > previousGates || (s.progress?.visited?.length ?? 0) > previousVisited))
     maybeSaveNow('路线检查点');
 }
 function routeNotice(w, s) {
@@ -637,11 +727,19 @@ function applyWeatherState(w) {
   // Thicken the cloud layer before the warning. Keep the simulation's
   // warning and whiteout timers authoritative for both offline and online.
   world.weather.frontCloud = frontCover(phase, w.remainSec);
+  state.weatherKind = w.precip?.kind || null;
+  state.weatherLiquid = w.precip?.liquid || 0;
+  state.weatherLabel = w.precip?.label || '';
+  world.weather.precipKind = state.weatherKind;
+  world.weather.liquid = state.weatherLiquid;
   state.cloudBank = Number.isFinite(w.cloudBank) ? w.cloudBank : phase === 'warning' ? .45 : 0;
   state.wind = climate?.direction ?? 1;
+  world.weather.windDirection = state.wind;
   state.weatherPhase = phase; state.weatherRemainSec = w.remainSec ?? 0; state.weatherRecvAt = performance.now();
   const manual = $('weatherBtn'), show = state.offline || allowManualWeather;
   const storm = phase === 'storm';
+  const badge = $('stormBadge');
+  if (badge && storm) badge.textContent = (w.precip?.kind === 'rain' ? '🌧 ' : w.precip?.kind === 'sleet' ? '🌨 ' : '❄ ') + (w.precip?.label || '白毛风');
   if ($('stormBadge')?.hidden === storm) $('stormBadge').hidden = !storm;
   if (manual && manual.getAttribute('aria-pressed') !== String(storm)) manual.setAttribute('aria-pressed', String(storm));
   if (manual && manual.hidden === !!show) manual.hidden = !show;
@@ -663,6 +761,7 @@ net.on('init', (msg) => {
   try { sessionStorage.setItem('aotai-v14-resume', JSON.stringify(resumeInfo)); } catch {}
   climate = msg.weather?.front || msg.state.front;
   syncNavUi(state.nav);
+  applyModeViewAndHud(state.mode);
   trekGuide.resetRun(state.mode, { resumed: !!msg.resumed });
   if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
   if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
@@ -672,7 +771,7 @@ net.on('init', (msg) => {
   if (!self) {
     self = createHiker(msg.color, msg.name, 'balanced');
     self.surface = world.collision.surface;
-    const jacket = self.upper.children[0]; self.shell = jacket.material = jacket.material.clone();
+    self.shell = self.enableOwnShell?.();
     scene.add(self.root);
   }
   ensureTentSprites();
@@ -781,15 +880,23 @@ function handleActionSuccess(k, m) {
     state.pos.set(run.x,run.y,run.z);
     ui.toast('已回到最近一次站稳的路面');
   }
-  if (k === 'enterTent' && run?.tentId) { clearHikerItemAction(self); ui.toast('已进帐 · 按 C 管理帐篷'); }
-  if (k === 'eat') { triggerHikerItemAction(self, 'eat'); trekGuide.markSurvivalAction(); ui.toast('干吃压缩食品：饱腹 +35'); }
-  if (k === 'drink') { triggerHikerItemAction(self, 'drink'); trekGuide.markSurvivalAction(); ui.toast('饮用半份水：水分 +30，负重 −500g'); }
-  if (k === 'toggleLamp') triggerHikerItemAction(self, 'lamp');
-  if (k === 'fillWater') triggerHikerItemAction(self, 'fillWater');
-  if (k === 'transfer') triggerHikerItemAction(self, 'gift');
-  if (k === 'rescue' || k === 'treat') triggerHikerItemAction(self, 'treat');
-  if (k === 'repair') triggerHikerItemAction(self, 'repair');
-  if (k === 'callEvac') triggerHikerItemAction(self, 'evac');
+  if (k === 'enterTent' && run?.tentId) {
+    clearHikerItemAction(self);
+    audioSys?.playCue?.('zipper');
+    tentInterior.playAction('enter');
+    ui.toast(tentInterior.ready ? '已进帐 · 拖动环视，低头见自身装备，点击物品直接操作（按 C 打开列表）' : '已进帐 · 按 C 管理帐篷');
+  }
+  if (k === 'leaveTent' || k === 'packTent') audioSys?.playCue?.('zipper');
+  if (k === 'sleep') { audioSys?.playCue?.('sleep'); if (state.insideTent) tentInterior.playAction('sleep'); }
+  if (k === 'cook' || k === 'melt' || k === 'dry') { if (state.insideTent) tentInterior.playAction('ignite'); }
+  if (k === 'eat') { triggerHikerItemAction(self, 'eat'); fpRig.triggerAction('eat'); if (state.insideTent) tentInterior.playAction('eat'); trekGuide.markSurvivalAction(); ui.toast('干吃压缩食品：饱腹 +35'); }
+  if (k === 'drink') { triggerHikerItemAction(self, 'drink'); fpRig.triggerAction('drink'); if (state.insideTent) tentInterior.playAction('drink'); trekGuide.markSurvivalAction(); ui.toast('饮用半份水：水分 +30，负重 −500g'); }
+  if (k === 'toggleLamp') { triggerHikerItemAction(self, 'lamp'); fpRig.triggerAction('lamp'); if (state.insideTent) tentInterior.playAction('lamp'); }
+  if (k === 'fillWater') { triggerHikerItemAction(self, 'fillWater'); fpRig.triggerAction('fillWater'); }
+  if (k === 'transfer') { triggerHikerItemAction(self, 'gift'); if (state.insideTent) tentInterior.playAction('wave'); }
+  if (k === 'rescue' || k === 'treat') { triggerHikerItemAction(self, 'treat'); if (state.insideTent) tentInterior.playAction('treat'); }
+  if (k === 'repair') { triggerHikerItemAction(self, 'repair'); if (state.insideTent) tentInterior.playAction('repair'); }
+  if (k === 'callEvac') { triggerHikerItemAction(self, 'evac'); if (state.insideTent) tentInterior.playAction('sat'); }
   if (k === 'submitPurchase' && m.state) { /* handled above */ }
   if (m.water) {
     if (m.water.addedHalf) ui.toast(`已补足 ${m.water.addedHalf} 次饮水`);
@@ -835,6 +942,7 @@ function handleResetToShop(snapState) {
 
 function freshResetUi() {
   audioSys?.setMuted(true);
+  setFlyMode(false);
   clearHikerItemAction(self);
   if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
   setPanorama(false);
@@ -1079,25 +1187,16 @@ function disposeHiker(h) {
   if (h.tag) disposeSprite(h.tag);
   if (h.downedMarker) { const mk = h.downedMarker.sprite || h.downedMarker; h.root.remove(mk); disposeSprite(mk); h.downedMarker = null; }
   if (h.tent) { h.root.remove(h.tent); h.tent.userData?.domeMat?.dispose?.(); }
-  h.shell?.dispose?.();
+  h.disposeOwnShell?.();
   scene.remove(h.root);
 }
 
 // 场景帐篷与放置物渲染（只重建变化部分，复用 mesh，避免内存增长）
 function ensureTentSprites() {}
 function buildTentMesh(t) {
-  const g = new THREE.Group();
+  const alpine = t.tentId === 'alpineTent';
+  const g = buildTrailTent(alpine ? 0xe67027 : 0x358293, t.occupants?.length ? .28 : 0, alpine);
   g.scale.setScalar(playerApi.HUMAN_SCALE);
-  const col = t.tentId === 'alpineTent' ? 0xd96b2b : 0x3e7f8f;
-  const geo = new THREE.SphereGeometry(1.55, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52);
-  geo.scale(1.05, 0.88, 1.3);
-  const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.85, side: THREE.DoubleSide, emissive: 0xffa84a, emissiveIntensity: (t.occupants?.length || 0) > 0 ? 0.28 : 0 });
-  const dome = new THREE.Mesh(geo, mat); dome.position.y = 0.04; dome.castShadow = true; g.add(dome);
-  g.userData.domeMat = mat;
-  const archMat = new THREE.MeshStandardMaterial({ color: 0x252a30, roughness: 0.5, metalness: 0.3 });
-  const archGeo = new THREE.TorusGeometry(1.58, 0.038, 6, 18, Math.PI);
-  archGeo.scale(1.06, 0.9, 1);
-  for (const ry of [0.62, -0.62]) { const a = new THREE.Mesh(archGeo, archMat); a.position.y = 0.06; a.rotation.y = ry; g.add(a); }
   if (t.durability < 30) {
     const warn = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.35, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
     warn.position.y = 0.12; g.add(warn); g.userData.tearRing = warn;
@@ -1124,7 +1223,13 @@ function syncTentLayer(allTents = []) {
   for (const [id, g] of [...tentModels]) if (!seen.has(id)) { sceneRemoveDisposeGroup(g); tentModels.delete(id); }
 }
 function sceneRemoveDisposeGroup(g) {
-  g.traverse((o) => { if (o.geometry) o.geometry.dispose?.(); if (o.material && o.material !== undefined && !o.material.vertexColors) { if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose?.()); else o.material.dispose?.(); } });
+  g.userData.domeMat?.dispose();
+  g.traverse(o => {
+    if (o.userData.sharedTentGeometry) return;
+    o.geometry?.dispose();
+    if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+    else if (o.material && !o.material.vertexColors) o.material.dispose();
+  });
   g.parent?.remove(g);
 }
 const dropGeo = new THREE.BoxGeometry(0.55, 0.38, 0.42);
@@ -1232,6 +1337,7 @@ function maybeSaveNow(reason = '手动保存') {
   if (!state.offline || !solo || !soloPlayer || !run) return { ok: false };
   // 保存完整已提交状态（含未结束动作剩余秒数）
   const payload = solo.exportSave(soloPlayer);
+  payload.surfaceY = world.collision.surface(soloPlayer.x, soloPlayer.z);
   const res = saves.save(state.mode, payload);
   if (res.ok) {
     lastSaveAt = performance.now(); lastSimForSave = soloPlayer.activitySec;
@@ -1258,6 +1364,14 @@ function startOffline(mode, cart = null) {
     if (!r.ok) { $('joinStatus').textContent = r.error || '没有可用存档'; return; }
     if (r.payload.player.outcome) { $('joinStatus').textContent = '该存档已结算，无法通过继续回滚结局，请开始新局。'; return; }
     const { room, player } = Room.restore(r.payload, deliverLocal, Date.now(), { offline: true });
+    // The trail coordinates survive a terrain rebuild, but the height under
+    // a hiker or tent can change. Anchor old saves before the first physics
+    // step so the difference cannot trigger a fall. Preserve mid-air saves
+    // when the supporting surface matches.
+    for (const tent of room.tents.values()) tent.y = heightAt(tent.x, tent.z);
+    const floor = world.collision.surface(player.x, player.z);
+    if (player.tentId) player.y = room.tents.get(player.tentId).y;
+    else if (r.payload.surfaceY !== floor) player.y = floor;
     solo = room; soloPlayer = player;
     state.id = player.id; state.name = player.name; state.color = player.color || '#ef542d';
     ui.toast(`已恢复离线存档（${r.recoveredFromBackup ? '来自备份' : '主档'}）· 关闭期间未消耗时间`, 5200);
@@ -1275,6 +1389,7 @@ function startOffline(mode, cart = null) {
   const snap = snapshot(soloPlayer, solo);
   state.mode = solo.mode;
   syncNavUi(MODES[state.mode].navDefault);
+  applyModeViewAndHud(state.mode);
   trekGuide.resetRun(state.mode, { resumed: resume });
   if ($('trekGuideToggle')) $('trekGuideToggle').checked = !trekGuide.dismissed;
   if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
@@ -1283,7 +1398,7 @@ function startOffline(mode, cart = null) {
   for (const id of [...remotes.keys()]) removeRemote(id);
   if (self) { disposeHiker(self); self = null; }
   self = createHiker(state.color, state.name, 'balanced'); self.surface = world.collision.surface;
-  const jacket = self.upper.children[0]; self.shell = jacket.material = jacket.material.clone();
+  self.shell = self.enableOwnShell?.();
   scene.add(self.root);
   diary = { events: [], sky: new Set(), trail: [[soloPlayer.x, soloPlayer.z]], end: null };
   freshStateFromSnapshot(snap);
@@ -1300,6 +1415,8 @@ function startOffline(mode, cart = null) {
   ui.setNetStatus('离线独行 · ' + MODES[state.mode].name);
   ui.setOnline(1);
   initAudioOnce();
+  preloadHikerModel(550);
+  tentInterior.preload(850);
   if (cart) action('submitPurchase', { cart }, { force: true });
 }
 
@@ -1348,6 +1465,8 @@ async function submitDeparture(offlineOverride = false) {
   // 联机：连接入房后处于 shopping 阶段，收到 init 后提交清单
   pendingOnlineCart = cart;
   initAudioOnce();
+  preloadHikerModel(550);
+  tentInterior.preload(850);
   ui.setJoinStatus('正在连接房间并提交采购…');
   net.connect({ name: $('joinName').value.trim() || '无名驴友', mode });
 }
@@ -1410,9 +1529,26 @@ bindClick('waitDownBtn', () => {
 bindClick('giveUpBtn', () => { if (confirm('确认放弃等待救援并结束本局？此操作会按死因判定失联或遇难。')) action('giveUp', { confirm: true }, { force: true }); });
 
 // 桌面顶部快捷按钮
-bindClick('mapBtn', () => toggleMap());
-bindClick('btnMapMobile', () => toggleMap());
-bindClick('mapQuickBtn', () => toggleMap());
+const handheld = createHandheldGps({
+  onOpenFullMap: () => toggleMap(true),
+  onOffRouteAlert: ({ distM, turnText }) => {
+    audioSys?.playCue('gps');
+    ui.toast(`轨迹偏航 ${distM}m · 按 M 核对离线轨迹（${turnText}）`, 4200);
+  },
+  onToggle: (opened) => {
+    if (opened) {
+      trekGuide.markMapOpened();
+      if (mapView.isOpen()) mapView.close();
+    }
+    $('btnGpsMobile')?.setAttribute('aria-pressed', String(opened));
+  },
+});
+bindClick('gpsBtn', () => { if (run && !state.insideTent) handheld.toggle(); });
+bindClick('btnGpsMobile', () => { if (run && !state.insideTent) handheld.toggle(); });
+bindClick('viewModeBtn', () => setFirstPerson(!state.firstPerson));
+bindClick('mapBtn', () => { handheld.setOpen(false); toggleMap(); });
+bindClick('btnMapMobile', () => { handheld.setOpen(false); toggleMap(); });
+bindClick('mapQuickBtn', () => { handheld.setOpen(false); toggleMap(); });
 bindClick('btnChatToggle', () => { const c = $('chat'); if (c.classList.contains('mobile-open') || c.classList.contains('chat-active')) ui.closeChat(); else ui.openChat(); });
 function closeChatUi() { $('chat')?.classList.remove('mobile-open', 'chat-active'); $('chatInput')?.blur(); }
 $('chatInput')?.addEventListener('keydown', (e) => {
@@ -1460,6 +1596,7 @@ function mapContext() {
     teammates: run?.team ? [...remotes.entries()].filter(([id, r]) => !r.isBot && r.t.team === run.team).map(([id]) => id) : [],
     marks: run?.marks || [],
     memorials: run?.memorials || [],
+    campSupplies: run?.campSupplies || [],
     waterSources: (run?.waterSources || []).map((w) => ({ ...w, remaining: w.remainingHalf, discovered: true })),
     hazards: run?.hazards || [],
     journal: run?.journal || { clues: [], reported: [], memorialized: [] },
@@ -1769,6 +1906,7 @@ bindClick('campBuildBtn', () => {
     campPreviewConfirmed = confirm(`当前选址为「${lastCampPreview.label}」（${lastCampPreview.reasons.join('，')}），强风每 30 秒约损耗 ${lastCampPreview.stormWearPer30} 点耐久。确认在此搭建？`);
     if (!campPreviewConfirmed) return;
   }
+  tentInterior.preload(0);
   action('buildTent', { x: state.pos.x, z: state.pos.z, confirm: campPreviewConfirmed }, { force: true });
   $('campDialog').close();
 });
@@ -1777,13 +1915,310 @@ bindClick('tentTaskCancel', () => action('cancelAction', {}, { force: true }));
 // 在帐外但附近有队友帐篷时按 C 也可进入
 function toggleCampAction() {
   if (!run || state.downed || state.finished) return;
-  if (run.tentId) { openCampDialog(); return; }
+  if (run.tentId) { closeTentPropMenu(); openCampDialog(); return; }
   if (run.task?.kind === 'build') { action('cancelAction', {}, { force: true }); return; }
   const canEnter = (run.allTents || []).some(t =>
     (t.ownerId === state.id || (run.team && t.ownerId === run.teammate?.id))
     && Math.hypot(t.x - state.pos.x, t.z - state.pos.z) < 12);
   if (canEnter) action('enterTent', {}, { force: true });
   else openCampDialog();
+}
+
+// ---------------- 帐内 3D 交互：悬停提示、浮层点选与底部状态栏 ----------------
+function isTentInteriorActive() {
+  return !!(
+    state.joined && state.insideTent && run?.tentId && tentInterior.ready &&
+    !state.spectating && !state.downed && !state.finished && !fly.active &&
+    !mapView.isOpen() && !$('campDialog')?.open && !$('journal')?.open &&
+    !$('fitting')?.open && !$('keepsake')?.open &&
+    $('guideModal')?.hidden && $('registryModal')?.hidden &&
+    !document.body.classList.contains('panorama')
+  );
+}
+
+function closeTentPropMenu() {
+  if ($('tentPropMenu')) $('tentPropMenu').hidden = true;
+}
+
+function hideTentInteriorTip() {
+  if ($('tentInteriorTip')) $('tentInteriorTip').hidden = true;
+  tentInterior.setHoverHighlight(null);
+}
+
+function tentPropHoverText(key) {
+  if (!run) return null;
+  const d = run.derived || {};
+  const t = run.tent || {};
+  const stoves = run.stoves || [];
+  const activeStove = pickStove(stoves, '');
+  const mateId = (t.occupants || []).find((id) => String(id) !== String(state.id));
+  const mateName = mateId != null ? (remotes.get(mateId)?.t?.name || remotes.get(Number(mateId))?.t?.name || '同伴') : '同伴';
+  switch (key) {
+    case 'sleep':
+      return { title: d.bagId === 'downBag' ? '羽绒睡袋 · 休息入睡' : d.bagId === 'bag' ? '普通睡袋 · 休息入睡' : '防潮垫 · 休息入睡', sub: '点击选 1 / 2 / 4 小时' };
+    case 'stove':
+      return { title: '钛锅与炉具', sub: activeStove ? `可用余气 ${activeStove.fuel} 格 · 煮食 / 融雪 / 烘干` : '无可用燃气 · 点击查看炉具' };
+    case 'food':
+      return { title: `压缩食品（余 ${d.food || 0} 份）`, sub: '点击干吃或用炉具煮热食' };
+    case 'water':
+      return { title: `饮用水（可饮 ${d.waterServings || 0} 次）`, sub: '点击喝水补水' };
+    case 'medkit':
+      return { title: `急救包（余 ${d.kits || 0} 份）`, sub: '点击处理伤势' };
+    case 'repair':
+      return { title: `维修包（余 ${d.repairs || 0} 份）`, sub: '点击维修受损装备或帐篷' };
+    case 'tear':
+      return { title: `帐壁裂口（耐久 ${Math.round(t.durability ?? 100)}）`, sub: '点击用维修包修补本帐篷' };
+    case 'wet':
+      return { title: '晾晒的潮湿衣物', sub: '点击用炉具烘干（耗 1 格气）' };
+    case 'lamp':
+      return { title: '帐顶头灯', sub: run.lampOn ? '点击关灯省耐久' : '点击点亮帐内暖光' };
+    case 'map':
+      return { title: '等高线折图与山行手记', sub: '点击打开大地图或手记' };
+    case 'sat':
+      return { title: '卫星通信器', sub: '点击发起紧急救援撤离' };
+    case 'mate':
+      return { title: `同帐同伴 · ${mateName}`, sub: '点击煮热食、包扎或授权炉具' };
+    case 'zipper':
+      return { title: '拉链帐门', sub: tentInterior.doorOpen ? '点击拉拢挡风' : '点击拉开查看帐外天气' };
+    case 'exit':
+      return { title: '帐门之外', sub: '点击走出帐篷继续行程' };
+    case 'pack':
+      return { title: '地钉袋与风绳', sub: '点击拔钉收帐打包' };
+    default:
+      return null;
+  }
+}
+
+function showTentPropMenu(title, items, clientX, clientY, readingMap = false) {
+  const menu = $('tentPropMenu'), body = $('tentPropMenuBody');
+  if (!menu || !body) return;
+  hideTentInteriorTip();
+  $('tentPropMenuTitle').textContent = title;
+  body.replaceChildren();
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tent-3d-menu-btn' + (item.primary ? ' is-primary' : '') + (item.warn ? ' is-warn' : '');
+    const sp = document.createElement('span');
+    sp.textContent = item.label;
+    btn.appendChild(sp);
+    if (item.sub) {
+      const sm = document.createElement('small');
+      sm.textContent = item.sub;
+      btn.appendChild(sm);
+    }
+    btn.onclick = () => { closeTentPropMenu(); item.run(); };
+    body.appendChild(btn);
+  }
+  menu.hidden = false;
+  const mw = menu.offsetWidth || 230, mh = menu.offsetHeight || 180;
+  const barTop = $('tentInteriorBar').getBoundingClientRect().top || window.innerHeight;
+  const maxTop = Math.max(12, barTop - mh - 8);
+  const besideMap = readingMap && (window.innerWidth - window.innerHeight * .72) / 2 >= mw + 20;
+  const left = besideMap ? window.innerWidth - mw - 14 :
+    clamp(clientX + 12, 12, window.innerWidth - mw - 12);
+  const top = besideMap ? clamp(window.innerHeight * .34, 12, maxTop) :
+    readingMap ? maxTop : clamp(clientY - 24, 12, maxTop);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+
+function runTentRepairItem(uid, targetType) {
+  const extra = {};
+  if (targetType === 'shoes') extra.targetType = 'shoes';
+  else extra.uid = uid;
+  action('repair', extra, { force: true });
+}
+
+function handleTentPropClick(key, clientX, clientY) {
+  if (!run || !run.tentId) return;
+  const d = run.derived || {};
+  const t = run.tent || {};
+  const stoves = run.stoves || [];
+  const activeStove = pickStove(stoves, '');
+  const mateId = (t.occupants || []).find((id) => String(id) !== String(state.id));
+  const mate = mateId != null ? (remotes.get(mateId)?.t || remotes.get(Number(mateId))?.t) : null;
+
+  if (key === 'zipper') {
+    const opened = tentInterior.toggleDoor();
+    audioSys?.playCue?.('zipper', { pan: 0.12 });
+    ui.toast(opened ? '已拉开帐门查看帐外天气' : '已拉拢帐门挡风', 1800);
+    return;
+  }
+  if (key === 'exit') { tentAction('leave'); return; }
+  if (key === 'pack') { tentAction('pack'); return; }
+  if (key === 'lamp') { audioSys?.playCue?.('lamp'); action('toggleLamp', {}, { force: true }); return; }
+  if (key === 'water') { action('drink', {}, { force: true }); return; }
+  if (key === 'wet') { tentAction('dry'); return; }
+  if (key === 'sat') { useRadio(); return; }
+  if (key === 'tear') {
+    const deployed = (run.inventory || []).find((i) => i.deployed);
+    if (!deployed) { ui.toast('只有帐篷主人可修补本帐篷'); return; }
+    runTentRepairItem(deployed.uid, null);
+    return;
+  }
+  if (key === 'sleep') {
+    const items = [1, 2, 4].map((h) => {
+      const sec = sleepSimSeconds(h, run.mode);
+      const fc = run.front ? tentForecast(t, run.front, run.simSec, sec) : null;
+      return {
+        label: `睡 ${h} 游戏小时`,
+        sub: `${sec} 秒 · ${fc?.breakSec ? '⚠ 可能破损' : fc ? `预计余耐久 ${fc.left}` : '恢复精力与体温'}`,
+        primary: h === 2,
+        warn: !!fc?.breakSec,
+        run: () => tentAction('sleep' + h),
+      };
+    });
+    if (state.offline && run.task?.kind === 'sleep') {
+      items.unshift({
+        label: '离线快进本段睡眠',
+        sub: '立即结算剩余睡眠时间与天气消耗',
+        primary: true,
+        run: () => {
+          if (!solo || !soloPlayer) return;
+          const res = solo.fastForwardSleep(soloPlayer, 3600);
+          if (!res.ok) ui.toast(res.reason);
+          else if (saveDirty && run?.stage === 'active') maybeSaveNow('睡眠结束');
+        },
+      });
+    }
+    showTentPropMenu('休息入睡', items, clientX, clientY);
+    return;
+  }
+  if (key === 'stove') {
+    const ownerTag = activeStove ? (activeStove.id === state.id ? '自己炉具' : `${activeStove.name} 的炉具`) + ` · 余 ${activeStove.fuel} 格` : '当前无可用燃气';
+    const items = [
+      { label: '煮热食（给自己）', sub: `${ownerTag} · 耗 1 气 1 食品，+45 饱腹并回温`, primary: true, run: () => tentAction('cook') },
+      { label: '融雪补水', sub: `${ownerTag} · 耗 1 气换 2 次饮水`, run: () => tentAction('melt') },
+      { label: '烘干潮湿衣物', sub: `${ownerTag} · 耗 1 气降低湿冷`, run: () => tentAction('dry') },
+    ];
+    if (mate && run.team && mate.team === run.team && d.stove) {
+      const shared = (run.stoveAccess || []).some((id) => String(id) === String(mate.id));
+      items.push({
+        label: shared ? `收回 ${mate.name} 用炉授权` : `授权 ${mate.name} 共用炉具`,
+        sub: '同帐队友可直接使用你的炉具与燃气',
+        run: () => action(shared ? 'revokeStove' : 'grantStove', { targetId: mate.id, targetRun: mate.runId }, { force: true }),
+      });
+    }
+    showTentPropMenu('钛锅与炉具', items, clientX, clientY);
+    return;
+  }
+  if (key === 'food') {
+    const items = [
+      { label: '直接干吃压缩食品', sub: '立即 +35 饱腹，无需燃气', primary: !activeStove, run: () => action('eat', {}, { force: true }) },
+    ];
+    if (activeStove) {
+      items.unshift({ label: '用炉具煮热食', sub: '+45 饱腹并持续回温，耗 1 格气', primary: true, run: () => tentAction('cook') });
+    }
+    showTentPropMenu(`压缩食品（余 ${d.food || 0} 份）`, items, clientX, clientY);
+    return;
+  }
+  if (key === 'medkit') {
+    const myUnt = (run.injuries || []).find((i) => !i.treated);
+    const mateUnt = (run.teammate?.injuries || []).find((i) => !i.treated);
+    if (!myUnt && !mateUnt) { ui.toast('当前没有未处理的伤势'); return; }
+    if (myUnt && !mateUnt) { action('treat', { targetId: state.id, injuryId: myUnt.id }, { force: true }); return; }
+    const items = [];
+    if (myUnt) items.push({ label: '包扎自己伤势', sub: '耗 1 急救包', primary: true, run: () => action('treat', { targetId: state.id, injuryId: myUnt.id }, { force: true }) });
+    if (mate && mateUnt) items.push({ label: `为 ${mate.name} 包扎伤势`, sub: '耗 1 急救包', primary: !myUnt, run: () => action('treat', { targetId: mate.id, injuryId: mateUnt.id }, { force: true }) });
+    showTentPropMenu('急救处理', items, clientX, clientY);
+    return;
+  }
+  if (key === 'repair') {
+    const items = [];
+    const deployed = (run.inventory || []).find((i) => i.deployed);
+    if (t.isOwner && deployed && (t.durability ?? 100) < 100) {
+      items.push({ label: `修补本帐篷（当前 ${Math.round(t.durability)}%）`, sub: '耗 1 维修包，+40 耐久', primary: (t.durability ?? 100) < 55, run: () => runTentRepairItem(deployed.uid, null) });
+    }
+    if ((run.shoeDurability ?? 100) < 100) {
+      items.push({ label: `修补登山鞋（当前 ${Math.round(run.shoeDurability)}%）`, sub: '耗 1 维修包，+40 耐久', run: () => runTentRepairItem(null, 'shoes') });
+    }
+    for (const it of run.inventory || []) {
+      if (it.durability != null && it.durability < 100 && !it.deployed) {
+        items.push({ label: `维修 ${ITEMS[it.id]?.name || it.id}（${Math.round(it.durability)}%）`, sub: '耗 1 维修包，+40 耐久', run: () => runTentRepairItem(it.uid, null) });
+      }
+    }
+    if (!items.length) { ui.toast('所有装备耐久完好，暂无需维修'); return; }
+    showTentPropMenu(`维修装备（余 ${d.repairs || 0} 包）`, items, clientX, clientY);
+    return;
+  }
+  if (key === 'map') {
+    tentInterior.playAction('map');
+    showTentPropMenu('地图与手记', [
+      { label: '展开全屏大地图 (Shift+M)', sub: '查看路线、队友位置与地形标点', primary: true, run: () => toggleMap(true) },
+      { label: '翻开山行手记 (J)', sub: '查看状态、背包、线索与合作', run: () => openJournal('summary') },
+    ], clientX, clientY, true);
+    return;
+  }
+  if (key === 'mate' && mate) {
+    const items = [];
+    if (activeStove) {
+      items.push({
+        label: `给 ${mate.name} 煮热食`,
+        sub: '耗 1 格气与压缩食品，助同伴回温',
+        primary: true,
+        run: () => action('cook', { targetId: mate.id, stoveOwnerId: activeStove.id }, { force: true }),
+      });
+    }
+    const mateUnt = (run.teammate?.injuries || []).find((i) => !i.treated);
+    if (mateUnt) {
+      items.push({
+        label: `为 ${mate.name} 包扎伤势`,
+        sub: '耗 1 份急救包',
+        primary: true,
+        run: () => action('treat', { targetId: mate.id, injuryId: mateUnt.id }, { force: true }),
+      });
+    }
+    items.push({ label: '打开团队合作页', sub: '转交物资、授权炉具或查看状态', run: () => openJournal('coop') });
+    showTentPropMenu(`同伴 · ${mate.name}`, items, clientX, clientY);
+  }
+}
+
+bindClick('tentPropMenuClose', closeTentPropMenu);
+bindClick('tentInteriorPanelBtn', () => { closeTentPropMenu(); openCampDialog(); });
+bindClick('tentInteriorLeaveBtn', () => { closeTentPropMenu(); tentAction('leave'); });
+bindClick('tentInteriorPackBtn', () => { closeTentPropMenu(); tentAction('pack'); });
+bindClick('tentInteriorCancelBtn', () => action('cancelAction', {}, { force: true }));
+bindClick('tentInteriorFFBtn', () => {
+  if (!solo || !soloPlayer) return;
+  const res = solo.fastForwardSleep(soloPlayer, 3600);
+  if (!res.ok) ui.toast(res.reason);
+  else if (saveDirty && run?.stage === 'active') maybeSaveNow('睡眠结束');
+});
+
+let lastTentBarKey = '';
+function updateTentInteriorHud() {
+  const active = isTentInteriorActive();
+  document.body.classList.toggle('tent-interior-active', active);
+  const bar = $('tentInteriorBar');
+  if (!bar) return;
+  bar.hidden = !active;
+  if (!active) {
+    hideTentInteriorTip();
+    closeTentPropMenu();
+    if (cv.style.cursor === 'pointer' || cv.style.cursor === 'grab') cv.style.cursor = '';
+    return;
+  }
+  const t = run.tent || {};
+  const trend = run.needs?.change ?? 0;
+  const tentName = t.tentId === 'alpineTent' ? '高山帐篷' : '普通帐篷';
+  const dur = Math.round(t.durability ?? 100);
+  const statusText = `${tentName} · 耐久 ${dur}% · ${trend > 0 ? '↑回暖' : trend < 0 ? '↓降温' : '→平稳'}`;
+  const taskText = run.task ? `${taskLabel(run.task.kind)}中 · 剩 ${Math.ceil(run.task.remainingSec)} 秒` : '';
+  const showFF = !!(state.offline && run.task?.kind === 'sleep');
+  const showCancel = !!run.task;
+  const showPack = !!t.isOwner;
+  const key = `${statusText}|${taskText}|${showFF}|${showCancel}|${showPack}`;
+  if (key !== lastTentBarKey) {
+    lastTentBarKey = key;
+    $('tentInteriorStatus').textContent = statusText;
+    const taskEl = $('tentInteriorTask');
+    taskEl.hidden = !taskText;
+    taskEl.textContent = taskText;
+    $('tentInteriorFFBtn').hidden = !showFF;
+    $('tentInteriorCancelBtn').hidden = !showCancel;
+    $('tentInteriorPackBtn').hidden = !showPack;
+  }
 }
 
 // ---------------- 手记 tabs 与内容操作 ----------------
@@ -1890,6 +2325,13 @@ $('mapNavToggle')?.addEventListener('change', () => {
   if (mapView.isOpen()) mapView.update(mapContext());
   ui.toast(state.nav ? '已开启导航辅助（小地图、罗盘与地标名）' : '已关闭导航辅助');
 });
+$('firstPersonToggle')?.addEventListener('change', () => {
+  setFirstPerson($('firstPersonToggle').checked);
+});
+$('minimalHudToggle')?.addEventListener('change', () => {
+  setMinimalHud($('minimalHudToggle').checked);
+  ui.toast(state.minimalHud ? '已切至极简驴友界面（详细信息按 M 看轨迹仪或 J 开手记）' : '已切至完整仪表盘');
+});
 bindClick('trekGuideDismiss', () => {
   trekGuide.dismiss();
   if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
@@ -1953,7 +2395,7 @@ bindClick('spectateBtn', () => {
   $('watchStatus').textContent='';
   $('returnToReport').hidden = false;
   $('finishOverlay').hidden = true;
-  state.dist = 8;
+  state.dist = 4.2;
 });
 
 // 手记内合作按钮
@@ -2016,18 +2458,19 @@ $('journal')?.addEventListener('click', (e) => {
     const id = Number(b.dataset.revokeStove); const r = remotes.get(id);
     action('revokeStove', { targetId: id, targetRun: r?.t.runId }, { force: true });
   } else if (b.dataset.jact === 'claim') {
-    // 找最近营地领取
-    let best = -1, bd = 42;
-    camps.forEach((c, i) => { const d = Math.hypot(c.x - state.pos.x, c.z - state.pos.z); if (d < bd) { bd = d; best = i; } });
-    if (best < 0) { ui.toast('请在离营地 336 游戏米内领取应急干粮'); return; }
-    action('claimSupply', { campIndex: camps[best].index }, { force: true });
+    const camp = run?.campSupplies?.find(c => c.remaining && withinReach(state.pos, c));
+    if (!camp) { ui.toast('请走到尚有干粮的补给箱旁领取'); return; }
+    action('claimSupply', { campIndex: camp.campIndex }, { force: true });
   } else if (b.dataset.jact === 'water') {
-    const ws = (run?.waterSources || []).map((w) => ({ ...w, d: Math.hypot(w.x - state.pos.x, w.z - state.pos.z) })).sort((a, b) => a.d - b.d)[0];
+    const points = [...(run?.waterSources || [])].sort((a,b) => distance(a,state.pos)-distance(b,state.pos));
+    const ws = points[0];
     if (!ws) { ui.toast('未找到水源信息'); return; }
-    ui.toast(`最近水源：${ws.name}（${Math.round(ws.d * ALT_SCALE)} 游戏米）· ${ws.condition} · 本局剩余 ${ws.remainingHalf} 次饮水 · 下一个机会：${ws.next}`, 7000);
-    if (ws.d <= 38 && !ws.dry && ws.remainingHalf > 0) {
-      if (confirm(`已在「${ws.name}」（${ws.condition}），是否取水补充水瓶？`)) action('fillWater', { sourceId: ws.id }, { force: true });
-    } else if (ws.d > 38) ui.toast('走到水源附近 304 游戏米内可补水');
+    const next = points.filter(w => w.s > ws.s && !w.dry && w.remainingHalf > 0 &&
+      (w.kind !== 'snow' || run.derived.stove && run.derived.fuelUnits > 0)).sort((a,b) => a.s-b.s)[0];
+    const offer=waterOffer(ws,run.derived);
+    ui.toast(`最近水源：${ws.name}（${Math.round(distance(ws,state.pos)*ALT_SCALE)} 游戏米）· ${offer.reason || ws.condition} · 余 ${ws.remainingHalf} 次 · 前方：${next?.name || '山脚值守站'}`, 7000);
+    if (withinReach(state.pos, ws) && offer.servings && confirm(`在「${ws.name}」补充水瓶？`))
+      action('fillWater', { sourceId: ws.id }, { force: true });
   } else if (b.dataset.jact === 'forecast') {
     if (!$('outlook').hidden) { $('outlook').hidden=true; return; }
     const points = WAYPOINTS.filter(w => ['camp', 'peak', 'lake', 'exit'].includes(w.kind));
@@ -2036,7 +2479,8 @@ $('journal')?.addEventListener('click', (e) => {
       const front = climate || v13Front(1, state.mode);
       const s = sampleV13(front, nowSim + 120, w);
       const sky = mountainSky(front.seed, nowSim + 120, {...w, y:heightAt(w.x,w.z)}, frontCover(s.phase,s.remainSec));
-      return `${w.name}：${s.phase === 'storm' ? '白毛风' : s.phase === 'warning' ? '预警' : sky.label}（锋面阶段约剩 ${s.remainSec} 秒）`;
+      const wx = s.phase === 'sunny' ? sky.label : s.phase === 'warning' ? (s.precip?.label || '天气') + '预警' : (s.precip?.label || '风雪') + ' · 风力增强';
+      return `${w.name}：${wx}（天气阶段约剩 ${s.remainSec} 秒）`;
     }).join('\n');
     $('outlook').hidden = false; $('outlook').textContent = '120 秒后各地天气（按当前锋面推算，剩余时间从预报时刻起算）\n' + txt;
   } else if (b.dataset.jact === 'wait') {
@@ -2128,6 +2572,7 @@ function placeCairn() {
     if (state.localCairns.length > 3) state.localCairns.shift();
     world.syncPlayerCairns(state.localCairns); scenery.signs(state.localCairns);
     triggerHikerItemAction(self, 'cairn');
+    fpRig.triggerAction('cairn');
     ui.toast('已堆放路标玛尼堆');
     maybeSaveNow('玛尼堆');
   } else net.send({ t: 'cairn', note, x: +(state.pos.x + Math.sin(state.ry) * 1.8).toFixed(2), z: +(state.pos.z + Math.cos(state.ry) * 1.8).toFixed(2) });
@@ -2150,7 +2595,7 @@ function canShareFood(node) {
   if (!legacyStory || legacyStory.done || legacyStory.walking || !run?.derived?.food ||
       !['npc', 'light'].includes(legacyStory.kind)) return false;
   const range = distance(legacyStory, state.pos);
-  return range < 14 && (!node || node.investigated || range <= node.distance);
+  return withinReach(state.pos, legacyStory) && (!node || node.investigated || range <= node.distance);
 }
 
 let lockedCoopId = null;
@@ -2244,10 +2689,12 @@ function interactionTarget() {
   if (canShareFood(node))
     return { k:'legacyInteract', label:titles[legacyStory.kind], args:{ storyId:legacyStory.id } };
   if (node && !node.investigated) return { k:'investigate', label:'调查 · ' + node.title, args:{ nodeId:node.id } };
-  const ws = run.waterSources?.find(w => distance(w,state.pos) <= 38 && !w.dry && w.remainingHalf > 0);
-  const free = run.derived?.bottles * 2 - run.derived?.waterServings;
-  if (ws && (ws.kind === 'snow' || free > 0)) {
-    const label = ws.kind === 'snow' ? '融雪 · 1 格气换 2 次饮水' : '补水 · 可装 ' + Math.min(free,ws.remainingHalf) + ' 次';
+  const cs = run.campSupplies?.find(c => c.remaining && withinReach(state.pos,c));
+  if (cs) return { k:'claimSupply', label:cs.campName + ' · 领应急干粮（余 ' + cs.remaining + ' 份）', args:{ campIndex:cs.campIndex } };
+  const ws = run.waterSources?.find(w => withinReach(state.pos,w) && !w.dry && w.remainingHalf > 0);
+  const offer = ws && waterOffer(ws,run.derived);
+  if (offer?.servings) {
+    const label = ws.kind === 'snow' ? '融雪 · 1 格气换 2 次饮水' : '补水 · 可装 ' + offer.servings + ' 次';
     return { k:'fillWater', label:ws.name + ' · ' + label, args:{ sourceId:ws.id } };
   }
   if (node && !run.journal?.memorialized?.includes(node.id))
@@ -2448,9 +2895,12 @@ addEventListener('keydown', (e) => {
   if ($('fitting').open || $('keepsake').open) return;
   if (e.key === 'Escape') {
     if ($('journal').open || $('campDialog').open) return; // Native dialog cancel.
+    if (handheld.isOpen()) { handheld.setOpen(false); return; }
+    if (!$('tentPropMenu')?.hidden) { closeTentPropMenu(); return; }
     if (!$('helpPhraseMenu')?.hidden) { closeHelpPhraseMenu(); return; }
     if (!$('roomRosterPopover')?.hidden) { ui.setRosterOpen(false); return; }
     if (!$('registryModal').hidden || !$('guideModal').hidden) { ui.closeModals(); return; }
+    if (fly.active) { setFlyMode(false); return; }
     if (document.body.classList.contains('panorama')) { setPanorama(false); return; }
     if (state.finished && $('finishOverlay').hidden) returnToReport();
     return;
@@ -2472,7 +2922,30 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Tab') { e.preventDefault(); if ($('registryModal')?.hidden) exitPointerLock(); ui.setRegistryOpen($('registryModal')?.hidden); return; }
   if (k === '?') { if ($('guideModal')?.hidden) exitPointerLock(); ui.setGuideOpen($('guideModal')?.hidden); return; }
   if (k === 'j') { openJournal('summary'); return; }
-  if (k === 'm') { e.preventDefault(); toggleMap(); return; }
+  if (k === 't') { e.preventDefault(); setFirstPerson(!state.firstPerson); return; }
+  if (k === 'm') {
+    e.preventDefault();
+    if (e.shiftKey) { handheld.setOpen(false); toggleMap(); }
+    else if (state.insideTent) toggleMap();
+    else handheld.toggle();
+    return;
+  }
+  if (k === 'o') {
+    e.preventDefault();
+    if (!state.offline) { ui.toast('飞天巡览仅限离线模式使用'); return; }
+    setFlyMode(!fly.active);
+    return;
+  }
+  if (fly.active) {
+    if (k === 'p') { setPanorama(!document.body.classList.contains('panorama')); return; }
+    if (k === '[') { fly.speed = clamp(fly.speed * 0.72, 10, 420); return; }
+    if (k === ']') { fly.speed = clamp(fly.speed * 1.38, 10, 420); return; }
+    if (['w', 'a', 's', 'd', 'e', 'c', 'x', 'shift', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      keys.add(k);
+      e.preventDefault();
+    }
+    return;
+  }
   if (k === 'q') {
     qPressed = true;
     helpHoldOpened = false;
@@ -2667,10 +3140,18 @@ document.addEventListener('mousemove', (e) => {
   const dx = clamp(Number(e.movementX) || 0, -240, 240);
   const dy = clamp(Number(e.movementY) || 0, -240, 240);
   if (!dx && !dy) return;
+  if (fly.active) {
+    fly.yaw -= dx * 0.0032;
+    fly.pitch = clamp(fly.pitch + dy * 0.0026, -1.42, 1.42);
+    return;
+  }
   if (Math.abs(dx) > 2 || Math.abs(dy) > 2) trekGuide.markCameraTurned();
   state.yaw -= dx * 0.0032;
-  state.pitch = clamp(state.pitch + dy * 0.0026, -0.25, 1.15);
+  const minP = isOutdoorFirstPerson() ? -0.92 : -0.25;
+  const maxP = isOutdoorFirstPerson() ? 1.40 : 1.15;
+  state.pitch = clamp(state.pitch + dy * 0.0026, minP, maxP);
 });
+let downX = 0, downY = 0, dragMoved = 0;
 cv.addEventListener('pointerdown', (e) => {
   if (!state.joined) return;
   if (e.pointerType === 'mouse' && e.button !== 0) {
@@ -2679,19 +3160,89 @@ cv.addEventListener('pointerdown', (e) => {
     return;
   }
   if (isPointerLocked() || dragId !== null) return;
-  dragId = e.pointerId; px = e.clientX; py = e.clientY;
+  dragId = e.pointerId; px = downX = e.clientX; py = downY = e.clientY; dragMoved = 0;
   try { cv.setPointerCapture(e.pointerId); } catch {}
 });
 cv.addEventListener('pointermove', (e) => {
+  const tentMode = isTentInteriorActive();
+  if (tentMode && dragId === null && e.pointerType === 'mouse') {
+    const hit = tentInterior.pick(e.clientX, e.clientY);
+    const info = hit ? tentPropHoverText(hit.key) : null;
+    tentInterior.setHoverHighlight(info && $('tentPropMenu')?.hidden ? hit.key : null);
+    const tip = $('tentInteriorTip');
+    if (tip) {
+      if (info && $('tentPropMenu')?.hidden) {
+        tip.innerHTML = `<strong>${uiEscape(info.title)}</strong>${info.sub ? `<small>${uiEscape(info.sub)}</small>` : ''}`;
+        tip.hidden = false;
+        tip.style.left = clamp(e.clientX, 12, window.innerWidth - 270) + 'px';
+        tip.style.top = clamp(e.clientY, 24, window.innerHeight - 80) + 'px';
+      } else {
+        tip.hidden = true;
+      }
+    }
+    cv.style.cursor = info ? 'pointer' : 'grab';
+    return;
+  }
   if (e.pointerId !== dragId || state.spectating || isPointerLocked()) return;
   if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) { dragId = null; return; }
   const dx = e.clientX - px, dy = e.clientY - py; px = e.clientX; py = e.clientY;
+  dragMoved += Math.hypot(dx, dy);
+  if (tentMode) {
+    if (dragMoved > 7) closeTentPropMenu();
+    tentInterior.rotate(dx, dy);
+    return;
+  }
+  if (fly.active) {
+    fly.yaw -= dx * 0.0045;
+    fly.pitch = clamp(fly.pitch + dy * 0.0035, -1.42, 1.42);
+    return;
+  }
   if (Math.abs(dx) > 2 || Math.abs(dy) > 2) trekGuide.markCameraTurned();
-  state.yaw -= dx * 0.0045; state.pitch = clamp(state.pitch + dy * 0.0035, -0.25, 1.15);
+  state.yaw -= dx * 0.0045;
+  const minP = isOutdoorFirstPerson() ? -0.92 : -0.25;
+  const maxP = isOutdoorFirstPerson() ? 1.40 : 1.15;
+  state.pitch = clamp(state.pitch + dy * 0.0035, minP, maxP);
 });
-const endDrag = (e) => { if (e.pointerId === dragId) dragId = null; };
+const endDrag = (e) => {
+  if (e.pointerId !== dragId) return;
+  const wasTap = e.type === 'pointerup' && dragMoved < 8;
+  dragId = null;
+  if (wasTap && fly.active && e.pointerType === 'touch') {
+    setPanorama(!document.body.classList.contains('panorama'));
+    return;
+  }
+  if (wasTap && isTentInteriorActive()) {
+    const hit = tentInterior.pick(e.clientX, e.clientY);
+    if (hit && tentPropHoverText(hit.key)) handleTentPropClick(hit.key, e.clientX, e.clientY);
+    else closeTentPropMenu();
+  }
+};
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) { cv.addEventListener(ev, endDrag); addEventListener(ev, endDrag); }
-cv.addEventListener('wheel', (e) => { if (!state.joined) return; e.preventDefault(); state.dist = clamp(state.dist * (e.deltaY > 0 ? 1.1 : 0.9), 1.85, 42); }, { passive: false });
+// 帐内点选在 pointerup 已完成，阻止触控再向新弹出的按钮派发一次点击。
+cv.addEventListener('touchend', (e) => {
+  if (e.cancelable && isTentInteriorActive()) e.preventDefault();
+}, { passive: false });
+cv.addEventListener('wheel', (e) => {
+  if (!state.joined) return;
+  e.preventDefault();
+  if (isTentInteriorActive()) { tentInterior.zoom(e.deltaY); return; }
+  if (fly.active) {
+    fly.speed = clamp(fly.speed * (e.deltaY > 0 ? 0.85 : 1.18), 10, 420);
+    return;
+  }
+  if (isOutdoorFirstPerson()) {
+    if (e.deltaY > 0) {
+      state.dist = 1.75;
+      setFirstPerson(false, { silent: true });
+    }
+    return;
+  }
+  if (e.deltaY < 0 && state.dist <= 1.08 && !state.spectating && !state.downed && !state.insideTent) {
+    setFirstPerson(true, { silent: true });
+    return;
+  }
+  state.dist = clamp(state.dist * (e.deltaY > 0 ? 1.1 : 0.9), 1.0, 36);
+}, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => {
   if (e.target === cv || e.target?.closest?.('#fullMap, #fitting .turntable')) { e.preventDefault(); return; }
@@ -2709,6 +3260,144 @@ document.addEventListener('auxclick', (e) => {
   if (e.button === 2 || e.button === 3 || e.button === 4) e.preventDefault();
 }, { capture: true });
 function setPanorama(hidden) { document.body.classList.toggle('panorama', hidden); world.setPanorama(hidden); }
+
+// ---------------- 离线飞天地形巡览模式 ----------------
+// The mini-map and its buttons disappear on narrow and landscape phone layouts.
+const compactHud = matchMedia('(max-width: 900px), (max-height: 500px) and (orientation: landscape)');
+function placeFlyButton() {
+  const toolbar = compactHud.matches ? $('ctrls') : $('topRightBtns');
+  toolbar.append($('flyBtn'));
+}
+placeFlyButton();
+compactHud.addEventListener('change', placeFlyButton);
+
+const fly = {
+  active: false,
+  pos: new THREE.Vector3(),
+  ground: new THREE.Vector3(),
+  yaw: 0,
+  pitch: 0.28,
+  speed: 60,
+  light: 'sunny',
+  jumpsReady: false,
+  hudAt: 0,
+};
+const FLY_MARKS = [...ALL_LANDMARKS].sort((a, b) => a.s - b.s);
+function initFlySelect() {
+  if (fly.jumpsReady) return;
+  const sel = $('flyJump');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">直飞地标…</option>';
+  for (const w of FLY_MARKS) {
+    const opt = document.createElement('option');
+    opt.value = w.id;
+    opt.textContent = `${(w.s * ALT_SCALE / 1000).toFixed(1)} km · ${w.name}`;
+    sel.appendChild(opt);
+  }
+  fly.jumpsReady = true;
+}
+function flyToLandmark(id) {
+  const w = FLY_MARKS.find((m) => m.id === id);
+  if (!w) return;
+  const view = landmarkView(w, camera.aspect);
+  fly.pos.set(view.x, view.y, view.z);
+  fly.yaw = view.yaw;
+  fly.pitch = view.pitch;
+  fly.hudAt = 0;
+}
+function setFlyMode(on, { landHere = false } = {}) {
+  const want = !!on && state.joined && state.offline && !state.finished && !state.spectating;
+  if (want === fly.active) return;
+  fly.active = want;
+  document.body.classList.toggle('fly-mode', want);
+  if ($('flyBar')) $('flyBar').hidden = !want;
+  releaseInputs();
+  setPanorama(false);
+  if (want) {
+    initFlySelect();
+    $('flyJump').value = '';
+    fpRig.update(0, { active: false });
+    const gx = state.pos.x, gz = state.pos.z;
+    const gy = groundY(gx, gz);
+    fly.pos.set(gx, Math.max(state.pos.y + 18, gy + 18), gz);
+    fly.yaw = state.yaw;
+    fly.pitch = clamp(state.pitch, -1.2, 1.2);
+    if (self?.root) self.root.visible = false;
+    ui.toast('已进入飞天巡览 · WASD 飞行 · 空格/E 上升 · C/X 下降 · Shift 加速 · 滚轮调速 · O 退出', 5200);
+  } else {
+    if (landHere && state.offline && solo && run) {
+      const lx = clamp(fly.pos.x, -LIMIT_X, LIMIT_X);
+      const lz = clamp(fly.pos.z, -LIMIT_Z, LIMIT_Z);
+      const ly = world.collision.surface(lx, lz);
+      state.pos.set(lx, ly, lz);
+      lastHud = 0;
+      state.yaw = state.ry = fly.yaw;
+      state.pitch = clamp(fly.pitch, -0.25, 1.1);
+      resetMotionLocal();
+      const sp = solo.players.get(state.id);
+      if (sp) { sp.x = lx; sp.y = ly; sp.z = lz; sp.ry = state.ry; }
+      ui.toast('已降落至当前山体位置', 2400);
+    }
+    if (solo) solo.lastWall = Date.now();
+    if (climate && run) applyWeatherState(sampleV13(climate, visualTime(), state.pos));
+  }
+}
+function updateFly(dt) {
+  const fwd = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+  const strafe = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  const rise = (keys.has(' ') || keys.has('e') ? 1 : 0) - (keys.has('c') || keys.has('x') ? 1 : 0);
+  const mult = keys.has('shift') ? 3.5 : 1;
+  const v = fly.speed * mult * dt;
+  const cp = Math.cos(fly.pitch), sp = Math.sin(fly.pitch);
+  const sy = Math.sin(fly.yaw), cy = Math.cos(fly.yaw);
+  if (fwd || strafe || rise) {
+    if ($('flyJump').value) $('flyJump').value = '';
+    fly.pos.x += (sy * cp * fwd - cy * strafe) * v;
+    fly.pos.y += (-sp * fwd + rise * 0.85) * v;
+    fly.pos.z += (cy * cp * fwd + sy * strafe) * v;
+  }
+  fly.pos.x = clamp(fly.pos.x, -WORLD_W / 2 + 15, WORLD_W / 2 - 15);
+  fly.pos.z = clamp(fly.pos.z, -WORLD_D / 2 + 15, WORLD_D / 2 - 15);
+  const gy = groundY(fly.pos.x, fly.pos.z);
+  fly.pos.y = clamp(fly.pos.y, gy + 0.9, 680);
+  fly.ground.set(fly.pos.x, gy, fly.pos.z);
+  camera.position.copy(fly.pos);
+  camera.rotation.set(-fly.pitch, fly.yaw + Math.PI, 0, 'YXZ');
+  camera.updateMatrixWorld();
+  if (self?.root) self.root.visible = false;
+  const now = performance.now();
+  if (now - fly.hudAt > 120) {
+    fly.hudAt = now;
+    const el = $('flyTelemetry');
+    if (el) {
+      const alt = worldYToAlt(fly.pos.y);
+      const agl = Math.max(0, Math.round((fly.pos.y - gy) * ALT_SCALE));
+      // A lookout can sit above another bend. The menu gives the subject's
+      // mileage. Only show the camera's nearest landmark during free flight.
+      const parts = [`镜头海拔 ${alt} m`, `离地 ${agl} m`];
+      if (!$('flyJump').value) {
+        const near = FLY_MARKS.reduce((a, b) => distance(fly.pos, a) <= distance(fly.pos, b) ? a : b);
+        const km = (project(fly.pos).s * ALT_SCALE / 1000).toFixed(1);
+        parts.push(`${km} km 近${near.name}`);
+      }
+      if (!document.body.classList.contains('touch-mode')) parts.push(`速度 ${Math.round(fly.speed * mult)}u/s`);
+      el.textContent = parts.join(' · ');
+    }
+  }
+}
+bindClick('flyBtn', () => {
+  if (!state.offline) { ui.toast('飞天巡览仅限离线模式使用'); return; }
+  setFlyMode(!fly.active);
+});
+bindClick('flyExitBtn', () => setFlyMode(false));
+bindClick('flyLandBtn', () => setFlyMode(false, { landHere: true }));
+$('flyJump')?.addEventListener('change', (e) => {
+  if (e.target.value) { flyToLandmark(e.target.value); e.target.blur(); }
+});
+$('flyLight')?.addEventListener('change', (e) => {
+  fly.light = e.target.value || 'sunny';
+  e.target.blur();
+});
 
 // ---------------- 试穿与画质兼容 ----------------
 initFitting(world, { light: { label: '轻装徒步' }, balanced: { label: '均衡常规' }, heavy: { label: '重装领队' } }, () => outfitChoice, applyOutfitChoice);
@@ -2729,11 +3418,16 @@ function updateAudioLocal(dt,focus,watched) {
   if (audioElapsed < .039) return;
   const pose=watched?.hiker || self, remote=watched?.t;
   const sky=world.weather;
+  const stoveActive = !!(state.insideTent && run?.tentId && (
+    ['cook', 'melt', 'dry'].includes(run.task?.kind) ||
+    (run.tent?.occupantDetails || []).some((o) => ['cook', 'melt', 'dry'].includes(o.taskKind))
+  ));
   audioSys.update({
     pos:focus, yaw:state.yaw, camYaw:state.yaw,
     weatherPhase:state.weatherPhase, weatherMix:Math.max(sky.mix,sky.whiteout,.72*sky.crosswind),
     nightMix:world.dayInfo.nightMix, thunder:sky.thunder, ice:trailSigns.air.ice,
     inTent:remote?!!remote.tentId:state.insideTent, wet:pose.wet,
+    stoveActive, tentDoorOpen: tentInterior.doorOpen ? 1 : 0,
     temp:remote?(remote.shiver?33:37):state.temp, speed:remote?(watched.speed??0):localActor.speed,
     phase:pose.phase, grounded:remote?true:localActor.grounded, downed:!!pose.downed,
     sliding:pose.sliding,fallLeft:pose.fallLeft,joined:state.joined,
@@ -2749,6 +3443,29 @@ const shoulder = new THREE.Vector3();
 const boomEnd = new THREE.Vector3();
 let boomLength = 0, cameraLift = 0;
 
+let fpPrevYaw = START_YAW, fpPrevPitch = 0.08, camNearNow = 0.1, selfFpBodyOn = false, selfFpBodyTarget = null;
+function setCameraNear(near) {
+  if (Math.abs(camNearNow - near) < 0.002) return;
+  camNearNow = near;
+  camera.near = near;
+  camera.updateProjectionMatrix();
+}
+
+// 室外 1P 保留自身躯干与双腿（低头可见冲锋衣前襟、护膝与高帮登山靴），仅隐藏头部/背包/3P 双臂防穿模
+function setSelfFirstPersonBody(on) {
+  if (!self) return;
+  const next = !!on;
+  if (selfFpBodyOn === next && selfFpBodyTarget === self) return;
+  selfFpBodyOn = next;
+  selfFpBodyTarget = self;
+  if (self.headGroup) self.headGroup.visible = !next;
+  if (self.bag) self.bag.visible = !next;
+  for (const arm of self.arms || []) {
+    if (arm.shoulder) arm.shoulder.visible = !next;
+  }
+  self.root.scale.setScalar(next ? 1.48 : 1);
+}
+
 function updateCamera(dt) {
   const watched = state.spectating && remotes.get(spectatingId);
   const target = watched ? watched.hiker.root.position : state.pos;
@@ -2756,17 +3473,66 @@ function updateCamera(dt) {
   if (watched) {
     state.yaw = lerpAngle(state.yaw, watched.hiker.root.rotation.y, 1 - Math.exp(-dt * 3));
   }
+  const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
+  const fpActive = isOutdoorFirstPerson();
+  setCameraNear(fpActive ? 0.04 : 0.1);
+  setSelfFirstPersonBody(fpActive);
+
+  if (fpActive) {
+    // 室外第一人称：提高眼高以匹配道路/地标尺度，地平线绝对水平（无镜头摇晃防 3D 晕动症）
+    const baseEye = target.y + HIKER_HEIGHT * 1.75;
+    const aheadFloor = groundY(target.x + fx * 0.34, target.z + fz * 0.34) + 0.28;
+    const wantY = Math.max(baseEye, aheadFloor);
+    const eyeY = snap ? wantY : THREE.MathUtils.damp(shoulder.y, wantY, 14, dt);
+    shoulder.set(target.x, clamp(eyeY, baseEye - 0.10, baseEye + 0.36), target.z);
+    boomLength = 0.01;
+    // 相机相对躯干前移 0.102 单位：低头可完整看到冲锋衣前襟、裤腿与行走中的登山靴，且领口落在视野下缘之外
+    camera.position.set(shoulder.x + fx * 0.102, shoulder.y, shoulder.z + fz * 0.102);
+    const pitch1P = clamp(state.pitch, -0.92, 1.40);
+    camera.rotation.set(-pitch1P, state.yaw + Math.PI, 0, 'YXZ');
+    camera.updateMatrixWorld();
+    self.root.visible = !watched && !state.spectating && !state.insideTent;
+    if (self.root.visible && (localActor.speed || 0) < 0.05) {
+      state.ry = lerpAngle(state.ry, state.yaw, Math.min(1, dt * 10));
+      self.root.rotation.y = state.ry;
+    }
+    if (self.tag) self.tag.visible = false;
+    let dYaw = (state.yaw - fpPrevYaw) % (Math.PI * 2);
+    if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    const dPitch = pitch1P - fpPrevPitch;
+    fpPrevYaw = state.yaw; fpPrevPitch = pitch1P;
+    fpRig.update(dt, {
+      active: !document.body.classList.contains('panorama') && !mapView.isOpen(),
+      speed: localActor.speed || 0,
+      slope: localActor.lastSlope || 0,
+      sprinting: !!localActor.sprinting,
+      steady: !!state.steady,
+      hasPoles: !!run?.derived?.poles,
+      altitude: worldYToAlt(state.pos.y),
+      gaitPhase: self.phase,
+      handheldOpen: handheld.isOpen(),
+      shiver: Math.max(0, Math.min(1, (36.1 - state.temp) / 1.5)),
+      yawDelta: dYaw,
+      pitchDelta: dPitch,
+      jacketColor: self?.color || state.color,
+      reducedMotion: reduceMotion.matches,
+    });
+    return;
+  }
+
+  fpRig.update(dt, { active: false });
+  fpPrevYaw = state.yaw; fpPrevPitch = state.pitch;
   // Follow translation directly. Filtering the camera's world position while
   // aiming at the unfiltered actor used to swing the horizon on every turn.
-  const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
   campView = THREE.MathUtils.damp(campView, state.insideTent ? 1 : 0, 4, dt);
-  const radius = state.dist + campView * 2.8;
+  const radius = state.dist + campView * 1.45;
   const pitch = clamp(state.pitch + campView * .27, -.25, 1.23);
   const horizontal = radius * Math.cos(pitch);
   const vertical = radius * Math.sin(pitch);
-  const eye = target.y + HIKER_HEIGHT * .8 + campView * .6;
+  const eye = target.y + HIKER_HEIGHT * .85 + campView * .34;
   const y = snap ? eye : THREE.MathUtils.damp(shoulder.y, eye, 9, dt);
-  shoulder.set(target.x, clamp(y, eye - .35, eye + .45), target.z);
+  shoulder.set(target.x, clamp(y, eye - .22, eye + .28), target.z);
 
   // Hold the requested pitch over small bumps. Lift only for clearance,
   // then ease back down without following individual footfalls.
@@ -2774,7 +3540,7 @@ function updateCamera(dt) {
   for (let step = 1; step <= 8; step++) {
     const t = step / 8;
     const x = target.x - fx * horizontal * t, z = target.z - fz * horizontal * t;
-    const floor = groundY(x, z) + .22 + .36 * t;
+    const floor = groundY(x, z) + .12 + .20 * t;
     lift = Math.max(lift, (floor - shoulder.y) / t - vertical);
   }
   cameraLift = snap ? lift : Math.max(lift, THREE.MathUtils.damp(cameraLift, lift, 2.6, dt));
@@ -2783,16 +3549,17 @@ function updateCamera(dt) {
   const clear = shoulder.distanceTo(boomEnd);
   boomLength = snap ? clear : Math.min(clear, THREE.MathUtils.damp(boomLength, clear, 4, dt));
   camera.position.lerpVectors(shoulder, boomEnd, boomLength / Math.max(.001, clear));
-  self.root.visible = !watched && !state.spectating && !state.insideTent && boomLength > .6;
+  self.root.visible = !watched && !state.spectating && !state.insideTent && boomLength > .35;
   // A fixed optical offset keeps the player low in the frame. No lateral
   // shoulder swing, gait bob, cold shake or slope-driven automatic tilting.
   const framing = camera.aspect < .9 ? .095 : .145;
-  const rise = framing * THREE.MathUtils.smoothstep(boomLength, 1.6, 4.8) * (1 - campView);
+  const rise = framing * THREE.MathUtils.smoothstep(boomLength, .9, 2.8) * (1 - campView);
   camera.rotation.set(-Math.atan2(vertical + cameraLift, horizontal) + rise, state.yaw + Math.PI, 0, 'YXZ');
   camera.updateMatrixWorld();
-  if (self.tag) self.tag.visible = boomLength > 26;
+  if (self.tag) self.tag.visible = boomLength > 14;
 }
 
+const fpLampDir = new THREE.Vector3();
 function updateHeadlamp(dt) {
   const watched = state.spectating && remotes.get(spectatingId);
   const on = watched ? watched.t.lampOn && !watched.t.down && !watched.t.tentId : state.headlampOn && !state.downed;
@@ -2800,11 +3567,22 @@ function updateHeadlamp(dt) {
   const target = on ? 4 + 18 * world.dayInfo.nightMix : 0;
   headlamp.intensity += (target - headlamp.intensity) * Math.min(1, dt * 6);
   if (!on && headlamp.intensity < .25) { headlamp.intensity=0; return; }
+  if (!watched && isOutdoorFirstPerson()) {
+    camera.getWorldDirection(fpLampDir);
+    headlamp.position.set(camera.position.x, camera.position.y + 0.08, camera.position.z);
+    headlamp.target.position.set(
+      camera.position.x + fpLampDir.x * 8.5,
+      camera.position.y + fpLampDir.y * 8.5 - 0.25,
+      camera.position.z + fpLampDir.z * 8.5,
+    );
+    headlamp.target.updateMatrixWorld();
+    return;
+  }
   const pos = watched ? watched.hiker.root.position : state.pos;
   // Aim with the view even while standing still. Offset the virtual light
   // above and behind the hiker so the soft edge reaches the ground at their feet.
   const fx = Math.sin(state.yaw), fz = Math.cos(state.yaw);
-  headlamp.position.set(pos.x - fx * 1.15, pos.y + 2.25, pos.z - fz * 1.15);
+  headlamp.position.set(pos.x - fx * .65, pos.y + HIKER_HEIGHT * 2.1, pos.z - fz * .65);
   const tx = pos.x + fx * 7, tz = pos.z + fz * 7;
   // Limit uphill tilt to keep the first steps lit, even at a steep break in slope.
   headlamp.target.position.set(tx, clamp(groundY(tx, tz), pos.y - 2, pos.y + .45), tz);
@@ -2857,7 +3635,7 @@ function updateRemotes(dt, now) {
     const measuredSpeed = snapped ? 0 : rawSpeed;
     r.lastX = h.root.position.x; r.lastZ = h.root.position.z;
     h.fallLeft = tp.fallLeft || 0; h.fallYaw = tp.fallYaw || 0; h.tumbling = !!tp.tumbling; h.sliding = !!tp.sliding; h.injured = !!tp.injured;
-    h.shiver = !!tp.shiver;
+    h.shiver = Number.isFinite(tp.shiver) ? Math.max(0, Math.min(1, tp.shiver)) : tp.shiver ? 1 : 0;
     h.crouching = tp.activity === 'building' || tp.activity === 'assisting';
     h.steady = !!tp.steady;
     h.sprinting = tp.mv === 2;
@@ -2905,7 +3683,7 @@ function updateLocal(dt) {
     if (self) { self.root.visible = false; animateHiker(self, dt, 0); }
     return;
   }
-  if (self && self.root.visible === false && !state.insideTent) self.root.visible = true;
+  if (self && self.root.visible === false && !state.insideTent && !isOutdoorFirstPerson()) self.root.visible = true;
   // 离线权威时钟推进（关闭期间不推进，挂起标签页由 tick 上限保护；睡眠/离线用暂停说明）
   if (state.offline && solo) {
     const nowWall = Date.now();
@@ -2958,7 +3736,8 @@ function updateLocal(dt) {
   localActor.pos = state.pos;
   localActor.steady = state.steady;
   if (!state.insideTent) {
-    localActor.trail = move(localActor, { x, z, jump, sprint: keys.has('shift') || state.touchSprint }, dt, heightAt, surfaceHeightAt, storm, world.collision);
+    // 举着手持离线轨迹仪时模拟低头看手机步速：允许慢走但禁止疾跑
+    localActor.trail = move(localActor, { x, z, jump, sprint: !handheld.isOpen() && (keys.has('shift') || state.touchSprint) }, dt, heightAt, surfaceHeightAt, storm, world.collision);
     state.x = state.pos.x; state.z = state.pos.z;
     clampBounds();
     if (localActor.fallLeft) {
@@ -2979,7 +3758,7 @@ function updateLocal(dt) {
   state.x = state.pos.x; state.z = state.pos.z;
   self.root.position.copy(state.pos);
   self.root.rotation.y = state.ry;
-  self.shell?.color?.setScalar(1 - state.wet * 0.34);
+  self.setWetness?.(state.wet);
   self.steady = state.steady;
   self.assisted = localActor.assisted;
   self.sprinting = localActor.sprinting;
@@ -2988,7 +3767,7 @@ function updateLocal(dt) {
   self.fatigue = state.fatigue; self.wet = reduceMotion.matches ? 0 : state.wet;
   self.imbalance = reduceMotion.matches ? 0 : localActor.danger;
   self.injured = state.injuries.some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated);
-  self.shiver = state.temp < 34.5;
+  self.shiver = Math.max(0, Math.min(1, (36.1 - state.temp) / 1.5));
   self.crouching = run.task?.kind === 'build' || !!run.assistingId;
   self.reducedMotion = reduceMotion.matches; self.fallLeft = localActor.fallLeft; self.sliding = localActor.sliding;
   self.fallYaw = localActor.fallYaw || 0;
@@ -3038,6 +3817,14 @@ function updateHUDFrame(dt, now) {
   const day = v13Day(MODES[state.mode], simNow, MODES[state.mode].startTod);
   ui.updateProgressHUD({...s, day}, state.pos, simNow, {
     phase: state.weatherPhase, remainSec: state.weatherRemainSec,
+    precip: state.weatherKind ? { kind: state.weatherKind, liquid: state.weatherLiquid, label: state.weatherLabel } : null,
+  });
+  if (state.insideTent && handheld.isOpen()) handheld.setOpen(false);
+  handheld.update({
+    run: s, pos: state.pos, yaw: state.yaw, simSec: simNow, dt: 0.15, day,
+    weather: { phase: state.weatherPhase, remainSec: state.weatherRemainSec, precip: state.weatherKind ? { kind: state.weatherKind, label: state.weatherLabel } : null },
+    trail: diary.trail, remotes, mode: state.mode, nowMs: now,
+    canAlert: !state.insideTent && !state.finished && !state.downed && !fly.active && !state.spectating && s.stage === 'active',
   });
   ui.setOnline(onlineCount());
   if (!state.offline && !$('roomRosterPopover')?.hidden) refreshRoomRoster();
@@ -3096,6 +3883,15 @@ function updateHUDFrame(dt, now) {
     ui.showAdvice(`陷入雪坑 · ${s.ropePartner ? '可请绳伴拉出，或' : ''}反复挣脱加快自救 · 自行脱困约 ${Math.ceil(s.pit.remainingSec * 4)} 秒`, 'high');
   } else {
     const adv = [];
+    const waterSite=s.waterSources?.find(w=>withinReach(state.pos,w));
+    const keeper=s.campSupplies?.find(c=>c.keeper && distance(c,state.pos)<4);
+    if(keeper && !s.tentId){
+      const water=s.waterSources?.find(w=>w.s>=keeper.s-.5 && w.remainingHalf && w.kind!=='snow');
+      adv.push('值守者 · '+(keeper.remaining?'箱里还剩 '+keeper.remaining+' 份干粮':'你的干粮已领完')+
+        (water?'，可在'+water.name+'补水':''));
+    }
+    if(waterSite && !s.tentId)
+      adv.push(waterSite.name+' · '+(waterOffer(waterSite,s.derived).reason || waterSite.condition)+' · 余 '+waterSite.remainingHalf+' 次饮水');
     if (s.tentId) adv.push(`帐内 · 帐篷耐久 ${Math.round(s.tent?.durability || 100)} · 打开背包/扎营面板管理`);
     else if (s.task?.kind === 'build') adv.push(s.task.params?.assistName
       ? `${s.task.params.assistName} 正在帮你搭帐 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒）`
@@ -3130,13 +3926,10 @@ function updateHUDFrame(dt, now) {
     if (state.mode === 'trek' && !trekGuide.dismissed && !state.finished && !state.downed) {
       const nearSupply = (s.campSupplies || []).find((c) => {
         if (!c || (c.remaining || 0) <= 0) return false;
-        const wp = WAYPOINTS[c.campIndex];
-        return wp && distance(wp, state.pos) <= 42;
+        return withinReach(state.pos, c);
       });
-      const freeWater = (s.derived?.bottles || 0) * 2 - (s.derived?.waterServings || 0);
-      const nearFullWater = freeWater <= 0
-        ? (s.waterSources || []).find((w) => w.kind !== 'snow' && !w.dry && w.remainingHalf > 0 && distance(w, state.pos) <= 30)
-        : null;
+      const nearFullWater = s.derived?.bottles > 0 && (s.waterSources || []).find(w =>
+        withinReach(state.pos, w) && waterOffer(w, s.derived).reason === '水瓶已满');
       const offRouteUnits = !state.nav && !s.tentId ? project(state.pos).dist : 0;
       const tip = trekGuide.update(guideDt, {
         touch: touchUi,
@@ -3151,7 +3944,7 @@ function updateHUDFrame(dt, now) {
         headlampOn: !!state.headlampOn,
         hasLamp: !!s.derived?.lamp,
         nearSupplyCamp: nearSupply?.campName || null,
-        nearFullWater: nearFullWater?.name || null,
+        nearFullWater,
         steady: !!state.steady,
         slope: localActor.lastSlope || 0,
         danger: localActor.danger || 0,
@@ -3178,6 +3971,9 @@ function updateHUDFrame(dt, now) {
 
   // Arrival is reversible until the player explicitly reports home.
   $('stationPrompt').toggleAttribute('hidden',mapView.isOpen() || targetAction?.k !== 'finish');
+
+  // 离线飞天巡览入口只在离线未结算时显示
+  if ($('flyBtn')) $('flyBtn').hidden = !state.offline || state.finished || state.spectating;
 
   // 环境暗角与雾
   updateStormFx();
@@ -3315,9 +4111,12 @@ function tick(frameTime) {
 
   const workStart = performance.now();
   const draw = frameGate.take(frameTime);
-  // 离线模拟时间只在游戏活动且页面可见时推进；地图打开时照常推进，弹窗中除地图外也照常推进（联机同理）
-  if (state.offline && solo && !document.hidden) solo.tick(Date.now());
-  updateLocal(dt);
+  // 离线模拟时间只在游戏活动且页面可见时推进；飞天巡览期间暂停体能/时间消耗
+  if (state.offline && solo && !document.hidden) {
+    if (fly.active) solo.lastWall = Date.now();
+    else solo.tick(Date.now());
+  }
+  if (!fly.active) updateLocal(dt);
   if (!run) {
     if (self) { self.root.visible = false; }
     if (draw) {
@@ -3329,13 +4128,13 @@ function tick(frameTime) {
   updateRemotes(dt, frameTime);
   const storySec = visualTime();
   // 轨迹与天气日记
-  if (run && !state.finished && !state.disconnected) {
+  if (run && !state.finished && !state.disconnected && !fly.active) {
     const lastPt = diary.trail.at(-1);
     if (!lastPt || Math.hypot(lastPt[0] - state.pos.x, lastPt[1] - state.pos.z) > 4) {
       diary.trail.push([+state.pos.x.toFixed(1), +state.pos.z.toFixed(1)]);
       if (diary.trail.length > 1800) diary.trail.splice(0, 300);
     }
-    const ph = state.weatherPhase; diary.sky.add(ph === 'storm' ? '风雪' : ph === 'warning' ? '预警' : world.weather.label);
+    const ph = state.weatherPhase; diary.sky.add(ph === 'storm' ? state.weatherLabel || '风雪' : ph === 'warning' ? `${state.weatherLabel || '天气'}预警` : world.weather.label);
     if (climate) {
       applyWeatherState(sampleV13(climate,storySec,state.pos));
     }
@@ -3344,20 +4143,31 @@ function tick(frameTime) {
   if (state.offline && solo && run) run.simSec = solo.simSec;
 
   const modeTime = MODES[state.mode];
-  const {isNight, timeOfDay} = v13Day(modeTime, storySec, modeTime.startTod);
+  const dayRes = v13Day(modeTime, storySec, modeTime.startTod);
+  const flyTod = fly.active && fly.light !== 'room'
+    ? (fly.light === 'dawn' ? 0.285 : fly.light === 'dusk' ? 0.742 : 0.42)
+    : dayRes.timeOfDay;
+  const isNight = fly.active && fly.light !== 'room' ? false : dayRes.isNight;
+  if (fly.active && fly.light !== 'room') {
+    applyWeatherMsg({ phase: 'sunny', remainSec: 999 });
+  } else if (fly.active && climate) {
+    applyWeatherState(sampleV13(climate, storySec, fly.ground));
+  }
   const departingLight = recovered.update(state, storySec, dt, camera, isNight);
   scenery.update(state, legacyStory, remotes, frameTime / 1000, dt, storySec, departingLight, isNight, localActor);
-  updateCamera(dt); updateHeadlamp(dt);
-  world.syncDayTime(timeOfDay, modeTime.dayLen);
+  if (fly.active) updateFly(dt);
+  else { updateCamera(dt); updateHeadlamp(dt); }
+  world.syncDayTime(flyTod, modeTime.dayLen);
   world.weather.mode = state.mode;
   world.weather.simSec = storySec;
   world.weather.seed = climate?.seed ?? 0;
+  world.weather.clearAir = fly.active && fly.light !== 'room';
   const watched = state.spectating && remotes.get(spectatingId);
-  const focus=watched?watched.hiker.root.position:state.pos;
+  const focus = fly.active ? fly.ground : (watched ? watched.hiker.root.position : state.pos);
   if (watched && climate) applyWeatherState(sampleV13(climate,storySec,focus));
   if (narrative) {
     try {
-      const sharing = !state.spectating && legacyStory && distance(legacyStory, state.pos) < 14 &&
+      const sharing = !state.spectating && legacyStory && withinReach(state.pos, legacyStory) &&
         (legacyStory.done ? storySec - legacyStory.recovery?.startSim < 5 : canShareFood(findNearbyNarrative()));
       narrative.update({
         pos:focus, journal:run.journal, headlampOn:watched?watched.t.lampOn:state.headlampOn,
@@ -3366,10 +4176,12 @@ function tick(frameTime) {
       },camera,dt);
     } catch (e) { if (!narrative._err) { narrative._err=true; console.warn(e); } }
   }
+  supplyModels.update(run?.waterSources || [],run?.campSupplies || [],focus,dt);
   trailSigns.update(run?.hazards||[],run?.waterSources||[],focus,storySec,reduceMotion.matches,
     state.nav && !state.finished && !document.body.classList.contains('panorama'));
 
   if (nowMs() - lastHud > 150) { lastHud = nowMs(); updateHUDFrame(dt, nowMs()); }
+  updateTentInteriorHud();
   updateAudioLocal(dt,focus,watched);
   // 近景气泡尺寸限制
   for (const h of [self, ...[...remotes.values()].map((r) => r.hiker)]) {
@@ -3393,12 +4205,42 @@ function tick(frameTime) {
   if (paused) diagnostics.pause();
   if (!draw) return;
   measureFrames(frameTime);
-  world.update(Math.min(sceneTime, .1), camera.position, focus,trailSigns.air);
+  const stepScene = Math.min(sceneTime, .1);
   sceneTime = 0;
-  // Under the map, maintain input, simulation, and network updates at the normal rate.
-  if (!mapView.isOpen() || frameTime - lastMapBackground >= 100) {
-    renderer.render(scene, camera);
-    lastMapBackground = frameTime;
+  if (isTentInteriorActive()) {
+    const tOcc = run.tent?.occupants || [];
+    const mateId = tOcc.find((id) => String(id) !== String(state.id));
+    let mateEnv = null;
+    if (mateId != null) {
+      const rem = remotes.get(mateId)?.t || remotes.get(Number(mateId))?.t || null;
+      const det = (run.tent?.occupantDetails || []).find((o) => String(o.id) === String(mateId));
+      mateEnv = {
+        id: mateId,
+        name: det?.name || rem?.name || '同伴',
+        color: rem?.color || '#7fdcff',
+        loadout: rem?.loadout || 'balanced',
+        taskKind: det?.taskKind || null,
+        injured: !!rem?.injured,
+        shiver: !!rem?.shiver,
+        lampOn: !!rem?.lampOn,
+      };
+    }
+    tentInterior.render(stepScene, run, {
+      storm: state.weatherIntensity,
+      nightMix: world.dayInfo.nightMix,
+      timeOfDay: flyTod,
+      reducedMotion: reduceMotion.matches,
+      mate: mateEnv,
+      selfColor: self?.color || state.color || '#e54f29',
+      selfLoadout: self?.loadout || run?.loadout || 'balanced',
+    });
+  } else {
+    world.update(stepScene, camera.position, focus, trailSigns.air);
+    // Under the map, maintain input, simulation, and network updates at the normal rate.
+    if (!mapView.isOpen() || frameTime - lastMapBackground >= 100) {
+      renderer.render(scene, camera);
+      lastMapBackground = frameTime;
+    }
   }
   if (!paused) diagnostics.sample(frameTime,performance.now()-workStart,state.offline,pingMs);
 }

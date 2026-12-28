@@ -67,7 +67,7 @@ try {
  const active=await take(page,'rock-active',200);
  assert.match(active.hz,/附近危险.+九重石海/);
  assert.equal(active.health,warn.health);
- await page.keyboard.press('m');await take(page,'rock-map');await page.keyboard.press('Escape');
+ await page.keyboard.press('Shift+M');await take(page,'rock-map');await page.keyboard.press('Escape');
  await page.keyboard.down('w');
  await page.waitForFunction(()=>game.player.hazardFlags.hits['r-rockfall-1']==='hit');
  await page.keyboard.up('w');
@@ -101,10 +101,12 @@ try {
  assert.ok(before.supported&&!before.failed && before.contextState==='running');
  await page.waitForFunction(()=>game.world.weather.thunder>.85 && game.sound.debugState.thunder.gain>.01);
  assert.match((await take(page,'thunder')).hz,/危险生效.+高脊雷暴/);
+ if (!(await page.isVisible('#muteBtn'))) await page.click('#moreBtn');
  await page.click('#muteBtn');await page.waitForTimeout(170);
  const muted=await page.evaluate(()=>game.sound.debugState);
  assert.equal(muted.muted,true);assert.equal(muted.thunder.gain,0);
  assert.equal(muted.wind.gain,0);assert.equal(muted.footstep.gain,0);
+ if (!(await page.isVisible('#muteBtn'))) await page.click('#moreBtn');
  await page.click('#muteBtn');
  await page.waitForFunction(()=>game.sound.debugState.thunder.gain>.01);
  assert.equal(await page.evaluate(()=>game.sound.debugState.nodeCount),before.nodeCount);
@@ -117,7 +119,10 @@ try {
  await page.evaluate(async ()=>{
    const {waterView,WATER_BY_ID}=await import('/shared/sites.js');
    const {player:p,room:r}=game;
-   while(waterView(WATER_BY_ID['w-2900'],r.seed).dry)r.seed++;
+   const spring=WATER_BY_ID['w-2900'];
+   while(waterView(spring,r.seed).dry)r.seed++;
+   const y=game.world.collision.surface(spring.x,spring.z);
+   Object.assign(p,{x:spring.x,z:spring.z,y});game.state.pos.set(spring.x,y,spring.z);
    game.action('drink');
  });
  const ws=await take(page,'spring');

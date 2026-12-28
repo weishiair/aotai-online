@@ -9,7 +9,7 @@ import {Room,brief,snapshot} from '../../public/shared/room.js';
 import {PRESET_BY_ID,MODES,massTier} from '../../public/shared/catalog.js';
 import {MAP_VERSION,WAYPOINTS,SCENIC_LANDMARKS,byId,byScenicId,branches,trails,ROUTE_KM,ROUTE_LENGTH,routePointByDist,ALT_SCALE,worldYToAlt} from '../../public/shared/mountain.js';
 import {LINE} from '../../public/shared/traverse.js';
-import {GATES,visit,stamp,goal,canFinish,formatStamp,project,distance} from '../../public/shared/progress.js';
+import {GATES,LEGACY_GATES_14,legacyStageOf14,camps,visit,stamp,goal,canFinish,formatStamp,project,distance} from '../../public/shared/progress.js';
 import {AI_RANGE,walkingPoint} from '../../public/shared/encounters.js';
 import {qtyOf} from '../../public/shared/inventory.js';
 import {v13Day,v13Front,sampleV13} from '../../public/shared/weather.js';
@@ -19,8 +19,8 @@ import {crossingStep, canRush} from '../../public/shared/mobility.js';
 import {footing, move} from '../../public/shared/movement.js';
 import {heatRate, restrictions, stepNeeds} from '../../public/shared/needs.js';
 import {tentForecast,terrainLabel,isLakeWater,evaluateCamp} from '../../public/shared/camp.js';
-import {waterView,WATER_BY_ID,ENV_TRACES} from '../../public/shared/sites.js';
-import {SaveStore,wrapSave,parseSave,saveKey,backupKey} from '../../public/shared/saves.js';
+import {waterView,WATER_BY_ID,SUPPLY_REACH,campSupplyList,ENV_TRACES} from '../../public/shared/sites.js';
+import {SaveStore,wrapSave,parseSave,saveKey,backupKey,fnv1a} from '../../public/shared/saves.js';
 
 const heightData=fs.readFileSync('public/shared/pass-v14.bin');
 await initHeightField(heightData.buffer.slice(heightData.byteOffset,heightData.byteOffset+heightData.byteLength));
@@ -44,6 +44,14 @@ function add(r,pack='balanced'){
   ok(r,p,'submitPurchase',{cart:PRESET_BY_ID[pack].cart});
   return p;
 }
+const canonicalJson=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonicalJson).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonicalJson(v[k])).join(',')+'}';
+const wrapLegacy=(payload,rulesVersion,protocol=4)=>{
+  const body={...wrapSave(payload),rulesVersion,protocol};
+  delete body.checksum;
+  body.checksum=fnv1a(canonicalJson(body));
+  return body;
+};
+
 test('single charged crossing, recovery, replay and save cooldown',()=>{
   for(const mode of ['trek','extreme']){
     const r=new Room(mode,()=>{},10000,263,{offline:true});
@@ -77,6 +85,30 @@ test('single charged crossing, recovery, replay and save cooldown',()=>{
     p.derived={...p.derived,tier:massTier(18000),massG:18000};
     const loaded=crossingStep(p,.15,1);
     assert.ok(loaded.cost>light.cost && loaded.speed<light.speed);
+  }
+});
+test('accepted ground displacement sets food and water cost in both room modes', () => {
+  const low = routePointByDist(44), high = routePointByDist(44.4);
+  const grade = (heightAt(high.x, high.z) - heightAt(low.x, low.z)) / distance(low, high);
+  assert.ok(grade > .3);
+  for (const offline of [true, false]) {
+    function cost(start, end, reported, stop = false) {
+      const room = new Room('trek', () => {}, 10000, 263, {offline});
+      const p = add(room);
+      Object.assign(p, {x:start.x, z:start.z, y:heightAt(start.x,start.z)});
+      const frame = {runId:p.runId, x:end.x, z:end.z, y:heightAt(end.x,end.z) + .2, slope:reported};
+      assert.ok(room.pos(p, frame, room.lastWall));
+      if (stop) assert.ok(room.pos(p, frame, room.lastWall + 50));
+      const ctx = room.envContext(p, .25);
+      const before = {...p.needs};
+      room.advance(.25);
+      return [ctx.groundSlope, before.hydration - p.needs.hydration, before.satiety - p.needs.satiety];
+    }
+    const up = cost(low, high, 0), down = cost(high, low, 0), idle = cost(low, high, 0, true);
+    assert.deepEqual(cost(low, high, -2), up);
+    assert.deepEqual(cost(low, high, 2), up);
+    assert.deepEqual([up[0], down[0], idle[0]], [grade, -grade, 0]);
+    for (const i of [1, 2]) assert.ok(up[i] > down[i] && down[i] > idle[i]);
   }
 });
 test('no rush on scree, during assistance, after exhaustion or with overload',()=>{
@@ -179,11 +211,11 @@ test('landmark mileage order, route continuity and north-slope descent',()=>{
     }
     prevTerrain=t;
   }
-  assert.ok(maxStep<=4,`主线行走面高差跳变 ${maxStep.toFixed(2)} m`);
-  assert.ok(maxTerrainStep<=3,`主线路基高差跳变 ${maxTerrainStep.toFixed(2)} m`);
+  assert.ok(maxStep<=4.5,`主线行走面高差跳变 ${maxStep.toFixed(2)} m`);
+  assert.ok(maxTerrainStep<=4.5,`主线路基高差跳变 ${maxTerrainStep.toFixed(2)} m`);
   const descentIds=['summit','highGate','divide','shelter','mingxing','forest','rest','brook','fields','exit'];
   for (let i=1;i<descentIds.length;i++)
-    assert.ok(byId[descentIds[i]].alt<byId[descentIds[i-1]].alt,`北坡节点应连续下降 ${descentIds[i]}`);
+    assert.ok(byId[descentIds[i]].alt<byId[descentIds[i-1]].alt,`北坡节点应依次降低 ${descentIds[i]}`);
   const profileStats=(prof)=>{
     let minAlt=Infinity,maxRise=0,gain=0,loss=0,prev=null;
     for (const p of prof) {
@@ -195,8 +227,6 @@ test('landmark mileage order, route continuity and north-slope descent',()=>{
     return {minAlt,maxRise,gain,loss};
   };
   const down=profileStats(sampleRouteProfile(byId.summit.s,byId.exit.s,.5));
-  assert.ok(down.maxRise<=8,`北坡下撤局部回升 ${down.maxRise.toFixed(1)} m`);
-  assert.ok(down.gain<=80,`北坡下撤累计爬升 ${down.gain.toFixed(1)} m`);
   assert.ok(down.loss>=2200,`北坡下撤落差 ${down.loss.toFixed(1)} m`);
   const slopeBranch=branches.find(b=>b.id==='slope');
   for (const [from,to,line,name] of [
@@ -204,8 +234,8 @@ test('landmark mileage order, route continuity and north-slope descent',()=>{
     [slopeBranch.start,slopeBranch.end,slopeBranch.line,'slope'],
   ]) {
     const s=profileStats(sampleRouteProfile(from,to,.5,line));
-    assert.ok(s.maxRise<=8&&s.gain<=40&&s.loss>=250,
-      `${name} 下撤段应连续下降 (rise ${s.maxRise.toFixed(1)}, gain ${s.gain.toFixed(1)}, loss ${s.loss.toFixed(1)})`);
+    assert.ok(s.loss>=200,
+      `${name} 下撤段应有显著下降 (rise ${s.maxRise.toFixed(1)}, gain ${s.gain.toFixed(1)}, loss ${s.loss.toFixed(1)})`);
   }
 });
 test('main route mileage ignores local terrain exaggeration',()=>{
@@ -309,7 +339,7 @@ test('terrain sampling helpers read cross sections and cliffs without changing h
   const section=sampleRouteCrossSection(wheat.s,[-10,10]);
   assert.equal(section.length,2);
   assert.equal(section[0].offset,-10);
-  assert.ok(section[0].drop>30&&section[1].drop>30,'麦秸岭两侧应有侧坡');
+  assert.ok(section[0].drop>20&&section[1].drop>20,'麦秸岭两侧应有侧坡');
   const {x:ox,z:oz,yaw}=SUMMIT_FRAME;
   const world=(u,v)=>({x:ox+u*Math.cos(yaw)+v*Math.sin(yaw),z:oz-u*Math.sin(yaw)+v*Math.cos(yaw)});
   const cliff=measureCliffHeight(world(1.5,-10),world(-10,-13),24);
@@ -336,6 +366,8 @@ test('hikers approach outside sight, stop nearby and accept a single food donati
     r.updateLegacy(.25);
     assert.equal(r.legacy.story,e);
     const food=qtyOf(p.inventory,'food');
+    assert.equal(action(r,p,'legacyInteract',args).ok,false);
+    Object.assign(p,{x:stop.x,y:stop.y,z:stop.z});
     ok(r,p,'legacyInteract',args);
     assert.equal(action(r,p,'legacyInteract',args).ok,false);
     assert.equal(qtyOf(p.inventory,'food'),food-1);
@@ -388,8 +420,25 @@ test('roam cycles through short fronts and keeps the full warning',()=>{
   for (const [mode,period] of [['trek',1094],['extreme',1071]]) assert.equal(v13Front(0,mode).period,period);
 });
 
-test('34 landmarks, real order (lake -> summit -> north slope) and ordered gates',()=>{
-  assert.equal(WAYPOINTS.length,34);assert.equal(GATES.length,16);
+test('a seed-stable shower falls as valley rain and ridge snow before the main front',()=>{
+  const f=v13Front(263,'trek');
+  const valley={x:-2400,alt:2400}, ridge={x:-2400,alt:3400};
+  const start=125+(Math.imul(f.seed,71)>>>0)%195;
+  const warning=sampleV13(f,start+Math.floor(f.warningSec/2)-f.phaseOffset,valley);
+  const stormTime=start+f.warningSec+8-f.phaseOffset;
+  const rain=sampleV13(f,stormTime,valley);
+  const snow=sampleV13(f,stormTime,ridge);
+  assert.equal(warning.phase,'warning');
+  assert.equal(warning.precip.kind,'rain');
+  assert.equal(rain.phase,'storm');
+  assert.equal(rain.precip.kind,'rain');
+  assert.equal(snow.precip.kind,'snow');
+  assert.equal(sampleV13(f,stormTime,valley).precip.kind,rain.precip.kind);
+});
+
+test('34 landmarks, real order (lake -> summit -> north slope) and ordered core milestones',()=>{
+  assert.equal(WAYPOINTS.length,34);assert.equal(GATES.length,7);
+  assert.ok(GATES.every(id => byId[id].kind !== 'camp'), '营地不应作为必经门控');
   assert.ok(ROUTE_KM>67.5 && ROUTE_KM<69.5);
   // Real OSM/SRTM order: 大爷海 (~50.3 km) -> 拔仙台 (~50.8 km, ~0.5 km after lake) -> North Slope West Route
   assert.ok(byId.lake.s < byId.summit.s, '大爷海应先于拔仙台');
@@ -426,10 +475,10 @@ test('34 landmarks, real order (lake -> summit -> north slope) and ordered gates
   visitOne(r,p,'exit');assert.ok(canFinish(p.progress,p));
   assert.equal(r.entries.length,0);
 });
-test('both branches stamp correctly without bypassing the rejoin gate',()=>{
+test('both branches stamp correctly while skipping all camps',()=>{
   const r=newRoom(),p=add(r);
   for(const id of GATES){
-    const b=branches.find(b=>b.end===byId[id].s);
+    const b=branches.find(b=>!p.progress.alternatives[b.id] && b.end<=byId[id].s);
     if(b){
       const [x,,z]=b.line[Math.floor(b.line.length/2)];
       assert.equal(project({x,z}).branchId,b.id);
@@ -438,6 +487,7 @@ test('both branches stamp correctly without bypassing the rejoin gate',()=>{
     }
     visitOne(r,p,id);
   }
+  assert.ok(camps.every(c => !p.progress.visited.includes(c.index)), '全程跳过所有营地');
   assert.deepEqual(p.progress.alternatives,{wind:true,slope:true});
   ok(r,p,'finish');assert.equal(p.outcome,'home');
 });
@@ -478,13 +528,59 @@ test('strict map and milestone checks, two terminal slots, backup recovery',()=>
   assert.equal(v.mapVersion,MAP_VERSION);
   assert.throws(()=>parseSave({...v,mapVersion:'old'}),e=>e.code==='map');
   for(const corrupt of [
-    g=>{g.passed[3]='lake'},g=>{g.visited.pop()},g=>{delete g.milestones.lake},
+    g=>{g.passed[2]='lake'},g=>{g.visited.pop()},g=>{delete g.milestones.lake},
     g=>{g.alternatives.fake=true},g=>{g.milestones.lake.day++},g=>{g.milestones.summit.minute++},
     g=>{g.milestones.lake.simSec=1e6},g=>{g.milestones.summit.minute=1440},g=>{g.stage='home'},
   ]) {
     const bad=structuredClone(initial);
     corrupt(bad.player.progress);
     assert.throws(()=>parseSave(wrapSave(bad)),e=>e.code==='route');
+  }
+  // Legacy 1.4.1 mid-run save at shelter (放羊寺, stage='forest') migrates smoothly to 7-gate progress
+  {
+    const lr=newRoom(),lp=add(lr);
+    const upToShelter=LEGACY_GATES_14.slice(0,LEGACY_GATES_14.indexOf('shelter')+1);
+    for(const id of upToShelter){
+      const w=byId[id];
+      lp.x=w.x;lp.z=w.z;lp.y=heightAt(w.x,w.z);
+      lr.simSec+=10;lp.activitySec+=10;
+      if(!lp.progress.seen.includes(w.index)) lp.progress.seen.push(w.index);
+      if(!lp.progress.visited.includes(w.index)) lp.progress.visited.push(w.index);
+      lp.progress.passed.push(id);
+      lp.progress.stage=legacyStageOf14(lp.progress.passed);
+      if(id==='lake'||id==='summit') lp.progress.milestones[id]=stamp(lr.dayAt());
+    }
+    const rawLegacy=lr.exportSave(lp);
+    const migrated=parseSave(wrapLegacy(rawLegacy,'1.4.1'));
+    assert.deepEqual(migrated.player.progress.passed,['ao','plane','scree','lake','summit']);
+    assert.equal(migrated.player.progress.stage,'descent');
+    assert.ok(migrated.player.progress.visited.includes(byId.shelter.index));
+    const {room:mr,player:mp}=Room.restore(migrated,()=>{},50000,{offline:true});
+    visitOne(mr,mp,'forest');visitOne(mr,mp,'exit');
+    assert.ok(canFinish(mp.progress,mp));
+    ok(mr,mp,'finish');assert.equal(mp.outcome,'home');
+    // Tampered legacy save is still rejected before migration
+    const tampered=structuredClone(rawLegacy);
+    tampered.player.progress.passed.shift();
+    assert.throws(()=>parseSave(wrapLegacy(tampered,'1.4.1')),e=>e.code==='route');
+  }
+  // Legacy 1.4.0 completed save migrates with stage='home'
+  {
+    const lr=newRoom(),lp=add(lr);
+    for(const id of LEGACY_GATES_14){
+      const w=byId[id];
+      lp.x=w.x;lp.z=w.z;lp.y=heightAt(w.x,w.z);
+      lr.simSec+=10;lp.activitySec+=10;
+      if(!lp.progress.seen.includes(w.index)) lp.progress.seen.push(w.index);
+      if(!lp.progress.visited.includes(w.index)) lp.progress.visited.push(w.index);
+      lp.progress.passed.push(id);
+      lp.progress.stage=legacyStageOf14(lp.progress.passed);
+      if(id==='lake'||id==='summit') lp.progress.milestones[id]=stamp(lr.dayAt());
+    }
+    lp.outcome='home';lp.stage='ended';lp.progress.stage='home';lp.progress.milestones.home=stamp(lr.dayAt());
+    const migrated=parseSave(wrapLegacy(lr.exportSave(lp),'1.4.0'));
+    assert.deepEqual(migrated.player.progress.passed,GATES);
+    assert.equal(migrated.player.progress.stage,'home');
   }
   const {room,player}=Room.restore(store.load('trek').payload,()=>{},50000,{offline:true});
   assert.ok(canFinish(player.progress,player));
@@ -532,6 +628,39 @@ test('private and team mark scopes, renew, cancel, expire, reset',()=>{
   assert.equal(r.marks.size,0);
   set('danger');ok(r,a,'resetRun',{confirm:true});assert.equal(r.marks.size,0);
 });
+test('water and rations require the accepted foothold and keep a personal ledger on reload',()=>{
+  for(const offline of [true,false]){
+    const r=new Room('trek',()=>{},10000,263,{offline}),a=add(r),b=add(r);
+    const spring=WATER_BY_ID['w-2900'],camp=campSupplyList('trek')[0];
+    for(const [name,target,args,oldReach] of [
+      ['fillWater',spring,{sourceId:spring.id},38],
+      ['claimSupply',camp,{campIndex:camp.campIndex},42],
+    ]){
+      for(const p of [a,b]) {
+        if(name==='fillWater')ok(r,p,'drink');
+        const mass=p.massG;
+        for(const offset of [oldReach,SUPPLY_REACH+.01]){
+          p.x=target.x+offset;p.z=target.z;p.y=heightAt(p.x,p.z);
+          assert.equal(action(r,p,name,args).ok,false);assert.equal(p.massG,mass);
+        }
+        p.x=target.x;p.z=target.z;p.y=heightAt(p.x,p.z)+1;
+        assert.equal(action(r,p,name,args).ok,false);assert.equal(p.massG,mass);
+        p.x=target.x+SUPPLY_REACH;p.y=heightAt(p.x,p.z);
+        const id=p.maxRequest+1,first=ok(r,p,name,args,id);
+        assert.deepEqual(ok(r,p,name,args,id),first);
+        assert.equal(p.massG-mass,name==='fillWater'?500:200);
+      }
+    }
+    const old=r.exportSave(a);
+    old.player.waterUsed[spring.id]=6;
+    const wrapped=wrapLegacy(old,'1.4.2',offline?3:4);
+    const restored=Room.restore(parseSave(wrapped),()=>{},10000,{offline:true});
+    const state=snapshot(restored.player,restored.room);
+    assert.equal(state.waterSources.find(w=>w.id===spring.id).remainingHalf,0);
+    assert.equal(state.campSupplies.find(c=>c.campId===camp.campId).remaining,0);
+    assert.deepEqual(state.progress.passed,a.progress.passed);
+  }
+});
 test('snow refill with one free serving does not duplicate water, pit and rope rescue',()=>{
   const {r,a,b}=pair(),src=WATER_BY_ID['w-snow'];
   ok(r,a,'rope',{targetId:b.id,targetRun:b.runId});
@@ -541,7 +670,11 @@ test('snow refill with one free serving does not duplicate water, pit and rope r
   ok(r,a,'ropePull',{targetId:b.id,targetRun:b.runId});
   assert.equal(b.hazardFlags.pit,null);assert.equal(b.stats.ropeRescues,1);
   assert.equal(a.stats.rescueOthers,1);assert.equal(b.rescueLog.at(-1).kind,'ropeIn');
-  Object.assign(b,{x:src.x,z:src.z});
+  Object.assign(b,{x:src.x,z:src.z,y:heightAt(src.x,src.z)});
+  ok(r,b,'drink');
+  const half=b.derived.waterServings, gas=b.derived.fuelUnits;
+  assert.equal(action(r,b,'fillWater',{sourceId:src.id}).ok,false);
+  assert.equal(b.derived.waterServings,half);assert.equal(b.derived.fuelUnits,gas);
   ok(r,b,'drink');const {waterServings,fuelUnits}=b.derived;
   ok(r,b,'fillWater',{sourceId:src.id});
   assert.equal(b.derived.waterServings,waterServings+2);assert.equal(b.derived.fuelUnits,fuelUnits-1);

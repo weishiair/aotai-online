@@ -11,7 +11,7 @@ import {renderBudget,savedRenderMode} from './render-budget.js';
 import { groundY } from './relief.js';
 import { groundCover,buildTerrain, buildTrailMarkers, buildWaypoints, buildRocks, buildTrees, buildCairns, buildGrass, createPlayerCairnObject } from './terrain.js';
 
-const SUNNY = { fog: 0xd8e6f2, fogDen: 0.0018, sunI: 2.6, sunC: 0xffe9c4, hemiI: 1.25, exp: 1.18 };
+const SUNNY = { fog: 0xd8e6f2, fogDen: 0.00085, sunI: 2.6, sunC: 0xffe9c4, hemiI: 1.25, exp: 1.18 };
 const STORM = { fog: 0xd2dce4, fogDen: 0.072, sunI: 0.18, sunC: 0xd6dee6, hemiI: 0.46, exp: 0.92 };
 const SUN_DIR = new THREE.Vector3(0.45, 0.55, 0.3).normalize();
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -20,16 +20,16 @@ const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b -
 // ---------------- v0.7 电影感冷暖调色板（阴面清透天光蓝、阳面暖金白，远山层峦叠嶂） ----------------
 // 时间轴：0=00:00，0.25=06:00，0.5=12:00，0.75=18:00
 const DAY_KEYS = [
-  { t: 0.000, sun: 0x86b0e4, sunI: 0.36, hSky: 0x2b4269, hGround: 0x0e141f, hemiI: 0.24, fog: 0x0c1526, fogDen: 0.0021, exp: 0.74, zen: 0x020612, mid: 0x091830, hor: 0x162740, cloud: 0x1e3046, water: 0x0e1b2e },
-  { t: 0.229, sun: 0x90b6e8, sunI: 0.42, hSky: 0x355078, hGround: 0x161b24, hemiI: 0.32, fog: 0x182336, fogDen: 0.0020, exp: 0.80, zen: 0x061024, mid: 0x15294a, hor: 0x3d4158, cloud: 0x3a4658, water: 0x1a2738 },
-  { t: 0.285, sun: 0xffc47d, sunI: 2.05, hSky: 0x8fb8e8, hGround: 0x5c4a3c, hemiI: 1.05, fog: 0xcfd9e4, fogDen: 0.0017, exp: 1.12, zen: 0x1f4382, mid: 0x6f99c8, hor: 0xf4b67c, cloud: 0xffe0b8, water: 0xd0b49c },
-  { t: 0.333, sun: 0xfff5e4, sunI: 2.75, hSky: 0x9cc8ff, hGround: 0x695948, hemiI: 1.35, fog: 0xcbe0f2, fogDen: 0.00145, exp: 1.18, zen: 0x1e4ea8, mid: 0x6ea9e2, hor: 0xe2eef8, cloud: 0xf4f7fa, water: 0xb8d8f0 },
-  { t: 0.666, sun: 0xfff5e4, sunI: 2.75, hSky: 0x9cc8ff, hGround: 0x695948, hemiI: 1.35, fog: 0xcbe0f2, fogDen: 0.00145, exp: 1.18, zen: 0x1e4ea8, mid: 0x6ea9e2, hor: 0xe2eef8, cloud: 0xf4f7fa, water: 0xb8d8f0 },
-  { t: 0.6875, sun: 0xffd79b, sunI: 2.30, hSky: 0xaabbe0, hGround: 0x5c4a3e, hemiI: 1.18, fog: 0xd9d4cf, fogDen: 0.0016, exp: 1.15, zen: 0x26488a, mid: 0x8ca2c8, hor: 0xf4c295, cloud: 0xfae1c2, water: 0xd6c2ad },
-  { t: 0.750, sun: 0xff8b4d, sunI: 1.75, hSky: 0x8c82b0, hGround: 0x4a332d, hemiI: 0.92, fog: 0xd6b09c, fogDen: 0.0018, exp: 1.08, zen: 0x242856, mid: 0x96677c, hor: 0xff9d64, cloud: 0xffc098, water: 0xdca88a },
-  { t: 0.790, sun: 0xff9a62, sunI: 0.85, hSky: 0x5d577c, hGround: 0x2a2024, hemiI: 0.48, fog: 0x7b636b, fogDen: 0.0020, exp: 0.88, zen: 0x161738, mid: 0x4b3b5c, hor: 0xd67456, cloud: 0x8e6468, water: 0x5c4246 },
-  { t: 0.8125, sun: 0x86b0e4, sunI: 0.36, hSky: 0x2b4269, hGround: 0x0e141f, hemiI: 0.24, fog: 0x0c1526, fogDen: 0.0021, exp: 0.74, zen: 0x020612, mid: 0x091830, hor: 0x162740, cloud: 0x1e3046, water: 0x0e1b2e },
-  { t: 1.000, sun: 0x86b0e4, sunI: 0.36, hSky: 0x2b4269, hGround: 0x0e141f, hemiI: 0.24, fog: 0x0c1526, fogDen: 0.0021, exp: 0.74, zen: 0x020612, mid: 0x091830, hor: 0x162740, cloud: 0x1e3046, water: 0x0e1b2e },
+  { t: 0.000, sun: 0x86b0e4, sunI: 0.36, hSky: 0x2b4269, hGround: 0x0e141f, hemiI: 0.24, fog: 0x0c1526, fogDen: 0.0014, exp: 0.74, zen: 0x020612, mid: 0x091830, hor: 0x162740, cloud: 0x1e3046, water: 0x0e1b2e },
+  { t: 0.229, sun: 0x90b6e8, sunI: 0.42, hSky: 0x355078, hGround: 0x161b24, hemiI: 0.32, fog: 0x182336, fogDen: 0.0013, exp: 0.80, zen: 0x061024, mid: 0x15294a, hor: 0x3d4158, cloud: 0x3a4658, water: 0x1a2738 },
+  { t: 0.285, sun: 0xffc47d, sunI: 2.05, hSky: 0x8fb8e8, hGround: 0x5c4a3c, hemiI: 1.05, fog: 0xcfd9e4, fogDen: 0.00095, exp: 1.12, zen: 0x1f4382, mid: 0x6f99c8, hor: 0xf4b67c, cloud: 0xffe0b8, water: 0xd0b49c },
+  { t: 0.333, sun: 0xfff5e4, sunI: 2.95, hSky: 0x92c2ff, hGround: 0x3b4454, hemiI: 0.94, fog: 0xcbe0f2, fogDen: 0.00072, exp: 1.18, zen: 0x1e4ea8, mid: 0x6ea9e2, hor: 0xe2eef8, cloud: 0xf4f7fa, water: 0xb8d8f0 },
+  { t: 0.666, sun: 0xfff5e4, sunI: 2.95, hSky: 0x92c2ff, hGround: 0x3b4454, hemiI: 0.94, fog: 0xcbe0f2, fogDen: 0.00072, exp: 1.18, zen: 0x1e4ea8, mid: 0x6ea9e2, hor: 0xe2eef8, cloud: 0xf4f7fa, water: 0xb8d8f0 },
+  { t: 0.6875, sun: 0xffd79b, sunI: 2.30, hSky: 0xaabbe0, hGround: 0x5c4a3e, hemiI: 1.18, fog: 0xd9d4cf, fogDen: 0.00088, exp: 1.15, zen: 0x26488a, mid: 0x8ca2c8, hor: 0xf4c295, cloud: 0xfae1c2, water: 0xd6c2ad },
+  { t: 0.750, sun: 0xff8b4d, sunI: 1.75, hSky: 0x8c82b0, hGround: 0x4a332d, hemiI: 0.92, fog: 0xd6b09c, fogDen: 0.0011, exp: 1.08, zen: 0x242856, mid: 0x96677c, hor: 0xff9d64, cloud: 0xffc098, water: 0xdca88a },
+  { t: 0.790, sun: 0xff9a62, sunI: 0.85, hSky: 0x5d577c, hGround: 0x2a2024, hemiI: 0.48, fog: 0x7b636b, fogDen: 0.0013, exp: 0.88, zen: 0x161738, mid: 0x4b3b5c, hor: 0xd67456, cloud: 0x8e6468, water: 0x5c4246 },
+  { t: 0.8125, sun: 0x86b0e4, sunI: 0.36, hSky: 0x2b4269, hGround: 0x0e141f, hemiI: 0.24, fog: 0x0c1526, fogDen: 0.0014, exp: 0.74, zen: 0x020612, mid: 0x091830, hor: 0x162740, cloud: 0x1e3046, water: 0x0e1b2e },
+  { t: 1.000, sun: 0x86b0e4, sunI: 0.36, hSky: 0x2b4269, hGround: 0x0e141f, hemiI: 0.24, fog: 0x0c1526, fogDen: 0.0014, exp: 0.74, zen: 0x020612, mid: 0x091830, hor: 0x162740, cloud: 0x1e3046, water: 0x0e1b2e },
 ].map(k => ({
   ...k,
   sun: new THREE.Color(k.sun), hSky: new THREE.Color(k.hSky), hGround: new THREE.Color(k.hGround),
@@ -43,7 +43,7 @@ const NIGHT_STORM_SUN = new THREE.Color(0x8ea4bd), NIGHT_STORM_HEMI = new THREE.
 const STORM_HEMI = new THREE.Color(0xb2bcc6);
 
 
-export function initWorld(container) {
+export function initWorld(container, foothills) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const budget = renderBudget(savedRenderMode());
   let quality=savedQuality();
@@ -106,7 +106,13 @@ export function initWorld(container) {
       uMist: { value: 0 }, uOvercast: { value: 0 },
       sunDir: { value: SUN_DIR }, uStorm: { value: 0 }, uTime: { value: 0 }, uDaylight: { value: 1 },
     },
-    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    // The distant GLO-30 mesh can extend beyond the sky sphere's radius.
+    // Both the main lens and the reflected view need the sky at far depth.
+    vertexShader: `varying vec3 vP;
+      void main(){
+        vP = position;
+        gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww;
+      }`,
     fragmentShader: `
       uniform vec3 uHaze, cZen, cMid, cHor, sZen, sMid, sHor, uSunColor, uCloudColor, sunDir;
       uniform float uStorm, uTime, uDaylight, uMist, uOvercast;
@@ -174,27 +180,12 @@ export function initWorld(container) {
 
         // 太阳光盘与柔和逆光光晕
         col += uSunColor * (pow(sd, 650.0) * 1.9 + pow(sd, 28.0) * 0.34 + pow(sd, 6.0) * 0.12) * (1.0 - uStorm * 0.92) * dayGlow;
-        // DEM 边界之外的两层远山剪影。取样单位圆，环视时无接缝。
-        if (dir.y < .24) {
-          vec2 az = normalize(dir.xz + .000001);
-          float ridge = sfbm(az * 6.) * .106 + sfbm(az * 33.) * .034 + snoise(az*125.)*.006;
-          float spur = sfbm(az * 10. + 12.) * .092 + sfbm(az * 57.) * .026 + snoise(az*148.)*.006;
-          float haze = 1. - smoothstep(-.08,.11,dir.y);
-          vec3 farTint = mix(mid*.68,hor, .36 + .43*haze) + vec3(.37,.19,.07)*amber;
-          vec3 nearTint = mix(mid*.38,hor, .24 + .61*haze) + vec3(.19,.085,.035)*amber;
-          {
-            float folds=snoise(az*68.+vec2(1.,-1.)*dir.y*34.);
-            float hazeBand=1.-smoothstep(-.075,.062,dir.y);
-            nearTint=mix(mid*.63,uHaze,.38+.16*folds+.39*hazeBand);
-            farTint=mix(mid*.92,uHaze,.62+.08*folds+.26*hazeBand);
-          }
-          col = mix(col, farTint, (1.-smoothstep(ridge-.042,ridge-.037,dir.y))*(1.-uStorm));
-          col = mix(col, nearTint, (1.-smoothstep(spur-.064,spur-.061,dir.y))*(1.-uStorm));
-        }
-        if(dir.y<.16){
-          // Faded foothills merge into the same haze as the distant DEM.
-          float rimFog=1.-smoothstep(-.10,.045,dir.y);
-          col=mix(col,uHaze,rimFog*.87);
+        // 视野尽头由外围高程瓦片给出。把天光渐变到山谷的雾色，在朝阳
+        // 的方向留出透光带，避免飞高后见到一条平直的地平线。
+        if (dir.y<.115) {
+          float drift = .022*(snoise(dir.xz*7.3)-.5);
+          float haze = 1.-smoothstep(-.048,.117,dir.y + drift);
+          col = mix(col,uHaze,haze*(1.-.36*amber));
         }
         // 日轮、夜间月轮与沿银河倾角分布的弥散星云。
         col += vec3(1.,.91,.7) * smoothstep(.99968,.99979,sd) * dayGlow * (1.-uStorm)*(1.-uOvercast);
@@ -260,6 +251,7 @@ export function initWorld(container) {
     shader.vertexShader = 'uniform vec3 solarAxis;\n' + shader.vertexShader.replace(
       '#include <project_vertex>', `
         #include <project_vertex>
+        gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww;
         if (dot(normalize(position),-solarAxis)>.99936) gl_Position=vec4(2.,2.,2.,1.);
       `);
   };
@@ -274,10 +266,10 @@ export function initWorld(container) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -92; sc.right = 92; sc.top = 92; sc.bottom = -92; sc.near = 50; sc.far = 1500;
+  sc.left = -57; sc.right = 57; sc.top = 57; sc.bottom = -57; sc.near = 50; sc.far = 1500;
   sc.updateProjectionMatrix();
-  sun.shadow.bias = -0.00007;
-  sun.shadow.normalBias = 0.13;
+  sun.shadow.bias = -0.000009;
+  sun.shadow.normalBias = 0.022;
   scene.add(sun); scene.add(sun.target);
   const hemi = new THREE.HemisphereLight(0xa8c8ff, 0x59493a, SUNNY.hemiI);
   scene.add(hemi);
@@ -286,7 +278,7 @@ export function initWorld(container) {
   scene.add(bounce, bounce.target);
 
   // ---------------- 世界物件 ----------------
-  const terrain = buildTerrain();
+  const terrain = buildTerrain(foothills);
   // 地形接收树/石/帐篷/人物/地标投影，关闭自投影避免粗 DEM 在日出低角斜射时产生斑驳阴影伪影
   terrain.castShadow = false;
   terrain.receiveShadow = true;
@@ -320,7 +312,7 @@ export function initWorld(container) {
     material.customProgramCacheKey = () => (solid ? 'solid-' : 'cutaway-') + key;
     material.onBeforeCompile = shader => {
       compile(shader);
-      weatherSurface(shader);
+      weatherSurface(shader,false,solid);
       if (solid) return;
       shader.uniforms.uSight = sight;
       shader.fragmentShader = 'uniform vec3 uSight;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
@@ -333,7 +325,7 @@ export function initWorld(container) {
     };
   }
   const grass = buildGrass();
-  scene.add(grass.mesh);
+  scene.add(grass.mesh,grass.near);
   const detail = [...cover.children,...trees.children, ...grass.mesh.children, ...rocks.detail.children, ...rocks.cliffs.children];
 
   for(const cell of detail)cell.userData.total=cell.count;
@@ -384,6 +376,27 @@ export function initWorld(container) {
     return t;
   }
   const dotTex = makeDotTexture();
+  function makeRainTexture() {
+    const canvas = document.createElement('canvas');
+    // Point sprites fill a square even when the source texture is narrow.
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(27, 1, 37, 63);
+    gradient.addColorStop(0, 'rgba(216,235,255,0)');
+    gradient.addColorStop(.2, 'rgba(216,235,255,.72)');
+    gradient.addColorStop(.75, 'rgba(216,235,255,.92)');
+    gradient.addColorStop(1, 'rgba(216,235,255,0)');
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(27, 1);
+    ctx.lineTo(37, 63);
+    ctx.stroke();
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+  const rainTex = makeRainTexture();
   const fireGlow = new THREE.SpriteMaterial({
     map: dotTex, color: 0xff7724, blending: THREE.AdditiveBlending,
     depthWrite: false, transparent: true, opacity: 0.4
@@ -415,6 +428,26 @@ export function initWorld(container) {
   const snowFar = makeSnow(3000, 0.48, 0.86, 135);
   const snowNear = makeSnow(1150, 0.30, 0.82, 54);
 
+  // Rain shares the same seeded front as the server-side weather sample.
+  const rainCount = 3200;
+  const rainGeometry = new THREE.BufferGeometry();
+  const rainPositions = new Float32Array(rainCount * 3);
+  for (let i = 0; i < rainCount; i++) {
+    const j = i * 3;
+    rainPositions[j] = (Math.random() - .5) * 64;
+    rainPositions[j + 1] = Math.random() * 65;
+    rainPositions[j + 2] = (Math.random() - .5) * 64;
+  }
+  rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  rainGeometry.setDrawRange(0, 0);
+  const rainMaterial = new THREE.PointsMaterial({
+    map: rainTex, color: 0xb9d5e8, size: .55, transparent: true, opacity: .82,
+    depthWrite: false, sizeAttenuation: true,
+  });
+  const rain = new THREE.Points(rainGeometry, rainMaterial);
+  rain.frustumCulled = false;
+  scene.add(rain);
+
   // ---------------- 高海拔山脊地吹雪烟（Spindrift：>3120m 自动掠过山脊，极强寒风氛围） ----------------
   const spinCount = 560;
   const spinBox = 140;
@@ -436,7 +469,7 @@ export function initWorld(container) {
 
   function updateSpindrift(dt, m, fx, fy, fz, tintColor) {
     // 在海拔约 3080–3350m 渐强或起风预警/暴风雪时激活贴地横扫的雪雾烟尘
-    const altFactor = smooth01(135, 168.75, fy);
+    const altFactor = weather.clearAir ? 0 : smooth01(135, 168.75, fy);
     const strength = Math.min(1.15, Math.max(altFactor * 0.72, m * 1.05));
     const active = Math.floor(spinCount * Math.min(1, strength));
     spinGeo.setDrawRange(0, active);
@@ -489,7 +522,7 @@ export function initWorld(container) {
   // ---------------- 天气状态 ----------------
   // target 跟随房间连续采样值。手动切换或观战跳转时也避免画面闪变。
   // 下方 update() 中的 mix 以 dt/3 的速率线性逼近 target，对 [0, 1] 内任意目标值都适用，无需新增机制。
-  const weather = { mode:'trek', simSec:0, seed:0, label:'晴', frontCloud:0, mix:0, target:0, whiteout:0, thunder:0, crosswind:0 };
+  const weather = { mode:'trek', simSec:0, seed:0, label:'晴', frontCloud:0, mix:0, target:0, wetness:0, whiteout:0, thunder:0, crosswind:0 };
   const cStormFog = new THREE.Color(STORM.fog);
   const cStormSun = new THREE.Color(STORM.sunC);
   let fxTime = 0; // 篝火/火星/湖面/云海共享的动画时间（秒）
@@ -506,6 +539,7 @@ export function initWorld(container) {
 
   function update(dt, focus, feet, localAir) {
     terrain.userData.focus(feet);
+    grass.update(feet,focus,presets[quality].density);
     for (const site of districts)
       site.visible = site.userData.center.distanceToSquared(focus) < (site.userData.drawRadius * presets[quality].range) ** 2;
     sight.value.copy(feet).sub(focus);
@@ -529,8 +563,13 @@ export function initWorld(container) {
     }
     const {whiteout,thunder,crosswind}=weather;
     const front = weather.mix * weather.mix * (3 - 2 * weather.mix);
+    const rainTarget = weather.precipKind === 'rain' || weather.precipKind === 'sleet'
+      ? front * (weather.liquid ?? 1) : 0;
+    weather.wetness = THREE.MathUtils.damp(weather.wetness, rainTarget, rainTarget > weather.wetness ? 1.4 : .06, dt);
     const m = Math.max(front,whiteout*.79,thunder*.57);
-    const squall = Math.max(front,whiteout*1.0,crosswind*.16);
+    const snowMix = weather.precipKind === 'snow' ? front : weather.precipKind === 'sleet' ? front * .48 : 0;
+    const snowCover = Math.max(snowMix,whiteout);
+    const squall = Math.max(snowCover,crosswind*.16);
 
     const tod = dayInfo.timeOfDay;
     sampleDay(tod, dayColors, dayNums);
@@ -546,10 +585,11 @@ export function initWorld(container) {
     // Use the shared simulation clock so sleeping, rejoining and spectating
     // keep the same cloud phase. These passing clouds carry no hazard.
     const skyTime=weather.simSec;
-    const air = mountainSky(weather.seed,skyTime,feet,Math.max(weather.frontCloud,front));
+    const rawAir = mountainSky(weather.seed,skyTime,feet,Math.max(weather.frontCloud,front));
+    const air = weather.clearAir ? { ...rawAir, overcast: 0.04, moisture: 0.04, fog: 0, layer: 40, label: '晴' } : rawAir;
     const {overcast,fog} = air;
     weather.label = air.label;
-    lightAlpine(quality,skyTime,sunDir,daylight,m,dayColors,roaming,air);
+    lightAlpine(quality,skyTime,sunDir,daylight,m,dayColors,roaming,air,weather.wetness,snowCover);
     lightDir.copy(sunDir);
     if (sunDir.y < 0.10 && daylight > 0.15) {
       lightDir.y = 0.12; // 黄昏：仍用西边低角度暖光，保留长山脊投影
@@ -609,10 +649,11 @@ export function initWorld(container) {
     skyMat.uniforms.uSunColor.value.multiplyScalar(1-.84*overcast);
     skyMat.uniforms.uDaylight.value = daylight;
 
-    // 同步风吹高山草浪的光照、风力与雾效
+    // 同步风吹高山草浪的光照、风力、挂雪与雾效
     if (grass && grass.uniforms) {
       grass.uniforms.uTime.value = fxTime;
-      grass.uniforms.uWind.value = Math.max(m,crosswind);
+      grass.uniforms.uWind.value = Math.max(m, crosswind);
+      if (grass.uniforms.uSnow) grass.uniforms.uSnow.value = snowCover;
       grass.uniforms.uSunDir.value.copy(lightDir);
       grass.uniforms.uSunColor.value.copy(sun.color);
       grass.uniforms.uSunIntensity.value = sun.intensity;
@@ -738,6 +779,24 @@ export function initWorld(container) {
     updateSnow(snowFar, dt, squall, focus.x, focus.y, focus.z, 1, whiteout * 0.5);
     updateSnow(snowNear, dt, squall, focus.x, focus.y, focus.z, 2.0, whiteout * 0.8);
     updateSpindrift(dt, Math.max(squall, crosswind, whiteout), focus.x, focus.y, focus.z, dayColors.cloud);
+    const rainMix = weather.precipKind === 'rain' ? front : weather.precipKind === 'sleet' ? front * .38 : 0;
+    rain.position.set(focus.x, focus.y, focus.z);
+    const rainActive = Math.floor(rainCount * rainMix * (1 - whiteout * .65));
+    rainGeometry.setDrawRange(0, rainActive);
+    rainMaterial.opacity = .45 + rainMix * .38;
+    const windDrift = weather.windDirection || 1;
+    for (let i = 0; i < rainActive; i++) {
+      const j = i * 3;
+      rainPositions[j + 1] -= dt * 27;
+      rainPositions[j] += dt * (5 + windDrift * 10) * rainMix;
+      rainPositions[j + 2] += dt * windDrift * 3 * rainMix;
+      if (rainPositions[j + 1] < -5) {
+        rainPositions[j + 1] = 40 + Math.random() * 35;
+        rainPositions[j] = (Math.random() - .5) * 64;
+        rainPositions[j + 2] = (Math.random() - .5) * 64;
+      }
+    }
+    rainGeometry.attributes.position.needsUpdate = rainActive > 0;
     reflect(presets[quality].mirror);
   }
 

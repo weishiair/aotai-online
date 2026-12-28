@@ -291,7 +291,7 @@ class Client {
   }
   async join(opts) {
     const from = this.mark();
-    const msg = { t: 'join', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', name: '测试', ...opts };
+    const msg = { t: 'join', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', name: '测试', ...opts };
     this.sendRaw(msg);
     return this.waitFor((m) => m.t === 'init' || m.t === 'err', { from, timeout: 4000, label: `join 响应（${this.label}）` });
   }
@@ -635,6 +635,9 @@ try {
 
   // ============ 1. 入房拒绝：旧协议 / 错图 / 未知模式 ============
   await runGroup('1. 入房拒绝：旧 protocol 1 / 错误地图 / 未知模式', async () => {
+    const stale = await new Client('旧补给规则', url).open();
+    const mismatch = await stale.join({rulesVersion:'1.4.2'});
+    check('JOIN-RULES','旧规则在创建玩家前拒绝',mismatch.code==='upgrade_required');
     // 1.1 旧 protocol 1
     const old1 = await new Client('旧协议1', url).open();
     const m1 = old1.mark();
@@ -662,7 +665,7 @@ try {
     const badMap = await new Client('错图连接', url).open();
     badMapRef = badMap;
     const mapName = '错图来客';
-    badMap.sendRaw({ t: 'join', protocol: PROTOCOL, map: 'qinling-0.9-wrong', mode: 'roam', name: mapName });
+    badMap.sendRaw({ t: 'join', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: 'qinling-0.9-wrong', mode: 'roam', name: mapName });
     const errMap = await badMap.waitFor((m) => m.t === 'err' || m.t === 'init', { timeout: 2500, label: '错图入房响应' });
     check('JOIN-08', '错误地图收到 err.code=map_mismatch', errMap.t === 'err' && errMap.code === 'map_mismatch', `code=${errMap.code} msg=${errMap.msg}`);
     check('JOIN-09', '错误地图未收到 init', !badMap.log.some((e) => e.msg.t === 'init'), `收到类型=${badMap.log.map((e) => e.msg.t).join(',')}`);
@@ -686,7 +689,7 @@ try {
     const badMode = await new Client('未知模式连接', url).open();
     badModeRef = badMode;
     const badModeName = '未知模式来客';
-    badMode.sendRaw({ t: 'join', protocol: PROTOCOL, map: MAP_VERSION, mode: 'sandbox', name: badModeName });
+    badMode.sendRaw({ t: 'join', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'sandbox', name: badModeName });
     const errMode = await badMode.waitFor((m) => m.t === 'err' || m.t === 'init', { timeout: 2500, label: '未知模式入房响应' });
     check('JOIN-14', '未知模式收到 err.code=invalid_mode', errMode.t === 'err' && errMode.code === 'invalid_mode', `code=${errMode.code} msg=${errMode.msg}`);
     check('JOIN-15', '未知模式未收到 init、未广播 join', !badMode.log.some((e) => e.msg.t === 'init') && !roamA.log.some((e) => e.msg.t === 'join' && e.msg.player?.name === badModeName), '无 init / 无 join 广播');
@@ -1014,7 +1017,7 @@ try {
     // 模拟同一页面/JS 上下文自动重连：requestId 序号沿用断线前的值（新 socket 不是新客户端状态）。
     roamA2.seq = roamA.seq;
     const a2Mark = roamA2.mark();
-    roamA2.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', token: tokenA });
+    roamA2.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', token: tokenA });
     const resumeInit = await roamA2.waitFor((m) => m.t === 'init' || m.t === 'err', { from: a2Mark, timeout: 3500, label: 'resume 响应' });
     if (resumeInit.t !== 'init') throw abort(`resume 未返回 init: ${brief(resumeInit)}`);
     const preInitTypes = roamA2.log.slice(a2Mark, roamA2.log.findIndex((e) => e.msg === resumeInit)).map((e) => e.msg.t + (e.msg.kind ? ':' + e.msg.kind : ''));
@@ -1100,7 +1103,7 @@ try {
     // 用全新 Client 模拟刷新：seq 从 0 重新开始，第一个新动作 requestId=1（resetRun 确认）。
     const roamA3 = await new Client('漫游甲-刷新', url).open();
     const a3Mark = roamA3.mark();
-    roamA3.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', token: tokenA });
+    roamA3.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', token: tokenA });
     const initA3 = await roamA3.waitFor((m) => m.t === 'init' || m.t === 'err', { from: a3Mark, timeout: 3500, label: '刷新后 resume 响应' });
     if (initA3.t !== 'init') throw abort(`刷新后 resume 失败: ${brief(initA3)}`);
     roamA3.ownRunIds.add(runA1); // 旧缓存回执属于本人旧局，扫描时视为本人历史
@@ -1125,7 +1128,7 @@ try {
     const raw = new RawWS('漫游旧连(raw)', actualPort);
     await raw.connect();
     const rJoinMark = raw.mark();
-    raw.sendRaw({ t: 'join', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', name: '漫游旧连' });
+    raw.sendRaw({ t: 'join', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', name: '漫游旧连' });
     const rawInit = await raw.waitFor((m) => m.t === 'init' || m.t === 'err', { from: rJoinMark, timeout: 3000, label: 'raw join 响应' });
     if (rawInit.t !== 'init') throw abort(`raw join 失败: ${brief(rawInit)}`);
     const rawId = rawInit.id;
@@ -1148,7 +1151,7 @@ try {
     const newR = await new Client('漫游旧连-新连接', url).open();
     const newRMark = newR.mark();
     const rawSupMark = raw.mark();
-    newR.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', token: rawToken });
+    newR.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', token: rawToken });
     const rInit = await newR.waitFor((m) => m.t === 'init' || m.t === 'err', { from: newRMark, timeout: 3500, label: 'R 新连接 resume 响应' });
     if (rInit.t !== 'init') throw abort(`R 新连接 resume 失败: ${brief(rInit)}`);
     ctx.roamR = newR;
@@ -1484,7 +1487,7 @@ try {
   await runGroup('11. 错误凭据 / 过短凭据 / 跨模式凭据提示', async () => {
     const shortTok = await new Client('过短错误凭据', url).open();
     const sm = shortTok.mark();
-    shortTok.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', token: 'short-token-123' });
+    shortTok.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', token: 'short-token-123' });
     let sr = null;
     try { sr = await shortTok.waitFor((m) => m.t === 'err' || m.t === 'init', { from: sm, timeout: 1200, label: '过短错误凭据响应' }); } catch {}
     check('ERR-01', '错误（短于 20 字符）token 的 resume 应得到明确错误提示', !!sr && sr.t === 'err' && sr.code === 'resume_expired', sr ? `t=${sr.t} code=${sr.code}` : '1.2s 内无任何 err/init，socket 保持打开且无提示（客户端只能一直等待）', '新连接发送 {t:"resume",protocol:2,mode:"roam",token:"short-token-123"}（15 字符；服务端 room 处理中因 token.length<20 直接 return）');
@@ -1492,7 +1495,7 @@ try {
 
     const wrongTok = await new Client('不存在凭据', url).open();
     const wm = wrongTok.mark();
-    wrongTok.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', token: 'x'.repeat(32) });
+    wrongTok.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', token: 'x'.repeat(32) });
     let wr = null;
     try { wr = await wrongTok.waitFor((m) => m.t === 'err' || m.t === 'init', { from: wm, timeout: 2500, label: '不存在凭据响应' }); } catch {}
     check('ERR-02', '不存在（但长度合法）的 token 收到 err.code=resume_expired 明确提示', !!wr && wr.t === 'err' && wr.code === 'resume_expired' && /恢复凭据无效|过期|重启/.test(wr.msg || ''), wr ? `code=${wr.code} msg=${wr.msg}` : '无响应');
@@ -1503,7 +1506,7 @@ try {
 
     const crossTok = await new Client('跨模式凭据', url).open();
     const cm = crossTok.mark();
-    crossTok.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'trek', token: roamB.token });
+    crossTok.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'trek', token: roamB.token });
     let cr = null;
     try { cr = await crossTok.waitFor((m) => m.t === 'err' || m.t === 'init', { from: cm, timeout: 2500, label: '跨模式凭据响应' }); } catch {}
     check('ERR-05', 'roam 的合法凭据用于 trek 恢复被拒（err.code=resume_expired），不返回 init', !!cr && cr.t === 'err' && cr.code === 'resume_expired', cr ? `t=${cr.t} code=${cr.code}` : '无响应');
@@ -1550,7 +1553,7 @@ try {
     const url2 = `ws://127.0.0.1:${newPort}`;
     const re = await new Client('重启后旧凭据', url2).open();
     const rm = re.mark();
-    re.sendRaw({ t: 'resume', protocol: PROTOCOL, map: MAP_VERSION, mode: 'roam', token: oldToken });
+    re.sendRaw({ t: 'resume', protocol: PROTOCOL, rulesVersion: RULES_VERSION, map: MAP_VERSION, mode: 'roam', token: oldToken });
     let rr = null;
     try { rr = await re.waitFor((m) => m.t === 'err' || m.t === 'init', { from: rm, timeout: 3000, label: '重启后旧凭据响应' }); } catch {}
     check('RESTART-01', '服务重启后旧有效凭据恢复收到 err.code=resume_expired 明确提示', !!rr && rr.t === 'err' && rr.code === 'resume_expired' && /重启|过期|无效/.test(rr.msg || ''), rr ? `code=${rr.code} msg=${rr.msg}` : '无响应');
@@ -1558,6 +1561,39 @@ try {
     const reJoin = await re.join({ mode: 'roam', name: '重启后新局' });
     check('RESTART-03', '重启后同一 socket 可开始全新局（init.resumed=false、shopping、空库存、新 id）', reJoin.t === 'init' && reJoin.resumed === false && reJoin.state.stage === 'shopping' && reJoin.state.runId === null && reJoin.state.inventory.length === 0 && reJoin.id !== oldId, reJoin.t === 'init' ? `新 id=${reJoin.id}（旧 id=${oldId}）` : `t=${reJoin.t}`);
     if (reJoin.t === 'init') { roomIds.roam.push(reJoin.id); tokens[reJoin.id] = re.token; }
+    const {res:purchase}=await buyCart(re,{water:2},'roam');
+    const camp=purchase.state.campSupplies[0];
+    const source=purchase.state.waterSources.find(w=>!w.dry && w.kind==='spring');
+    const runId=purchase.state.runId;
+    let pos=purchase.state;
+    async function walkTo(target) {
+      const count=Math.ceil(Math.hypot(target.x-pos.x,target.z-pos.z)/1.7);
+      for(let i=1;i<=count;i++){
+        await sleep(90);
+        const x=pos.x+(target.x-pos.x)*i/count,z=pos.z+(target.z-pos.z)*i/count;
+        re.sendRaw({t:'pos',runId,x,z,y:heightAt(x,z),mv:1});
+      }
+      pos=target;
+    }
+    await re.action('drink');
+    for(const [action,point,args,oldRange] of [
+      ['claimSupply',camp,{campIndex:camp.campIndex},42],['fillWater',source,{sourceId:source.id},38],
+    ]){
+      await walkTo({x:point.x+oldRange,z:point.z});
+      const far=await re.action(action,args);
+      assert.equal(far.ok,false);
+      assert.ok(Math.abs(far.state.x-(point.x+oldRange))<.02);
+      await walkTo(point);
+      const near=await re.action(action,args);
+      assert.equal(near.ok,true,near.reason);
+      const retry=await re.action(action,args,{requestId:near.requestId});
+      assert.equal(retry.state.massG,near.state.massG);
+    }
+    const reconnect=await new Client('补给后重连',url2).open();
+    reconnect.sendRaw({t:'resume',protocol:PROTOCOL,rulesVersion:RULES_VERSION,map:MAP_VERSION,mode:'roam',token:re.token});
+    const resumed=await reconnect.waitFor(m=>m.t==='init');
+    check('SUPPLY-WS','真实连接拒绝远取，近身领取后重试及断线续局保留个人余量',
+      resumed.resumed && resumed.state.claims[camp.campIndex]===1 && resumed.state.waterUsed[source.id]===1);
     const newOut = serverState.stdout;
     const leakNew = Object.entries(tokens).filter(([pid, tok]) => Number(pid) !== reJoin.id && newOut.includes(tok)).map(([pid]) => '#' + pid);
     check('RESTART-04', '重启后的新服务日志同样不含任何旧/新凭据', leakNew.length === 0, leakNew.length ? `泄漏玩家 ${leakNew.join(',')}` : `扫描 ${newOut.length} 字节 stdout`);

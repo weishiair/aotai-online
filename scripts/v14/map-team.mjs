@@ -27,7 +27,7 @@ try{
     await start(p,{name,online:true,wait:250});
   }
   await a.waitForFunction(()=>Array.from(game.remotes.values()).some(x=>x.t.name==='山风'&&x.t.runId));
-  await a.keyboard.press('m');
+  await a.keyboard.press('Shift+M');
   await mark(a,'water',333,294);
   await a.waitForFunction(()=>game.run.marks.length===1);
   assert.equal(await a.locator('#onlineText').innerText(),'同行 2');
@@ -40,13 +40,13 @@ try{
   await a.waitForFunction(()=>game.run.team);
   assert.equal(await b.evaluate(()=>game.run.marks.length),0);
   await b.keyboard.down('w');await b.waitForTimeout(3100);await b.keyboard.up('w');
-  await a.keyboard.press('m');
+  await a.keyboard.press('Shift+M');
   await a.waitForSelector('.map-player.is-teammate');
   await a.waitForFunction(()=>Array.from(game.remotes.values()).some(r=>r.t.teamInfo?.track?.length>=2));
   assert.equal(await a.locator('.map-player').count(),1);
   await mark(a,'meet',442,436);
   await b.waitForFunction(()=>game.run.marks.length===1 && game.run.marks[0].kind==='meet');
-  await b.keyboard.press('m');
+  await b.keyboard.press('Shift+M');
   await b.waitForSelector('.map-mark-row');
   assert.equal(await b.locator('.map-mark-cancel').count(),0);
   await mark(a,'meet',380,366);

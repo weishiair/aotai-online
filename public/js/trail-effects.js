@@ -139,14 +139,17 @@ export function trailEffects(scene) {
     for(const [id,g] of live)if(!g.visible)remove(id,g);
     badge.visible=false;
     if(!showWater)return;
+    let nearest=null, best=90*90;
     for(const w of waters){
       const d=(w.x-center.x)**2+(w.z-center.z)**2;
-      if(d>90*90)continue;
+      if(d<=best){best=d;nearest=w}
+    }
+    if(nearest){
+      const w=nearest,d=best;
       const s=Math.min(4,Math.max(1.1,Math.sqrt(d)*.042));
       badge.position.set(w.x,heightAt(w.x,w.z)+1.8+s*.58,w.z);
       badge.material.color.set(w.dry||!w.remainingHalf?0x82919b:w.kind==='snow'?0xedfbff:0x75daff);
       badge.scale.set(s,s*1.125,1);badge.visible=true;
-      break;
     }
   }
   return {clear,update,air};

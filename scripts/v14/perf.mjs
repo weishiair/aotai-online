@@ -81,7 +81,9 @@ try{
     requestAnimationFrame(look);
   });
   await measure('look');
-  await tab.keyboard.press('m');await tab.waitForSelector('#mapOverlay');await measure('map');
+  await tab.keyboard.press('Shift+M');
+  await tab.waitForSelector('#mapOverlay');
+  await measure('map');
   await tab.keyboard.press('Escape');
   await tab.evaluate(()=>{
     window.toggleAt=performance.now();window.togglePrograms=game.renderer.info.programs.length;

@@ -116,101 +116,151 @@ export function computeItemPose(state, { reducedMotion = false } = {}) {
     hideRightPole: def.hideRightPole && mix > 0.15,
     hideLeftPole: def.hideLeftPole && mix > 0.15,
     headX: 0,
+    headY: 0,
     headZ: 0,
     upperX: 0,
+    upperY: 0,
     right: null, // side = -1
     left: null,  // side = +1
     propRotX: 0,
+    propRotY: 0,
     propRotZ: 0,
+    splash: 0,
   };
 
   if (def.id === 'eat') {
-    const chew = Math.sin(u * Math.PI * 5.2) * hold * amp;
-    const bite = Math.sin(u * Math.PI * 2.4) * hold * amp;
+    // 0.0~0.24 递食到嘴边；0.24~0.76 两口咬合咀嚼；0.76~1.0 收回
+    const reach = smoothstep(0.08, 0.28, u) * (1 - smoothstep(0.76, 0.96, u));
+    const biteWave = Math.sin(clamp((u - 0.22) / 0.56, 0, 1) * Math.PI * 2.0);
+    const bite = Math.max(0, biteWave) * reach * amp;
+    const chew = Math.sin(u * Math.PI * 6.5) * hold * amp;
     pose.right = {
-      shoulderX: -1.12 - 0.10 * bite,
-      shoulderZ: 0.34,
-      elbowX: -1.42 - 0.16 * chew,
+      shoulderX: -1.14 - 0.16 * bite - 0.04 * chew,
+      shoulderY: 0.18 * reach,
+      shoulderZ: 0.36 + 0.06 * bite,
+      elbowX: -1.46 - 0.22 * bite - 0.10 * chew,
     };
-    pose.headX = (0.08 + 0.07 * chew) * mix;
-    pose.propRotX = -0.35 - 0.2 * bite;
+    pose.upperX = 0.05 * reach * mix;
+    pose.upperY = -0.06 * reach * mix;
+    pose.headX = (0.10 + 0.07 * chew - 0.04 * bite) * mix;
+    pose.headY = 0.06 * reach * mix;
+    pose.headZ = -0.05 * bite * mix;
+    pose.propRotX = -0.32 - 0.26 * bite;
+    pose.propRotZ = 0.16 * reach;
   } else if (def.id === 'drink') {
-    const sip = Math.sin(u * Math.PI * 1.5) * hold * amp;
+    // 三段真实饮水：抬壶凑嘴 -> 分两口仰头倾壶吞咽 -> 回正收壶
+    const lift = smoothstep(0.05, 0.26, u) * (1 - smoothstep(0.76, 0.96, u));
+    const pour = smoothstep(0.22, 0.36, u) * (1 - smoothstep(0.70, 0.84, u));
+    const gulp = (0.5 + 0.5 * Math.sin(clamp((u - 0.24) / 0.52, 0, 1) * Math.PI * 3.0)) * pour * amp;
     pose.right = {
-      shoulderX: -1.32 - 0.10 * hold * amp,
-      shoulderZ: 0.30,
-      elbowX: -1.58 - 0.12 * sip,
+      shoulderX: -1.36 - 0.16 * pour * amp - 0.06 * gulp,
+      shoulderY: 0.22 * lift,
+      shoulderZ: 0.32 + 0.08 * pour,
+      elbowX: -1.58 - 0.18 * pour * amp - 0.10 * gulp,
     };
-    pose.headX = (-0.24 * hold * amp) * mix;
-    pose.propRotX = -0.95 * hold;
-    pose.propRotZ = 0.22 * hold;
+    pose.upperX = (-0.07 * pour * amp) * mix;
+    pose.upperY = -0.08 * lift * mix;
+    pose.headX = (-0.28 * pour * amp - 0.06 * gulp) * mix;
+    pose.headY = 0.05 * lift * mix;
+    pose.headZ = (0.07 * pour * amp) * mix;
+    pose.propRotX = -0.25 * lift - 0.95 * pour - 0.14 * gulp;
+    pose.propRotZ = 0.24 * pour;
   } else if (def.id === 'fillWater') {
-    const scoop = Math.sin(u * Math.PI * 3.0) * hold * amp;
-    pose.upperX = 0.22 * mix;
-    pose.headX = 0.30 * mix;
+    // 四段真实泉眼取水：深蹲前探 -> 倾壶入水舀取(水花) -> 提起甩水拧盖 -> 起身
+    const dipIn = smoothstep(0.16, 0.36, u) * (1 - smoothstep(0.56, 0.72, u));
+    const capPhase = smoothstep(0.62, 0.78, u) * (1 - smoothstep(0.88, 0.98, u));
+    const scoop = Math.sin(clamp((u - 0.20) / 0.45, 0, 1) * Math.PI * 2.5) * dipIn * amp;
+    const twist = Math.sin(u * Math.PI * 10.0) * capPhase * amp;
+    pose.crouchAdd = (0.72 * smoothstep(0.06, 0.26, u) * (1 - smoothstep(0.78, 0.98, u))) * mix;
+    pose.upperX = (0.34 * dipIn + 0.16 * capPhase + 0.12 * (1 - dipIn)) * mix;
+    pose.upperY = (-0.12 * dipIn) * mix;
+    pose.headX = (0.38 * dipIn + 0.22 * capPhase + 0.18 * (1 - dipIn)) * mix;
+    pose.headY = (0.10 * dipIn) * mix;
     pose.right = {
-      shoulderX: -0.96 - 0.12 * scoop,
-      shoulderZ: 0.18,
-      elbowX: -0.58 + 0.10 * scoop,
+      shoulderX: -0.92 - 0.34 * dipIn - 0.10 * scoop + 0.12 * capPhase,
+      shoulderY: 0.16 * dipIn + 0.22 * capPhase,
+      shoulderZ: 0.12 + 0.18 * capPhase,
+      elbowX: -0.36 - 0.14 * dipIn + 0.12 * scoop - 0.78 * capPhase,
     };
     pose.left = {
-      shoulderX: -0.84 - 0.08 * scoop,
-      shoulderZ: -0.18,
-      elbowX: -0.52,
+      // 舀水时左手搭左膝稳重心，提壶后抬起协助拧紧壶盖
+      shoulderX: -0.78 * (1 - capPhase) - 0.96 * capPhase,
+      shoulderY: -0.22 * capPhase,
+      shoulderZ: -0.14 - 0.16 * capPhase,
+      elbowX: -0.44 * (1 - capPhase) - (1.12 + 0.14 * twist) * capPhase,
     };
-    pose.propRotX = 0.55 + 0.18 * scoop;
+    pose.propRotX = 0.85 * dipIn + 0.20 * scoop - 0.15 * capPhase;
+    pose.propRotZ = -0.24 * dipIn + 0.18 * twist;
+    pose.splash = dipIn;
   } else if (def.id === 'lamp') {
     const tap = Math.sin(u * Math.PI * 2.0) * hold * amp;
     pose.right = {
-      shoulderX: -2.02 - 0.08 * tap,
+      shoulderX: -2.06 - 0.10 * tap,
+      shoulderY: 0.18 * hold,
       shoulderZ: 0.28,
-      elbowX: -1.34 - 0.12 * tap,
+      elbowX: -1.38 - 0.14 * tap,
     };
-    pose.headX = -0.05 * hold * mix;
+    pose.headX = -0.06 * hold * mix;
+    pose.headZ = -0.09 * hold * amp * mix;
   } else if (def.id === 'cairn') {
-    const place = smoothstep(0.20, 0.55, u);
-    pose.upperX = 0.24 * mix;
-    pose.headX = 0.32 * mix;
+    const liftStone = smoothstep(0.16, 0.44, u);
+    const setDown = smoothstep(0.46, 0.76, u);
+    pose.upperX = (0.30 - 0.10 * liftStone + 0.14 * setDown) * mix;
+    pose.headX = (0.34 + 0.06 * setDown) * mix;
     pose.right = {
-      shoulderX: -1.06 - 0.12 * place * amp,
-      shoulderZ: 0.16,
-      elbowX: -0.44 + 0.14 * place * amp,
+      shoulderX: -0.92 - 0.32 * liftStone + 0.18 * setDown * amp,
+      shoulderY: 0.14,
+      shoulderZ: 0.22,
+      elbowX: -0.62 + 0.22 * setDown * amp,
     };
     pose.left = {
-      shoulderX: -0.78,
-      shoulderZ: -0.16,
-      elbowX: -0.58,
+      shoulderX: -0.88 - 0.28 * liftStone + 0.16 * setDown * amp,
+      shoulderY: -0.14,
+      shoulderZ: -0.22,
+      elbowX: -0.66 + 0.20 * setDown * amp,
     };
   } else if (def.id === 'gift') {
-    pose.upperX = 0.08 * mix;
+    const extend = smoothstep(0.15, 0.42, u) * (1 - smoothstep(0.72, 0.94, u));
+    pose.upperX = 0.12 * extend * mix;
+    pose.upperY = -0.10 * extend * mix;
     pose.right = {
-      shoulderX: -1.16,
-      shoulderZ: 0.12,
-      elbowX: -0.34,
+      shoulderX: -1.24 - 0.10 * extend,
+      shoulderY: 0.12 * extend,
+      shoulderZ: 0.08,
+      elbowX: -0.28 - 0.08 * (1 - extend),
     };
-    pose.headX = 0.04 * mix;
+    pose.headX = 0.06 * mix;
+    pose.headY = 0.08 * extend * mix;
   } else if (def.id === 'treat' || def.id === 'repair') {
-    const work = Math.sin(u * Math.PI * 5.0) * hold * amp;
-    pose.upperX = 0.18 * mix;
-    pose.headX = 0.26 * mix;
+    const work = Math.sin(u * Math.PI * 5.2) * hold * amp;
+    const work2 = Math.cos(u * Math.PI * 5.2) * hold * amp;
+    pose.upperX = (0.22 + 0.04 * work2) * mix;
+    pose.headX = (0.30 + 0.04 * work) * mix;
     pose.right = {
-      shoulderX: -0.84 + 0.08 * work,
-      shoulderZ: 0.28,
-      elbowX: -1.16 - 0.14 * work,
+      shoulderX: -0.88 + 0.10 * work,
+      shoulderY: 0.18,
+      shoulderZ: 0.30 + 0.05 * work2,
+      elbowX: -1.20 - 0.16 * work,
     };
     pose.left = {
-      shoulderX: -0.80 - 0.06 * work,
-      shoulderZ: -0.26,
-      elbowX: -1.12 + 0.10 * work,
+      shoulderX: -0.84 - 0.08 * work,
+      shoulderY: -0.18,
+      shoulderZ: -0.28 - 0.05 * work2,
+      elbowX: -1.16 + 0.12 * work,
     };
+    pose.propRotZ = 0.25 * work;
   } else if (def.id === 'evac') {
-    const check = Math.sin(u * Math.PI * 2.5) * hold * amp;
+    // 高举搜星 -> 低头确认屏幕
+    const sky = smoothstep(0.10, 0.35, u) * (1 - smoothstep(0.55, 0.72, u));
+    const check = Math.sin(u * Math.PI * 3.0) * hold * amp;
     pose.right = {
-      shoulderX: -1.08,
-      shoulderZ: 0.24,
-      elbowX: -1.24 + 0.06 * check,
+      shoulderX: -1.14 - 0.56 * sky,
+      shoulderY: 0.14,
+      shoulderZ: 0.24 - 0.10 * sky,
+      elbowX: -1.26 + 0.48 * sky + 0.06 * check,
     };
-    pose.headX = 0.14 * mix;
+    pose.headX = (-0.18 * sky + 0.18 * (1 - sky)) * mix;
+    pose.propRotX = -0.35 * sky + 0.22 * (1 - sky);
   }
 
   return pose;

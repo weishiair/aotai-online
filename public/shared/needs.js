@@ -268,8 +268,10 @@ export function stepNeeds(p, dt, ctx) {
   const prev = { ...n };
 
   // 食水：按模拟时长积分，休息/睡眠仍消耗。
-  let ds = (65 / day) * actMul;
-  let dh = (90 / day) * actMul;
+  const grade = moving ? Math.min(.65, Math.max(0, ctx.groundSlope || 0)) : 0;
+  const load = moving ? Math.max(0, ((p.massG ?? d.massG ?? 12000) - 12000) / 13000) : 0;
+  let ds = ((p.mode === 'roam' ? 56 : 65) / day) * actMul * (1 + .16*load + .10*grade);
+  let dh = ((p.mode === 'roam' ? 76 : 90) / day) * actMul * (1 + .20*load + .25*grade);
   if (n.temp < 33.5) { ds *= 0.8; dh *= 0.9; }
   n.satiety = clamp(n.satiety - ds * dt, 0, 100);
   n.hydration = clamp(n.hydration - dh * dt, 0, 100);
@@ -292,10 +294,11 @@ export function stepNeeds(p, dt, ctx) {
   }
   n.energy = clamp(n.energy - de * dt, 0, 100);
 
-  // 湿冷：冲锋衣减缓风雪浸湿，帐篷内不继续被雨雪打湿；被动干燥受环境限制。
+  // 湿冷：冲锋衣减缓雨雪浸湿，帐篷内缓慢干燥，避雨可降低淋湿速度。
   if (inside) n.wet = Math.max(0, n.wet - dt * 0.00022);
-  else if (ctx.storm > 0.05) {
-    const gain = 0.00155 * ctx.storm * (1 - d.wetResistance * 0.82) * (ctx.shelter === 'lee' ? 0.72 : 1);
+  else if (ctx.storm > 0.05 && (!ctx.weather || ctx.weather.on)) {
+    const liquid = ctx.weather?.precip?.liquid ?? 0;
+    const gain = (0.00155 + 0.0026 * liquid) * ctx.storm * (1 - d.wetResistance * 0.82) * (ctx.shelter === 'lee' ? 0.72 : 1);
     n.wet = clamp(n.wet + gain * dt, 0, 1);
   } else n.wet = Math.max(0, n.wet - dt * (ctx.night ? 0.00018 : 0.00042));
   if (ctx.waterExposure) n.wet = clamp(n.wet + 0.004 * dt, 0, 1);

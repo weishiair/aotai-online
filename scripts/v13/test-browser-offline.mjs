@@ -75,13 +75,17 @@ try {
   log(`PASS offline-depart: ${JSON.stringify(hudStart)}`);
   await page.screenshot({ path: `${outDir}/hud-desktop.png` });
 
-  // 3. 键盘移动与地图开关（Esc 无残留输入）
+  // 3. 键盘移动、手持轨迹仪与全屏地图开关（Esc 无残留输入）
   await page.keyboard.down('w');
   await page.waitForTimeout(600);
   await page.keyboard.press('m');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(300);
+  const gpsOpen = await page.evaluate(() => !document.getElementById('handheldGps')?.hidden);
+  assert.equal(gpsOpen, true, '按 M 打开手持离线轨迹仪');
+  await page.click('#handheldFullMapBtn');
+  await page.waitForTimeout(350);
   const mapOpen = await page.evaluate(() => !document.getElementById('mapOverlay')?.hidden);
-  assert.equal(mapOpen, true, '按 M 打开全屏地图');
+  assert.equal(mapOpen, true, '点展开全图打开全屏地图');
   await page.screenshot({ path: `${outDir}/smoke-map.png` });
   await page.keyboard.press('Escape');
   await page.keyboard.up('w');

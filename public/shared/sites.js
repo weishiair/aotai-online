@@ -1,7 +1,8 @@
 // 虚构水源、营地应急物资和场景锚点。只读路线投影，不依赖渲染画质。
-import { byId as L, byScenicId, WAYPOINTS, routePointByDist, RIDGE_START, RIDGE_END, ROUTE_LENGTH, ALT_SCALE, worldYToAlt } from './mountain.js';
+import { byId as L, byScenicId, WAYPOINTS, headingAt, routePointByDist, RIDGE_START, RIDGE_END, ROUTE_LENGTH, ALT_SCALE, worldYToAlt } from './mountain.js';
 import { camps, distance, project, fork, marks } from './progress.js';
-import { MODES } from './catalog.js';
+import { heightAt } from './height.js';
+import { MODES, LIMIT_G } from './catalog.js';
 
 function near(s, dx = 0, dz = 0) {
   const p = routePointByDist(s);
@@ -14,20 +15,35 @@ export function hash(seed, str) {
   return h >>> 0;
 }
 
+// Use the accepted foothold as well as the local ground on both sides.
+export const SUPPLY_REACH = 1.25;
+export function withinReach(player, point) {
+  const range=point && distance(player,point);
+  if (!Number.isFinite(range) || range>SUPPLY_REACH) return false;
+  const floor = heightAt(player.x, player.z), target = heightAt(point.x, point.z);
+  return Math.abs(floor-target) <= .65 && Math.abs((player.y ?? floor)-target) <= .65;
+}
+
+function besideTrail(s, side) {
+  const yaw = headingAt(s);
+  return near(s, side*Math.cos(yaw), -side*Math.sin(yaw));
+}
+
 // 每处水源：半单位容量、枯竭概率、雪源条件与替代点说明。
 export const WATER_SOURCES = [
-  { id: 'w-2900', name: '2900营地泉眼', kind: 'spring', ...near(L.camp2900.s, 9, 7), capacityHalf: 6, dryChance: 0.16, snow: false, next: '梁下背风泉' },
-  { id: 'w-liang', name: '梁下背风泉', kind: 'spring', ...near(L.ao.s - 50, -10, 9), capacityHalf: 4, dryChance: 0.22, snow: true, next: '药王庙旧水痕' },
-  { id: 'w-yao', name: '药王庙旧水痕', kind: 'spring', ...near(L.shrine.s + 36, -8, 8), capacityHalf: 2, dryChance: 0.48, snow: false, next: '水窝子浅泉' },
-  { id: 'w-hollow', name: '水窝子浅泉', kind: 'spring', ...near(L.hollow.s, 7, 8), capacityHalf: 6, dryChance: 0.12, snow: false, next: '2800营地溪水' },
-  { id: 'w-xiao', name: '2800营地溪水', kind: 'spring', ...near(L.saddle.s, 7, 8), capacityHalf: 8, dryChance: 0.08, snow: false, next: '西塬古井' },
-  { id: 'w-xi', name: '西塬古井', kind: 'spring', ...near(L.west.s, -9, 8), capacityHalf: 6, dryChance: 0.12, snow: false, next: '石海背阴雪窝' },
-  { id: 'w-snow', name: '石海背阴雪窝', kind: 'snow', ...near(L.scree.s - 50, -11, 9), capacityHalf: 8, dryChance: 0, snow: true, next: '东塬蓄水桶' },
-  { id: 'w-dong', name: '东塬蓄水桶', kind: 'spring', ...near(L.east.s, 8, -7), capacityHalf: 6, dryChance: 0.10, snow: false, next: '大爷海雪窝' },
-  { id: 'w-lake', name: '大爷海雪窝', kind: 'snow', ...near(L.lake.s, 6, 5), capacityHalf: 6, dryChance: 0, snow: true, next: '放羊寺水槽' },
-  { id: 'w-house', name: '放羊寺水槽', kind: 'spring', ...near(L.shelter.s, 7, -6), capacityHalf: 6, dryChance: .18, snow: false, next: '林间山泉' },
-  { id: 'w-spring', name: '林间山泉', kind: 'spring', ...near(L.rest.s, 8, -7), capacityHalf: 6, dryChance: 0, snow: false, next: '溪谷木桥' },
-  { id: 'w-brook', name: '溪谷木桥', kind: 'spring', ...near(L.brook.s, 5, 6), capacityHalf: 4, dryChance: 0, snow: false, next: '山脚值守站' },
+  { id: 'w-2900', name: '2900营地泉眼', kind: 'spring', form: 'pool', ...besideTrail(L.camp2900.s + 16, -1.6), capacityHalf: 4, dryChance: 0.16, snow: false, next: '梁下背风泉' },
+  { id: 'w-liang', name: '梁下背风泉', kind: 'spring', form: 'pool', ...besideTrail(L.ao.s - 48, -1.6), capacityHalf: 4, dryChance: 0.22, snow: true, next: '药王庙旧水痕' },
+  { id: 'w-yao', name: '药王庙旧水痕', kind: 'spring', form: 'pool', ...besideTrail(L.shrine.s + 30, -1.6), capacityHalf: 2, dryChance: 0.48, snow: false, next: '水窝子浅泉' },
+  { id: 'w-hollow', name: '水窝子浅泉', kind: 'spring', form: 'pool', ...besideTrail(L.hollow.s + 6, 1.6), capacityHalf: 4, dryChance: 0.12, snow: false, next: '2800营地溪水' },
+  { id: 'w-xiao', name: '2800营地溪水', kind: 'spring', form: 'stream', ...besideTrail(L.saddle.s + 14, -1.6), capacityHalf: 6, dryChance: 0.08, snow: false, next: '塔三石泉' },
+  { id: 'w-tower', name: '塔三石泉', kind: 'spring', form: 'pool', ...besideTrail(byScenicId.spring3.s, 1.6), capacityHalf: 2, dryChance: 0, snow: false, next: '西塬古井' },
+  { id: 'w-xi', name: '西塬古井', kind: 'spring', form: 'well', ...besideTrail(L.west.s + 17, 1.6), capacityHalf: 4, dryChance: 0.12, snow: false, next: '石海背阴雪窝' },
+  { id: 'w-snow', name: '石海背阴雪窝', kind: 'snow', form: 'snow', ...besideTrail(L.scree.s - 50, 1.6), capacityHalf: 6, dryChance: 0, snow: true, next: '东塬蓄水桶' },
+  { id: 'w-dong', name: '东塬蓄水桶', kind: 'spring', form: 'barrel', ...besideTrail(L.east.s + 4, -1.6), capacityHalf: 4, dryChance: 0.10, snow: false, next: '大爷海雪窝' },
+  { id: 'w-lake', name: '大爷海雪窝', kind: 'snow', form: 'snow', ...besideTrail(L.lake.s - 2, -1.6), capacityHalf: 4, dryChance: 0, snow: true, next: '放羊寺水槽' },
+  { id: 'w-house', name: '放羊寺水槽', kind: 'spring', form: 'trough', ...besideTrail(L.shelter.s, -1.6), capacityHalf: 4, dryChance: .18, snow: false, next: '林间山泉' },
+  { id: 'w-spring', name: '林间山泉', kind: 'spring', form: 'pool', ...besideTrail(L.rest.s - 9, 1.6), capacityHalf: 4, dryChance: 0, snow: false, next: '溪谷木桥' },
+  { id: 'w-brook', name: '溪谷木桥', kind: 'spring', form: 'stream', ...besideTrail(L.brook.s - 12, -1.6), capacityHalf: 4, dryChance: 0, snow: false, next: '山脚值守站' },
 ];
 export const WATER_BY_ID = Object.fromEntries(WATER_SOURCES.map((w) => [w.id, w]));
 
@@ -48,6 +64,23 @@ export function waterView(source, seed, usedHalf = 0) {
   };
 }
 
+// Snapshot and Room use the same offer. One snow operation always fills two servings.
+export function waterOffer(view, gear) {
+  const snow = view.kind === 'snow';
+  const amount = snow ? 2 : 1;
+  let reason;
+  if (view.dry) reason = '水源已枯竭';
+  else if (view.remainingHalf < amount) reason = '本局已取尽';
+  else if (snow && !gear.stove) reason = '融雪需要炉具';
+  else if (snow && !gear.fuelUnits) reason = '融雪需要 1 格燃气';
+  else if (!gear.bottles) reason = '需要自带水瓶';
+  const free = gear.bottles * 2 - gear.waterServings;
+  const lift = Math.floor((LIMIT_G - gear.massG) / 500);
+  if (!reason && free < amount) reason = snow ? '融雪需要两次饮水的空瓶容量' : '水瓶已满';
+  if (!reason && lift < amount) reason = '背包负重空间不足';
+  return { servings: reason ? 0 : snow ? 2 : Math.min(free,lift,view.remainingHalf), reason };
+}
+
 export function nearestWaterSources(p, seed, used = {}, max = 4) {
   return WATER_SOURCES.map((w) => ({ ...waterView(w, seed, used[w.id] || 0), distanceM: Math.round(distance(w, p) * ALT_SCALE) }))
     .sort((a, b) => distance(a, p) - distance(b, p)).slice(0, max);
@@ -56,9 +89,10 @@ export function nearestWaterSources(p, seed, used = {}, max = 4) {
 export function campSupplyCapacity(modeId, campIndex) {
   return (MODES[modeId]?.campSupplies || {})[WAYPOINTS[campIndex]?.id] || 0;
 }
+const SUPPLY_KEEPERS = new Set(['camp2900','shelter']);
 export function campSupplyList(modeId) {
   const mode = MODES[modeId] || MODES.trek;
-  return Object.entries(mode.campSupplies || {}).map(([id, qty]) => ({ campIndex: L[id].index, campId: id, campName: L[id].name, qty, item: 'food' }));
+  return Object.entries(mode.campSupplies || {}).map(([id, qty]) => ({ ...besideTrail(L[id].s, .75), campIndex: L[id].index, campId: id, campName: L[id].name, keeper: SUPPLY_KEEPERS.has(id), qty, item: 'food' }));
 }
 
 // 场景叙事锚点：固定 s 与侧向偏移；避开营地中心，便于落脚与绕行。

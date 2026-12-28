@@ -6,8 +6,8 @@ import { routePointByDist as point } from '../public/shared/mountain.js';
 import { survive } from '../public/shared/survival.js';
 import { stepHiker } from '../server/hikers.js';
 
-// Steep approach between the lake and the summit on the v1.4.3 game map.
-function ridge(mode, fps, response, start = 6303) {
+// Steep ridge approach off 飞机梁 on the v1.5 pure-real Copernicus terrain.
+function ridge(mode, fps, response, start = 2700) {
   const a = actor('balanced', mode);
   a.tool = 'poles';
   a.pos = point(start);

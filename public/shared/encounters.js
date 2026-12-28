@@ -61,7 +61,7 @@ export function encounterSite(players, s, pace, now, clear) {
       const origin = s + sign * offset;
       if (origin < 0 || origin > ROUTE_LENGTH - 14) break;
       const at = routePointByDist(origin);
-      if (clear(at) && players.every((p) => concealed(p, at, now))) return at;
+      if (clear(at) && players.every((p) => concealed(p, at, now))) return { ...at, y: heightAt(at.x, at.z) };
     }
   }
   return null;
@@ -69,7 +69,8 @@ export function encounterSite(players, s, pace, now, clear) {
 
 export function walkingPoint(e, now) {
   const elapsed = Math.max(0, Math.min(e.walkSec ?? 12, (now - e.start) / 1000));
-  return routePointByDist(e.origin + elapsed * e.velocity);
+  const at = routePointByDist(e.origin + elapsed * e.velocity);
+  return { ...at, y: heightAt(at.x, at.z) };
 }
 
 export function encounterYaw(pos, velocity) {

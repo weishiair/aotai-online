@@ -10,7 +10,7 @@
 
 ## 路线与关卡
 
-[上轮地形与影像对照](terrain-evidence-v132.md)记录了原路线的问题和资料边界。[旧提案](descent-plan.md)供回顾。下列结果来自当前游戏地图。山体、里程、补给和下山章经过游戏化设计，不能用于现实导航。交付物不含参考视频或实景照片。
+[上轮地形与影像对照](terrain-evidence-v132.md)记录了原路线的问题和资料边界。[旧提案](descent-plan.md)供回顾。下列结果来自 v1.4.0 发布时的地图。当前源码的地标顺序和里程见[玩法说明](../README.md)。山体、里程、补给和下山章经过游戏化设计，不能用于现实导航。交付物不含参考视频或实景照片。
 
 - 主线 69.637 游戏公里。拔仙台约 51.03，大爷海约 52.44，湖后约 17.19。33 个地标中 16 个需依次经过。两处岔路都能在下一个必经点汇合。到山脚值守站后可以等人或折返，按 F 或点「报平安」才结束个人行程。
 - 飞机梁至九重石海的地形采样中，低于 3000 游戏米的比例从上轮约 85.8% 降至 10.23%。最低处 2848 游戏米。以半径约 600 游戏米的环形邻域为参照，路线采样点与周围平均高程之差的中位数为 161 米。
@@ -62,12 +62,19 @@ BOTS=0 MODE=extreme ALT=1 node scripts/room-test.mjs 19625 scripts/v14/walk.mjs
 BOTS=0 MODE=roam DUAL=1 QUALITY=0 WIDTH=960 HEIGHT=640 node scripts/room-test.mjs 19626 scripts/v14/walk.mjs
 ~~~
 
-地形资源已随包提供。需要修改关卡时，可在源码副本中依次执行下列命令。Python 需要 NumPy 和 SciPy。打包脚本默认在项目根目录查找旧版 Windows v1.3.2 独立包，也可用 `--runtime-zip` 指定含运行时与许可证的本地包。
+地形资源已随包提供。重建当前源码的山景时，在副本中保留 `public/shared/qinling-v11.bin`、`public/shared/traverse.js` 和 `ziliao/` 里的「鳌太线地形数据_较新高程.zip」「鳌太线三维地形模型.zip」。外围山脊脚本需要 NumPy 和 Pillow，会按需缓存 Copernicus 高程瓦片。Blender 脚本读取原生高程、卫星影像以及现行主支线控制点。依次重建后核对生成差异。
 
 ~~~sh
-python3 scripts/v14/build-landscape.py
+python3 scripts/build-v11.py --foothills
+blender --background --factory-startup --python-exit-code 1 --python scripts/v14/blender-terrain.py -- --ziliao ziliao
 node scripts/bake-v12.mjs --v14
 node scripts/v14/bake-atlas.mjs
-node scripts/test-v13.mjs rules
+node scripts/test-v13.mjs rules room
+BOTS=0 node scripts/room-test.mjs 19628 scripts/v14/collision.mjs
+~~~
+
+打包脚本默认在项目根目录查找旧版 Windows v1.3.2 独立包，也可用 `--runtime-zip` 指定含运行时与许可证的本地包。
+
+~~~sh
 python3 scripts/v14/package-windows.py
 ~~~

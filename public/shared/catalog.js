@@ -1,6 +1,6 @@
 // v1.3 生产目录：唯一价格、质量、模式与负重规则来源（纯规则，无 DOM / 存储依赖）。
 export const PROTOCOL = 4;
-export const RULES_VERSION = '1.4.1';
+export const RULES_VERSION = '1.4.4';
 export const SAVE_VERSION = 2;
 export const BASE_MASS_G = 1800;
 export const LIMIT_G = 25000;
@@ -12,7 +12,7 @@ export const MODES = {
     id: 'roam', name: '风景漫游', budgetYuan: 10000, dayLen: 600, pace: 19.0,
     cold: 0.72, fatigue: 0.78, stock: 2, downSec: 8, lethal: false,
     weather: { clear: 0.25, warning: 22, storm: 0.06 }, startTod: START_TOD,
-    navDefault: true, campSupplies: { camp2900: 2, saddle: 2, east: 2, rest: 2 }, altitudeRisk: 0.6,
+    navDefault: true, campSupplies: { camp2900: 1, saddle: 2, east: 2, rest: 1 }, altitudeRisk: 0.6,
   },
   trek: {
     id: 'trek', name: '沉浸穿越', budgetYuan: 5000, dayLen: 1080, pace: 5.3,
@@ -50,7 +50,7 @@ export const ITEMS = {
   },
   shell: {
     id: 'shell', name: '冲锋衣', priceYuan: 699, massG: 600, kind: 'shell',
-    slot: 'shell', durable: false, maxQty: 1, desc: '减缓风雪浸湿。', warn: '',
+    slot: 'shell', durable: false, maxQty: 1, desc: '减缓雨雪浸湿，降低湿冷风险。', warn: '',
   },
   down: {
     id: 'down', name: '羽绒服', priceYuan: 599, massG: 500, kind: 'down',
@@ -226,7 +226,7 @@ export function derive(inv, modeId = 'trek') {
     windproof: (hasShell ? 0.16 : 0),
     wetResistance: (hasShell ? 0.55 : 0) + (tentId ? 0.2 : 0),
     gripMul: grip ? 0.55 : 1,
-    imbalanceMul: tier.imbalanceMul * (poles ? 0.82 : 1) * (grip ? 0.85 : 1),
+    imbalanceMul: tier.imbalanceMul * (poles ? 0.82 : 1) * (grip ? 0.92 : 1),
     moveCostMul: tier.moveCostMul,
     coldMul: mode.cold * (bagId === 'downBag' ? 0.88 : bagId === 'bag' ? 0.95 : 1),
   };

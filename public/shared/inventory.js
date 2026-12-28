@@ -111,7 +111,7 @@ export function drinkHalf(inv) {
 export function addWaterServings(inv, servings, ownerId, nextUid, { allowNewBottle = false } = {}) {
   let left = servings;
   if (!Number.isInteger(left) || left <= 0) return { added: 0, reason: '无效水量' };
-  // 只用现有瓶子的空位；融雪可在有炉具时生成新瓶。
+  // 先用现有瓶子的空位。取水和融雪都要求自带水瓶。
   for (const b of inv.filter((i) => i.id === 'water')) {
     const room = 2 - (b.servings ?? 0);
     if (room <= 0) continue;

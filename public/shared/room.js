@@ -14,11 +14,11 @@ import {
   downCause, reviveNeeds, restrictions, clamp, injuryLabel, STAGE_LABEL,
 } from './needs.js';
 import { MOBILITY, canRush, crossingStep } from './mobility.js';
-import { criticalThreshold, gradient } from './movement.js';
+import { fallThresholds, gradient } from './movement.js';
 import { v13Front, sampleV13, v13Day } from './weather.js';
 import { hazardPlan, hazardStateAt, applyHazards, freshHazardFlags } from './hazards.js';
 import {
-  WATER_SOURCES, WATER_BY_ID, waterView, waterIsDry, nearestWaterSources, campSupplyCapacity,
+  WATER_SOURCES, WATER_BY_ID, withinReach, waterOffer, waterView, waterIsDry, nearestWaterSources,
   campSupplyList, STORY_NODE_BY_ID, STORY_NODES, STORIES, ENV_TRACES, narrativeNodes, nearNarrativeNode,
   HAZARD_BY_KIND,
 } from './sites.js';
@@ -100,7 +100,9 @@ export function brief(p, viewer = null, includeTrack = true) {
     exhausted: !!p.motion?.exhausted || !!p.lock,
     loadout: p.massG < 10000 ? 'light' : p.massG <= 20000 ? 'balanced' : 'heavy',
     injured: (p.injuries || []).some((i) => (i.type === 'sprain' || i.type === 'fracture') && !i.treated),
-    shiver: (p.needs?.temp ?? 37) < 34.5, fatigue: Math.round(100 - (p.needs?.energy ?? 100)),
+    // Send a smooth intensity so nearby players start to show chills before
+    // the mild hypothermia threshold, then shake more visibly as temp drops.
+    shiver: clamp((36.1 - (p.needs?.temp ?? 37)) / 1.5, 0, 1), fatigue: Math.round(100 - (p.needs?.energy ?? 100)),
     lampOn: !!(p.lampOn && p.derived?.lamp),
   };
   if (p.task?.kind === 'build') {
@@ -460,7 +462,9 @@ export class Room {
     else if (camp) shelter = 'camp';
     else if (label === '背风山坳' || label === '林间空地') shelter = 'lee';
     const alt = worldYToAlt(heightAt(p.x, p.z));
-    const moving = p.stage === 'active' && this.simSec - p.lastMoveSim < 0.55 && !p.task && !p.down && !p.carriedBy && p.activity !== 'trapped' && p.activity !== 'evacuating';
+    const moving = p.stage === 'active' && this.simSec - p.lastMoveSim < 0.55 &&
+      p.motion?.moving !== false && !inTent && !p.task && !p.down && !p.carriedBy &&
+      p.activity !== 'trapped' && p.activity !== 'evacuating';
     const airborne = !!p.motion?.airborne && this.simSec - (p.motion.at ?? -1) < .55;
     const sprinting = moving && !!p.motion?.sprinting && restrictions(p).canSprint;
     return {
@@ -469,6 +473,7 @@ export class Room {
       steady: !!p.motion?.steady, sheltered: shelter !== 'exposed',
       sleeping: p.task?.kind === 'sleep', inTent, shelter, exposed: !inTent && !(camp || label === '背风山坳' || label === '林间空地'),
       tentType: tent?.tentId || null, slope: p.lastSlope || 0, carrying: !!p.carryingId,
+      groundSlope: moving ? p.motion?.groundSlope || 0 : 0,
       assisted: !!p.linked, hazards: hazardStateAt(this.hazardPlan, this.simSec, p), label,
       derived: p.derived, nearTeammate: [...this.players.values()].some((q) => q !== p && !q.down && q.connected && q.stage === 'active' && distance(q, p) < 22),
       waterExposure: (distance(p,BRIDGE)<16 && p.y < BRIDGE.y-1.1) ||
@@ -810,9 +815,9 @@ export class Room {
     if (k === 'eat') { const r = eatDry(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'eat', '干吃压缩食品'); this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'eat' }); this.sync(p); return; }
     if (k === 'drink') { const r = drinkWater(p); if (!r.ok) return r.reason; recompute(p); this.addDecision(p, 'drink', '饮用半份水'); this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'drink' }); this.sync(p); return; }
     if (k === 'inspectWater') {
+      if (!Object.hasOwn(WATER_BY_ID, m.id)) return '未知水源';
       const src = WATER_BY_ID[m.id];
-      if (!src) return '未知水源';
-      if (distance(src, p) > 45) return '请靠近水源调查';
+      if (!withinReach(p, src)) return '请靠近水源调查';
       out.water = { ...waterView(src, this.seed, p.waterUsed[src.id] || 0), distanceM: Math.round(distance(src, p) * ALT_SCALE) };
       return;
     }
@@ -949,31 +954,17 @@ export class Room {
     this.syncPresence(true);
   }
   fillWater(p, m, out) {
+    if (!Object.hasOwn(WATER_BY_ID, m.sourceId)) return '未知水源';
     const src = WATER_BY_ID[m.sourceId];
-    if (!src) return '未知水源';
-    if (distance(src, p) > 38) return '请靠近水源';
-    if (p.task) return '请先结束当前动作';
+    if (!withinReach(p, src)) return '请靠近水源';
+    if (p.task || p.tentId) return '请先结束动作并走到水源';
     const view = waterView(src, this.seed, p.waterUsed[src.id] || 0);
-    if (view.dry) return '此处水源已枯竭，请查看替代点';
-    if (view.remainingHalf <= 0) return '这处水源本局已被你取尽';
-    if (src.kind === 'snow') {
-      if (!p.derived.stove) return '融雪需要炉具';
-      if (fuelOf(p.inventory) < 1) return '融雪需要至少 1 格燃气';
-    }
-    const before = totalMass(p.inventory);
-    let added = 0;
-    if (src.kind === 'snow') {
-      // A single press spends exactly one unit, even at a deep snow patch.
-      if (view.remainingHalf < 2 || totalMass(p.inventory) + 1000 > 25000) return '融雪须留出整瓶的负重空间';
-      const r = addWaterServings(p.inventory, 2, p.id, (pre) => this.nextUid(pre), { allowNewBottle: true });
-      if (r.added !== 2) throw Error('融雪容量校验与库存不一致');
-      consumeFuel(p.inventory, 1);
-      added = r.added;
-    } else {
-      const r = addWaterServings(p.inventory, view.remainingHalf, p.id, (pre) => this.nextUid(pre), { allowNewBottle: false });
-      added = r.added;
-    }
-    if (!added) return p.derived.bottles ? '没有可用水瓶容量或已达负重上限' : '没有水瓶，无法接水';
+    const gear = derive(p.inventory,p.mode);
+    const before = gear.massG;
+    const offer = waterOffer(view,gear);
+    if (offer.reason) return offer.reason;
+    const {added} = addWaterServings(p.inventory, offer.servings, p.id, pre => this.nextUid(pre));
+    if (src.kind === 'snow') consumeFuel(p.inventory, 1);
     p.waterUsed[src.id] = (p.waterUsed[src.id] || 0) + added;
     recompute(p);
     out.water = { source: src.id, addedHalf: added, massBefore: before, massAfter: totalMass(p.inventory) };
@@ -984,18 +975,18 @@ export class Room {
   }
   claimSupply(p, m, out) {
     const i = m.campIndex;
-    const camp = W[i];
-    if (!camp || camp.kind !== 'camp' || distance(camp, p) > 42) return '请靠近正规营地补给点';
-    const cap = campSupplyCapacity(this.mode, i);
-    if (!cap) return '此处没有应急补给';
+    const point = campSupplyList(this.mode).find(c => c.campIndex === i);
+    if (!point || !withinReach(p, point)) return '请靠近正规营地补给点';
+    if (p.task || p.tentId) return '请先结束动作并走到补给点';
+    const cap = point.qty;
     const used = p.claims[i] || 0;
     if (used >= cap) return '本局此处应急物资已领完';
     if (totalMass(p.inventory) + 200 > 25000) return '背包已达负重上限';
     addStack(p.inventory, 'food', 1, p.id, (pre) => this.nextUid(pre));
     p.claims[i] = used + 1;
     recompute(p);
-    out.got = 1; out.supply = { camp: camp.name, remaining: cap - p.claims[i] };
-    this.addDecision(p, 'supply', `在${camp.name}查看并领取应急干粮 ×1`);
+    out.got = 1; out.supply = { camp: point.campName, remaining: cap - p.claims[i] };
+    this.addDecision(p, 'supply', `在${point.campName}查看并领取应急干粮 ×1`);
     this.sync(p);
     return;
   }
@@ -1322,10 +1313,17 @@ export class Room {
     const tent = p.tentId ? this.tents.get(p.tentId) : null;
     return !!(tent && tent.occupants.has(p.id));
   }
+  snowSource(p) {
+    const site = this.inTent(p) ? this.tents.get(p.tentId) : p;
+    const ground = { x: site.x, z: site.z, y: heightAt(site.x, site.z) };
+    const alt = worldYToAlt(ground.y);
+    const patch = WATER_SOURCES.find(w => w.kind === 'snow' && withinReach(ground, w));
+    if (patch) return waterView(patch, this.seed, p.waterUsed[patch.id]).remainingHalf >= 2 ? patch.id : null;
+    const weather = this.weatherAt(ground);
+    return alt >= 3200 || (weather.on && weather.precip.kind === 'snow') ? 'ambient' : null;
+  }
   hasSnow(p) {
-    const alt = worldYToAlt(heightAt(p.x, p.z));
-    if (this.weatherAt(p).phase === 'storm' || alt >= 3200) return true;
-    return WATER_SOURCES.some((w) => w.kind === 'snow' && distance(w, p) < 45);
+    return !!this.snowSource(p);
   }
   startTask(p, kind, m, out) {
     if (p.task) return '已有动作进行中';
@@ -1368,7 +1366,8 @@ export class Room {
     } else if (kind === 'melt') {
       const stoveOwner = this.stoveOwnerFor(p, m);
       if (!stoveOwner) return '需要可用的炉具与授权（同帐且未被占用）';
-      if (!this.hasSnow(p)) return '附近没有雪源，当前天气也无法取雪';
+      params.snowSource = this.snowSource(p);
+      if (!params.snowSource) return '附近没有雪源，当前天气也无法取雪';
       if (fuelOf(stoveOwner.inventory) < 1) return '燃气不足（需要 1 格）';
       const capacity = p.inventory.filter((i) => i.id === 'water').reduce((s, b) => s + Math.max(0, 2 - (b.servings ?? 0)), 0);
       if (!p.derived.bottles || capacity < 2) return '需要至少 1 整单位（2 个半份）的水瓶空余容量';
@@ -1474,6 +1473,8 @@ export class Room {
         if (capacity < 2) throw new Error('水瓶空余容量不足 1 单位');
         if (totalMass(p.inventory) + 1000 > 25000) throw new Error('已达负重上限，无法融雪');
         if (fuelOf(owner.inventory) < 1) throw new Error('燃气不足');
+        const source = this.snowSource(p);
+        if (!source || (task.params.snowSource && source !== task.params.snowSource)) throw new Error('雪源已不可用');
         const beforeServings = p.inventory.filter((i) => i.id === 'water').map((b) => ({ b, s: b.servings ?? 0 }));
         const r = addWaterServings(p.inventory, 2, p.id, (pre) => this.nextUid(pre), { allowNewBottle: false });
         if (r.added < 2) {
@@ -1484,6 +1485,7 @@ export class Room {
           for (const snap of beforeServings) snap.b.servings = snap.s;
           throw new Error('燃气不足');
         }
+        if (source !== 'ambient') p.waterUsed[source] = (p.waterUsed[source] || 0) + 2;
         recompute(owner); recompute(p); p.stats.melt++; p.activity = this.inTent(p) ? 'inside' : 'idle';
         this.addDecision(p, 'melt', '融雪得到 1 单位水（2 个半份），耗 1 格气');
         this.broadcast({ t: 'event', kind: 'melt', id: p.id, name: p.name });
@@ -2031,7 +2033,7 @@ export class Room {
   legacyInteract(p, m, out) {
     const e = this.legacy.story;
     if (!e || m.storyId !== e.id || e.done || e.untilSim <= this.simSec || e.walking || e.kind === 'sun') return '事件已结束或尚未求助';
-    if (distance(e, p) >= 14) return '请走近事件地点';
+    if (!withinReach(p, e)) return '请走近事件地点';
     if (e.kind === 'tent') return '空帐篷只留下痕迹，不再发放物资';
     if (qtyOf(p.inventory, 'food') < 1) return '需要 1 份压缩食品';
     consume(p.inventory, 'food', 1); recompute(p); p.stats.npc++;
@@ -2051,8 +2053,13 @@ export class Room {
   // ---------------- 摔伤分级与滚落结算 ----------------
   applyFallPenalty(p, severe, { settle = false } = {}) {
     const roam = this.mode === 'roam';
-    const critical = !roam && severe >= criticalThreshold(this.mode);
-    const grade = roam ? 'gentle' : critical ? 'critical' : severe < 1.5 ? 'light' : severe < 2.1 ? 'moderate' : 'severe';
+    const bands = fallThresholds(this.mode);
+    const critical = !roam && severe >= bands.critical;
+    const grade = roam ? 'gentle'
+      : critical ? 'critical'
+      : severe < bands.moderate ? 'light'
+      : severe < bands.severe ? 'moderate'
+      : 'severe';
     let target;
     if (roam) {
       target = { stamina: 8, health: 0, wet: 0.03, shoe: 1.5, pole: 2, injury: null, injurySeverity: 0, knock: false };
@@ -2065,16 +2072,18 @@ export class Room {
         shoe: 2, pole: 2, injury: null, injurySeverity: 0, knock: false,
       };
     } else if (grade === 'moderate') {
+      const modSpan = Math.max(0.05, bands.severe - bands.moderate);
+      const t = clamp((severe - bands.moderate) / modSpan, 0, 1);
       target = {
-        stamina: 25, health: clamp(6 + (severe - 1.5) / 0.6 * 8, 6, 14),
-        wet: 0.12, shoe: 5, pole: clamp(6 + (severe - 1.5) * 8, 6, 12),
+        stamina: 25, health: clamp(6 + t * 8, 6, 14),
+        wet: 0.12, shoe: 5, pole: clamp(6 + t * 6, 6, 12),
         injury: 'sprain', injurySeverity: 1, knock: false,
       };
     } else {
-      const span = Math.max(0.05, criticalThreshold(this.mode) - 2.1);
+      const span = Math.max(0.05, bands.critical - bands.severe);
       const seed = (((p.stats?.falls || 1) * 2654435761) ^ (Number(p.seed) || 0)) >>> 0;
       target = {
-        stamina: 32, health: clamp(18 + (severe - 2.1) / span * 12, 18, 30),
+        stamina: 32, health: clamp(18 + (severe - bands.severe) / span * 12, 18, 30),
         wet: 0.16, shoe: 8, pole: (seed % 100) < 60 ? 100 : 55,
         injury: 'fracture', injurySeverity: 2, knock: false,
       };
@@ -2161,8 +2170,9 @@ export class Room {
       return false;
     }
     p.moveBudget = Math.max(0, p.moveBudget - dist);
-    const y = Number.isFinite(m.y) ? m.y : heightAt(m.x, m.z);
-    if (Math.abs(y - heightAt(m.x, m.z)) > 6.5) return false;
+    const ground = heightAt(m.x, m.z);
+    const y = Number.isFinite(m.y) ? m.y : ground;
+    if (Math.abs(y - ground) > 6.5) return false;
     // 搭建中或协助搭建中移动：取消并清理占位/协助状态，无免费遮蔽。
     if (p.task?.kind === 'build' && Math.hypot(m.x - p.task.params.x, m.z - p.task.params.z) > 0.65) {
       this.cancelTask(p, 'moved');
@@ -2171,6 +2181,8 @@ export class Room {
       this.stopAssisting(p, 'moved');
     }
     if (p.task && p.task.kind !== 'build') return false;
+    const moved = dist > 0.005;
+    const groundSlope = moved ? clamp((ground - heightAt(p.x, p.z)) / dist, -2, 2) : 0;
     p.x = m.x; p.z = m.z; p.y = y; p.ry = Number.isFinite(m.ry) ? m.ry : p.ry;
     // Private, short-lived camera sample. Use the encounter clock, which
     // pauses with the offline simulation and while a room is empty.
@@ -2179,10 +2191,10 @@ export class Room {
     p.lastSlope = Number.isFinite(m.slope) ? clamp(m.slope, -2, 2) : 0;
     const reportedSpeed = Number.isFinite(m.motionSpeed) ? clamp(m.motionSpeed, 0, maxSpeed) : 0;
     p.motion = {
-      sprinting: rush, steady: !!m.steady, sliding: clientSliding, airborne: !!m.airborne,
+      moving: moved, groundSlope, sprinting: rush, steady: !!m.steady, sliding: clientSliding, airborne: !!m.airborne,
       fallLeft, fallYaw, tumbling, exhausted, speed: reportedSpeed, at: this.simSec,
     };
-    if (dist > 0.005) {
+    if (moved) {
       p.lastMoveSim = this.simSec; p.activity = p.task ? p.activity : this.inTent(p) ? 'inside' : 'walking';
       p.stats.distanceUnits += dist;
       // A compact private trace for the card. Never broadcast in presence/pos.
@@ -2258,6 +2270,7 @@ export class Room {
     room.entries = rs.entries || [];
     room.lastWall = now;
     const p = { shoeDurability: 100, lampOn: false, nextJumpSim: 0, noRecoveryUntil: 0, sprintRest: false, lock: false, ...ps, mode: rs.mode };
+    p.waterUsed ??= {}; p.claims ??= {};
     p.lastFallSim ??= -Infinity;
     p.lastMoveSim ??= -Infinity;
     p.body = { needs: p.needs, injuries: p.injuries, altitude: p.altitude };

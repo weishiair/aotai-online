@@ -6,8 +6,9 @@ import { initHeightField, heightAt } from '../../public/shared/height.js';
 import { routePointByDist as point, DESCENT_START, DESCENT_END } from '../../public/shared/mountain.js';
 import { Room, brief, snapshot } from '../../public/shared/room.js';
 import { PRESET_BY_ID, ROAM_PRESET, derive, MODES } from '../../public/shared/catalog.js';
-import { footing, move, pace, criticalThreshold, gradient } from '../../public/shared/movement.js';
+import { footing, move, pace, criticalThreshold, fallThresholds, gradient } from '../../public/shared/movement.js';
 import { restrictions, stepNeeds, addInjury } from '../../public/shared/needs.js';
+import { applyHazards } from '../../public/shared/hazards.js';
 import { MotionBuffer } from '../../public/js/motion-buffer.js';
 
 const heightData = fs.readFileSync('public/shared/pass-v14.bin');
@@ -124,8 +125,8 @@ function ridgeRun(s, mode, response, seconds = 8) {
   return { a, slip, fall, settle, recover, initialImpact };
 }
 {
-  ok(2660 < DESCENT_START || 2660 > DESCENT_END, 'test slope lies outside the legacy descent-only zone');
-  const rush = ridgeRun(2660, 'trek', 'rush');
+  ok(2008 < DESCENT_START || 2008 > DESCENT_END, 'test slope lies outside the legacy descent-only zone');
+  const rush = ridgeRun(2008, 'trek', 'rush');
   ok(rush.slip != null && rush.fall != null, 'trek steep downhill sprint slips and falls');
   ok(rush.a.tumbleDist > 0 && rush.a.tumbleDrop > 0, 'gravity roll accumulates distance and drop');
   ok(rush.settle != null && rush.a.fallSettled, 'roll settles on gentler ground');
@@ -134,7 +135,7 @@ function ridgeRun(s, mode, response, seconds = 8) {
   ok(!rush.a.critical, 'moderate roll stays below critical for trek');
 
   for (const response of ['steady', 'release']) {
-    const safe = ridgeRun(2660, 'trek', response, 5);
+    const safe = ridgeRun(2008, 'trek', response, 5);
     ok(safe.fall == null && safe.a.fallLeft === 0 && !safe.a.tumbling, `${response} prevents falling on steep downhill`);
   }
 
@@ -216,6 +217,97 @@ function ridgeRun(s, mode, response, seconds = 8) {
   ok(rolled.stats.falls === 1, 'rolled fall counted once');
   ok(rolled.needs.health < 100 && rolled.needs.wet >= 0.15, 'rolled fall applies health and snow wetness penalties');
   ok(rolled.injuries.some((i) => i.type === 'fracture'), 'rolled severe fall causes fracture');
+
+  // Extreme mode keeps critical=1.94 while spacing moderate/severe bands so fracture is reachable.
+  const extBands = fallThresholds('extreme');
+  ok(extBands.moderate === 1.35 && extBands.severe === 1.7 && extBands.critical === 1.94,
+    'extreme fallThresholds keep critical=1.94 with reachable fracture band');
+  const roomExt = makeRoom('extreme');
+  const extLight = addPlayer(roomExt, 12, 'extreme');
+  extLight.needs.health = 100; extLight.needs.stamina = 100; extLight.needs.wet = 0; extLight.injuries = []; extLight.lastFallSim = -99;
+  act(roomExt, extLight, 'slipFall', { severity: 1.25 });
+  ok(extLight.needs.health === 100 && extLight.injuries.length === 0 && !extLight.down, 'extreme <1.35 stays light');
+
+  const extMod = addPlayer(roomExt, 13, 'extreme');
+  extMod.needs.health = 100; extMod.needs.stamina = 100; extMod.needs.wet = 0; extMod.injuries = []; extMod.stats.falls = 0; extMod.lastFallSim = -99;
+  act(roomExt, extMod, 'slipFall', { severity: 1.5 });
+  ok(extMod.injuries.some((i) => i.type === 'sprain') && !extMod.down, 'extreme 1.35..1.7 causes sprain');
+  ok(extMod.needs.health >= 86 && extMod.needs.health <= 94, `extreme moderate health 6..14 (health=${extMod.needs.health.toFixed(1)})`);
+  roomExt.simSec += 1;
+  act(roomExt, extMod, 'slipFall', { severity: 1.82, settle: true });
+  ok(extMod.stats.falls === 1, 'extreme settlement does not double count falls');
+  ok(extMod.injuries.some((i) => i.type === 'fracture') && !extMod.injuries.some((i) => i.type === 'sprain') && !extMod.down,
+    'extreme 1.7..1.94 upgrades sprain to fracture without knockdown');
+  ok(extMod.needs.health >= 70 && extMod.needs.health <= 82, `extreme severe health 18..30 (health=${extMod.needs.health.toFixed(1)})`);
+
+  const extCrit = addPlayer(roomExt, 14, 'extreme');
+  extCrit.needs.health = 100; extCrit.injuries = []; extCrit.lastFallSim = -99;
+  act(roomExt, extCrit, 'slipFall', { severity: 1.94 });
+  ok(extCrit.down?.cause === 'fall', 'extreme >=1.94 triggers fall knockdown');
+
+  // v13 actors must not double-count poles (derived.imbalanceMul already applies 0.82).
+  const roomPoles = makeRoom('extreme');
+  const withPoles = addPlayer(roomPoles, 15, 'extreme');
+  const noPolesCart = { ...PRESET_BY_ID.extreme.cart, poles: 0 };
+  const noPoles = addPlayer(roomPoles, 16, noPolesCart);
+  const runSlopeDanger = (p, toolOverride) => {
+    const h = (x) => -0.45 * x;
+    const a = {
+      ...footing(), ...actorFor(p), tool: toolOverride,
+      pos: { x: 1000, y: 0, z: 1000 },
+    };
+    for (let i = 0; i < 30; i++) move(a, { x: 1, z: 0, sprint: false }, 1 / 60, h, h, 0.4);
+    return a.danger;
+  };
+  const dPolesTool = runSlopeDanger(withPoles, 'poles');
+  const dPolesNone = runSlopeDanger(withPoles, 'none');
+  const dNoPoles = runSlopeDanger(noPoles, 'none');
+  ok(dPolesTool > 0 && Math.abs(dPolesTool - dPolesNone) < 1e-9,
+    `v13 crossingRisk does not double-count tool=poles (${dPolesTool.toFixed(4)} vs ${dPolesNone.toFixed(4)})`);
+  ok(dPolesTool < dNoPoles, `v13 poles still reduce slope danger via derived.imbalanceMul (${dPolesTool.toFixed(4)} < ${dNoPoles.toFixed(4)})`);
+
+  // Grip cleats give modest dry-slope benefit (< poles) and specifically mitigate black ice without making ice safer than dry ground.
+  const gripOnlyCart = { ...noPolesCart, grip: 1 };
+  const withGrip = addPlayer(roomPoles, 17, gripOnlyCart);
+  ok(Math.abs(withGrip.derived.imbalanceMul - withGrip.derived.tier.imbalanceMul * 0.92) < 1e-9,
+    `grip sets dry imbalanceMul to 0.92 (${withGrip.derived.imbalanceMul})`);
+  const dGripDry = runSlopeDanger(withGrip, 'none');
+  ok(dPolesTool < dGripDry && dGripDry < dNoPoles,
+    `dry slope danger: poles (${dPolesTool.toFixed(4)}) < grip (${dGripDry.toFixed(4)}) < bare (${dNoPoles.toFixed(4)})`);
+
+  const iceEv = { id: 'ice-test', kind: 'ice', phase: 'active', x: 1000, z: 1000, radius: 70, seed: 1 };
+  const iceFx = (p, steady) => {
+    p.x = 1000; p.z = 1000;
+    return applyHazards(roomPoles, p, 0.25, {
+      mode: MODES.extreme, simSec: 10, inTent: false, moving: true, steady, sheltered: false,
+      hazards: [iceEv], derived: p.derived,
+    }).effects;
+  };
+  const fxBareNorm = iceFx(noPoles, false);
+  const fxBareSteady = iceFx(noPoles, true);
+  const fxGripNorm = iceFx(withGrip, false);
+  const fxGripSteady = iceFx(withGrip, true);
+  for (const [label, fx] of [['bare', fxBareNorm], ['bare+steady', fxBareSteady], ['grip', fxGripNorm], ['grip+steady', fxGripSteady]]) {
+    ok(fx.imbalanceMul >= 1 && fx.gripMul === 1, `ice ${label} keeps imbalanceMul>=1 (${fx.imbalanceMul}) and gripMul===1 (${fx.gripMul})`);
+  }
+  ok(fxBareNorm.imbalanceMul > fxBareSteady.imbalanceMul && fxBareSteady.imbalanceMul > fxGripNorm.imbalanceMul && fxGripNorm.imbalanceMul > fxGripSteady.imbalanceMul,
+    `ice imbalanceMul monotonic: ${fxBareNorm.imbalanceMul} > ${fxBareSteady.imbalanceMul} > ${fxGripNorm.imbalanceMul} > ${fxGripSteady.imbalanceMul}`);
+
+  const runIceDanger = (p, hazardEffects, steady = false, grade = 0.45, storm = 0.4) => {
+    const h = (x) => -grade * x;
+    const a = { ...footing(), ...actorFor(p), steady, hazardEffects, pos: { x: 1000, y: 0, z: 1000 } };
+    for (let i = 0; i < 30; i++) move(a, { x: 1, z: 0, sprint: false }, 1 / 60, h, h, storm);
+    return a.danger;
+  };
+  const dGripIce = runIceDanger(withGrip, fxGripNorm, false);
+  const dBareIce = runIceDanger(noPoles, fxBareNorm, false);
+  ok(dGripDry < dGripIce && dGripIce < dBareIce,
+    `ice never safer than dry with grip, and grip mitigates ice (${dGripDry.toFixed(4)} < ${dGripIce.toFixed(4)} < ${dBareIce.toFixed(4)})`);
+  // On a steep steady descent, ice + steady must remain at least as risky as dry + steady.
+  const dBareDrySteady = runIceDanger(noPoles, null, true, 1.05, 1);
+  const dBareIceSteady = runIceDanger(noPoles, fxBareSteady, true, 1.05, 1);
+  ok(dBareIceSteady > dBareDrySteady && dBareDrySteady > 0,
+    `steady on ice (${dBareIceSteady.toFixed(4)}) stays riskier than steady on dry (${dBareDrySteady.toFixed(4)})`);
 }
 
 // ---------- 5) Invite expiry after 20s + snapshot fallback ----------

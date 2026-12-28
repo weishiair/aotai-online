@@ -1,6 +1,9 @@
-// 高山硬壳服。每个活动关节下的布料、接缝和五金合为一个带顶点色的网格。
+// 高山硬壳服：优先热升级为 Blender 高写实 PBR 角色 GLB（/art/hiker-character.glb），
+// 首帧同步返回兼容关节层级并保留轻量几何兜底，零阻塞无缝复用全部骨骼动画。
 import * as THREE from 'three';
+import { GLTFLoader } from '/vendor/GLTFLoader.js';
 
+const HIKER_GLB_URL = '/art/hiker-character.glb';
 const charcoal = 0x1c2430, webbing = 0x101823, graphite = 0x384453;
 const bronze = 0xd08a41, reflector = 0xffe7b8, steel = 0xb4c4cb;
 const fabric = new THREE.MeshStandardMaterial({
@@ -15,6 +18,234 @@ fabric.onBeforeCompile = shader => {
     #include <opaque_fragment>
   `);
 };
+
+// Blender PBR 模型单例缓存与热升级队列
+let hikerParts = null;
+let hikerShellTemplateMat = null;
+let hikerLoadPromise = null;
+let hikerLoadTimer = null;
+let hikerAbort = null;
+let hikerUnloading = false;
+const tintedShellCache = new Map();
+const pendingOutfits = new Set();
+const readyCallbacks = new Set();
+
+if (typeof window !== 'undefined') {
+  const abortLoad = () => {
+    hikerUnloading = true;
+    if (hikerLoadTimer) { clearTimeout(hikerLoadTimer); hikerLoadTimer = null; }
+    if (hikerAbort) { try { hikerAbort.abort(); } catch {} hikerAbort = null; }
+  };
+  window.addEventListener('beforeunload', abortLoad);
+  window.addEventListener('pagehide', abortLoad);
+}
+
+function getTintedShellMaterial(color) {
+  const hex = new THREE.Color(color).getHexString();
+  if (tintedShellCache.has(hex)) return tintedShellCache.get(hex);
+  const mat = hikerShellTemplateMat.clone();
+  mat.color.set('#' + hex);
+  mat.roughness = 0.78;
+  mat.metalness = 0.03;
+  // 柔和边缘天光反射，与高山户外光照融合且暗光不发黑
+  mat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float edge = pow(1.0 - saturate(dot(normal,normalize(vViewPosition))), 3.2);
+      outgoingLight += diffuseColor.rgb * .045 + (outgoingLight + diffuseColor.rgb * .06) * edge * .48;
+      #include <opaque_fragment>
+    `);
+  };
+  mat.needsUpdate = true;
+  tintedShellCache.set(hex, mat);
+  return mat;
+}
+
+function cloneBlenderPart(partName, color, overrideShellMat = null) {
+  const src = hikerParts?.get(partName);
+  if (!src) return null;
+  const clone = src.clone(true);
+  clone.position.set(0, 0, 0);
+  clone.rotation.set(0, 0, 0);
+  clone.scale.set(1, 1, 1);
+  clone.visible = true;
+  const shellMat = overrideShellMat || (hikerShellTemplateMat ? getTintedShellMaterial(color) : null);
+  clone.traverse((node) => {
+    if (!node.isMesh) return;
+    node.castShadow = true;
+    node.receiveShadow = true;
+    const swap = (m) => {
+      if (!m) return m;
+      if (m.name === 'Mat_Shell_Tint' && shellMat) return shellMat;
+      return m;
+    };
+    if (Array.isArray(node.material)) node.material = node.material.map(swap);
+    else node.material = swap(node.material);
+  });
+  return clone;
+}
+
+function applyBlenderUpgrade(outfit) {
+  if (!hikerParts || outfit._upgraded) return;
+  const { color, loadout, _slots } = outfit;
+  if (!_slots) return;
+
+  // 若该角色需要独立湿冷着色（如主角），使用独立冲锋衣材质副本
+  let ownShell = null;
+  if (outfit._needsOwnShell && hikerShellTemplateMat) {
+    ownShell = getTintedShellMaterial(color).clone();
+    ownShell.needsUpdate = true;
+    outfit._ownShellMat = ownShell;
+  }
+
+  const swapSlot = (slot, names, useShell = null) => {
+    const built = names.map((n) => cloneBlenderPart(n, color, useShell)).filter(Boolean);
+    if (!built.length) return;
+    for (const old of slot.fallback) {
+      if (old.parent) old.parent.remove(old);
+    }
+    slot.fallback.length = 0;
+    for (const node of built) slot.parent.add(node);
+  };
+
+  swapSlot(_slots.jacket, ['Mesh_Jacket'], ownShell);
+  swapSlot(_slots.head, ['Mesh_Head'], ownShell);
+  const mask = cloneBlenderPart('Mesh_Mask',color);
+  if (mask) outfit.maskPivot.add(mask);
+  // 保持 outfit.headlamp 为真实 THREE.Mesh（兼容全仓 headlamp.material.emissiveIntensity / opacity / dispose）
+  const hlSrc = hikerParts.get('Mesh_HeadlampLens');
+  if (hlSrc && outfit.headlamp) {
+    let hlMesh = hlSrc.isMesh ? hlSrc : null;
+    if (!hlMesh) hlSrc.traverse((n) => { if (!hlMesh && n.isMesh) hlMesh = n; });
+    if (hlMesh?.geometry) {
+      outfit.headlamp.geometry = hlMesh.geometry;
+      outfit.headlamp.position.copy(hlSrc.position);
+      outfit.headlamp.rotation.set(0, 0, 0);
+      outfit.headlamp.scale.set(1, 1, 1);
+    }
+  }
+  const packName = loadout === 'light' ? 'Pack_Light' : loadout === 'heavy' ? 'Pack_Heavy' : 'Pack_Balanced';
+  swapSlot(_slots.bag, [packName, 'Pack_Harness']);
+  // Blender 三档背包已在建模中自带真实尺寸，取消旧代码包体缩放
+  if (loadout === 'light') outfit.bag.scale.set(1, 1, 1);
+  if (loadout === 'heavy') {
+    outfit.bag.position.set(0, 0.373, -0.316);
+    outfit.bag.scale.set(1, 1, 1);
+  }
+  swapSlot(_slots.armLUpper, ['Mesh_UpperArm_L'], ownShell);
+  swapSlot(_slots.armLFore,  ['Mesh_Forearm_L'], ownShell);
+  swapSlot(_slots.armLPole,  ['Mesh_Pole_L']);
+  swapSlot(_slots.armRUpper, ['Mesh_UpperArm_R'], ownShell);
+  swapSlot(_slots.armRFore,  ['Mesh_Forearm_R'], ownShell);
+  swapSlot(_slots.armRPole,  ['Mesh_Pole_R']);
+  swapSlot(_slots.legLThigh, ['Mesh_Thigh_L']);
+  swapSlot(_slots.legLShin,  ['Mesh_Shin_L']);
+  swapSlot(_slots.legLBoot,  ['Mesh_Boot_L']);
+  swapSlot(_slots.legRThigh, ['Mesh_Thigh_R']);
+  swapSlot(_slots.legRShin,  ['Mesh_Shin_R']);
+  swapSlot(_slots.legRBoot,  ['Mesh_Boot_R']);
+
+  for (const arm of outfit.arms) {
+    const glove = cloneBlenderPart(arm.side > 0 ? 'Mesh_Glove_L' : 'Mesh_Glove_R', color);
+    if (glove) arm.wrist.add(glove);
+  }
+  outfit._upgraded = true;
+  if (outfit._lastWet > 0) outfit.setWetness(outfit._lastWet);
+  if (outfit._onUpgrades) {
+    for (const fn of outfit._onUpgrades) { try { fn(outfit); } catch {} }
+    outfit._onUpgrades.length = 0;
+  }
+}
+
+export function isHikerModelReady() {
+  return !!hikerParts;
+}
+
+export function getHikerModelPart(partName, color = '#e54f29') {
+  return cloneBlenderPart(partName, color);
+}
+
+export function onHikerModelReady(cb) {
+  if (hikerParts) { cb(); return; }
+  readyCallbacks.add(cb);
+}
+
+export function preloadHikerModel(delayMs = 0) {
+  if (typeof window === 'undefined' || hikerUnloading) return Promise.resolve(false);
+  if (hikerParts) return Promise.resolve(true);
+  if (hikerLoadPromise) return hikerLoadPromise;
+
+  const startFetch = () => {
+    if (hikerUnloading) return Promise.resolve(false);
+    const ac = new AbortController();
+    hikerAbort = ac;
+    return fetch(HIKER_GLB_URL, { signal: ac.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((buf) => {
+        if (hikerUnloading || ac.signal.aborted) return false;
+        return new Promise((resolve) => {
+          const loader = new GLTFLoader();
+          loader.parse(
+            buf,
+            '',
+            (gltf) => {
+              if (hikerUnloading || ac.signal.aborted) { resolve(false); return; }
+              const map = new Map();
+              const wanted = [
+                'Mesh_Mask', 'Mesh_Glove_L', 'Mesh_Glove_R',
+                'Mesh_Jacket', 'Mesh_Head', 'Mesh_HeadlampLens',
+                'Pack_Light', 'Pack_Balanced', 'Pack_Heavy', 'Pack_Harness',
+                'Mesh_UpperArm_L', 'Mesh_Forearm_L', 'Mesh_Pole_L',
+                'Mesh_UpperArm_R', 'Mesh_Forearm_R', 'Mesh_Pole_R',
+                'Mesh_Thigh_L', 'Mesh_Shin_L', 'Mesh_Boot_L',
+                'Mesh_Thigh_R', 'Mesh_Shin_R', 'Mesh_Boot_R',
+              ];
+              gltf.scene.traverse((o) => {
+                if (o.isMesh) {
+                  const mats = Array.isArray(o.material) ? o.material : [o.material];
+                  for (const m of mats) {
+                    if (m && m.name === 'Mat_Shell_Tint' && !hikerShellTemplateMat) {
+                      hikerShellTemplateMat = m;
+                    }
+                  }
+                }
+              });
+              for (const n of wanted) {
+                const obj = gltf.scene.getObjectByName(n);
+                if (obj) map.set(n, obj);
+              }
+              hikerParts = map;
+              hikerAbort = null;
+              for (const o of pendingOutfits) applyBlenderUpgrade(o);
+              pendingOutfits.clear();
+              for (const cb of readyCallbacks) { try { cb(); } catch {} }
+              readyCallbacks.clear();
+              resolve(true);
+            },
+            () => { hikerLoadPromise = null; resolve(false); },
+          );
+        });
+      })
+      .catch(() => {
+        hikerLoadPromise = null;
+        return false;
+      });
+  };
+
+  if (delayMs > 0) {
+    hikerLoadPromise = new Promise((resolve) => {
+      hikerLoadTimer = setTimeout(() => {
+        hikerLoadTimer = null;
+        startFetch().then(resolve);
+      }, delayMs);
+    });
+  } else {
+    hikerLoadPromise = startFetch();
+  }
+  return hikerLoadPromise;
+}
 
 const pieces = new Map();
 const signedPower = (n, p) => Math.sign(n) * Math.pow(Math.abs(n), p);
@@ -253,22 +484,33 @@ function arm(upper, side, shell) {
     tube(.062,-1.064,.018,graphite);
     tube(.019,-1.136,.06,webbing);
   }));
-  return {shoulder,elbow,stick,side};
+  const wrist = new THREE.Group();
+  wrist.position.copy(stick.position);
+  elbow.add(wrist);
+  return {shoulder,elbow,stick,wrist,side};
 }
 
 const lens = new THREE.BoxGeometry(.077,.041,.018);
-const tail = new THREE.BoxGeometry(.064,.147,.012).translate(0,-.072,0);
+const tail = new THREE.BoxGeometry(.038,.096,.007).translate(0,-.047,0);
 const tape = new THREE.MeshStandardMaterial({ color: 0xef4520, roughness: .9 });
 export function makeOutfit(color, loadout) {
   const body = new THREE.Group();
-  const upper = joint(body,0,1.035,0,jacket(color));
-  const headGroup = joint(upper,0,.838,0,hood(color));
-  const headlamp = new THREE.Mesh(lens, new THREE.MeshStandardMaterial({emissive:0xffe4a6}));
+  const jacketMesh = jacket(color);
+  const upper = joint(body,0,1.035,0,jacketMesh);
+  const hoodMesh = hood(color);
+  const headGroup = joint(upper,0,.838,0,hoodMesh);
+  const maskPivot = new THREE.Group();
+  headGroup.add(maskPivot);
+  const headlamp = new THREE.Mesh(
+    lens,
+    new THREE.MeshStandardMaterial({ color: 0xfff3d4, emissive: 0xffe4a6, emissiveIntensity: 2.2, roughness: 0.15 }),
+  );
   headlamp.position.set(0,.257,.295);
   headlamp.visible = false;
   headGroup.add(headlamp);
 
-  const bag = joint(upper,0,.373,-.316,pack(loadout));
+  const packMesh = pack(loadout);
+  const bag = joint(upper,0,.373,-.316,packMesh);
   if (loadout === 'light') bag.scale.set(.86,.91,.83);
   if (loadout === 'heavy') {
     bag.position.y -= .04;
@@ -277,13 +519,89 @@ export function makeOutfit(color, loadout) {
   const ribbon = [];
   let anchor = bag;
   for (let i=0; i<3; i++) {
-    anchor = i ? joint(anchor,0,-.139,0) : joint(anchor,-.226,.083,-.176);
+    anchor = i ? joint(anchor,0,-.092,0) : joint(anchor,-.134,.118,-.224);
     anchor.add(new THREE.Mesh(tail,tape));
     ribbon.push(anchor);
   }
-  return {
-    body, upper, headGroup, headlamp, bag, ribbon,
-    legs: [leg(body,1),leg(body,-1)],
-    arms: [arm(upper,1,color),arm(upper,-1,color)]
+  const legL = leg(body, 1);
+  const legR = leg(body, -1);
+  const armL = arm(upper, 1, color);
+  const armR = arm(upper, -1, color);
+
+  const baseColor = new THREE.Color(color);
+  const findMeshes = (grp) => grp.children.filter((c) => c.isMesh);
+  const outfit = {
+    body, upper, headGroup, headlamp, maskPivot, bag, ribbon,
+    legs: [legL, legR],
+    arms: [armL, armR],
+    color,
+    loadout,
+    _upgraded: false,
+    _needsOwnShell: false,
+    _ownShellMat: null,
+    _fallbackShellMat: null,
+    _lastWet: 0,
+    _onUpgrades: [],
+    onUpgrade(fn) {
+      if (this._upgraded) { fn(this); return; }
+      this._onUpgrades.push(fn);
+    },
+    enableOwnShell() {
+      this._needsOwnShell = true;
+      if (!this._upgraded && !this._fallbackShellMat && jacketMesh?.material) {
+        this._fallbackShellMat = jacketMesh.material.clone();
+        jacketMesh.material = this._fallbackShellMat;
+      } else if (this._upgraded && !this._ownShellMat && hikerShellTemplateMat) {
+        const own = getTintedShellMaterial(this.color).clone();
+        own.needsUpdate = true;
+        this._ownShellMat = own;
+        const swapToOwn = (rootNode) => {
+          rootNode?.traverse?.((n) => {
+            if (!n.isMesh) return;
+            const fn = (m) => (m?.name === 'Mat_Shell_Tint' ? own : m);
+            if (Array.isArray(n.material)) n.material = n.material.map(fn);
+            else n.material = fn(n.material);
+          });
+        };
+        swapToOwn(upper);
+      }
+      return this._ownShellMat || this._fallbackShellMat;
+    },
+    setWetness(wet) {
+      const w = Math.max(0, Math.min(1, Number(wet) || 0));
+      this._lastWet = w;
+      if (this._ownShellMat) {
+        this._ownShellMat.color.copy(baseColor).multiplyScalar(1 - w * 0.34);
+        this._ownShellMat.roughness = Math.max(0.24, 0.78 - w * 0.41);
+      } else if (this._fallbackShellMat) {
+        this._fallbackShellMat.color.setScalar(1 - w * 0.34);
+      }
+    },
+    disposeOwnShell() {
+      this._ownShellMat?.dispose?.();
+      this._fallbackShellMat?.dispose?.();
+      this._ownShellMat = null;
+      this._fallbackShellMat = null;
+    },
+    _slots: {
+      jacket:    { parent: upper,          fallback: [jacketMesh] },
+      head:      { parent: headGroup,      fallback: [hoodMesh] },
+      bag:       { parent: bag,            fallback: [packMesh] },
+      armLUpper: { parent: armL.shoulder,  fallback: findMeshes(armL.shoulder) },
+      armLFore:  { parent: armL.elbow,     fallback: findMeshes(armL.elbow) },
+      armLPole:  { parent: armL.stick,     fallback: findMeshes(armL.stick) },
+      armRUpper: { parent: armR.shoulder,  fallback: findMeshes(armR.shoulder) },
+      armRFore:  { parent: armR.elbow,     fallback: findMeshes(armR.elbow) },
+      armRPole:  { parent: armR.stick,     fallback: findMeshes(armR.stick) },
+      legLThigh: { parent: legL.hip,       fallback: findMeshes(legL.hip) },
+      legLShin:  { parent: legL.knee,      fallback: findMeshes(legL.knee) },
+      legLBoot:  { parent: legL.ankle,     fallback: findMeshes(legL.ankle) },
+      legRThigh: { parent: legR.hip,       fallback: findMeshes(legR.hip) },
+      legRShin:  { parent: legR.knee,      fallback: findMeshes(legR.knee) },
+      legRBoot:  { parent: legR.ankle,     fallback: findMeshes(legR.ankle) },
+    },
   };
+  if (hikerParts) applyBlenderUpgrade(outfit);
+  else pendingOutfits.add(outfit);
+  return outfit;
 }

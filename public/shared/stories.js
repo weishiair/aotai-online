@@ -2,6 +2,8 @@ import { project, distance, marks } from './progress.js';
 import { routePointByDist, ROUTE_LENGTH, WAYPOINTS } from './mountain.js';
 import { sample } from './weather.js';
 import { encounterSite, walkingPoint } from './encounters.js';
+import { heightAt } from './height.js';
+import { withinReach } from './sites.js';
 import { modes } from './supplies.js';
 
 export const titles = { tent: '风雪后的空帐篷', light: '分给夜行的徒步者 1 份压缩食品', sun: '云开日照', npc: '分给徒步者 1 份压缩食品' };
@@ -27,6 +29,7 @@ export function travellerPosition(plan, now) {
     p.x += (q.z - p.z) * beside * 1.45;
     p.z -= dx * beside * 1.45;
   }
+  p.y = heightAt(p.x, p.z);
   p.speed = s === plan.end ? 0 : plan.speed * Math.min(1, t / 1.2);
   return p;
 }
@@ -93,7 +96,7 @@ export function interact(r, p, m, now) {
   const e = r.story;
   if (!e || m.storyId !== e.id || e.done || e.until <= now || e.walking || e.kind === 'sun')
     return '事件已结束或尚未求助';
-  if (distance(e, p) >= 14) return '请走近事件地点';
+  if (!withinReach(p, e)) return '请走近事件地点';
   if (e.kind === 'tent') {
     if (p.bag.food >= p.bag.cap) return '背包已满，留给后来的人吧';
     p.bag.food++;

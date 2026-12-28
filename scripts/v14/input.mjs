@@ -23,9 +23,12 @@ try {
    assert.equal(await tab.isVisible(selector),true,selector);
    assert.deepEqual(await gameState(),clean,selector+' leaked keys');
    assert.equal(await tab.isVisible('#mapOverlay'),false);
+   assert.equal(await tab.isVisible('#handheldGps'),false);
    await key('Escape');await tab.waitForSelector(selector,{state:'hidden'});
  }
- await key('m');await tab.waitForSelector('#mapOverlay');
+ await key('m');await tab.waitForSelector('#handheldGps');
+ await key('Escape');await tab.waitForSelector('#handheldGps',{state:'hidden'});
+ await key('Shift+M');await tab.waitForSelector('#mapOverlay');
  const zoom=()=>tab.evaluate(()=>game.mapView.getView().scale);
  const initial=await zoom();
  await key('=');
@@ -37,7 +40,7 @@ try {
  assert.ok(await tab.isVisible('#mapOverlay'),'first Esc only cancels pending mark');
  assert.equal(await tab.evaluate(()=>!!game.mapView._pendingMark),false);
  await key('Escape');assert.equal(await tab.isVisible('#mapOverlay'),false);
- await viewAt(tab,'lake',-14);await tab.waitForSelector('#rescueBar');
+ await viewAt(tab,'camp2900',0);await tab.waitForSelector('#rescueBar[data-kind=claimSupply]');
  await key('p');await tab.waitForSelector('#rescueBar',{state:'hidden'});
  await key('Escape');await tab.waitForSelector('#rescueBar');
  console.log('PASS 4 dialogs, map zoom/Escape and scenic mode');

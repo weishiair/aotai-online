@@ -1,7 +1,7 @@
 // Start downloads before the world, room connections or resume handlers exist.
 import { GRID_COLS, GRID_ROWS } from '../shared/mountain.js';
 import { reliefTile } from './atlas.js';
-import { alpineTables } from './alpine.js';
+import { alpineTables, foothillsGrid } from './alpine.js';
 
 async function binary(url, size, progress, signal) {
   const response = await fetch(url, { signal });
@@ -18,6 +18,32 @@ async function binary(url, size, progress, signal) {
   }
   if (offset !== size) throw Error(url + ' 文件不完整');
   return bytes.buffer;
+}
+
+// Both GLO-30 grids are one terrain resource in the loading screen. Reuse
+// either successful half if the other transfer needs a retry.
+function terrainLoader() {
+  const grids = [
+    { url: '/shared/pass-v14.bin', size: GRID_COLS*GRID_ROWS*2 },
+    { url: '/art/foothills.bin', size: foothillsGrid.w*foothillsGrid.h*2 },
+  ];
+  const bytes = grids[0].size + grids[1].size;
+  return async (report, signal) => {
+    const loaded = grids.map(g => g.data?.byteLength || 0);
+    const tasks = grids.map(async (g, i) => {
+      if (g.data) return;
+      g.data = await binary(g.url, g.size, f => {
+        loaded[i] = f*g.size;
+        report((loaded[0]+loaded[1])/bytes);
+      }, signal);
+    });
+    // Wait for both streams. A fast error on the small ring must not
+    // discard a healthy 16 MB elevation download or overlap its retry.
+    const results = await Promise.allSettled(tasks);
+    const failure = results.find(r => r.status === 'rejected');
+    if (failure) throw failure.reason;
+    return { height: grids[0].data, foothills: grids[1].data };
+  };
 }
 
 async function picture(source, signal) {
@@ -40,7 +66,7 @@ export async function prepareResources() {
   const count = document.getElementById('bootCount');
   const retry = document.getElementById('bootRetry');
   const jobs = [
-    ['height', '地形', (report, signal) => binary('/shared/pass-v14.bin', GRID_COLS * GRID_ROWS * 2, report, signal)],
+    ['terrain', '地形', terrainLoader()],
     ...alpineTables.map(({ name, label, w, h }) =>
       [name, label, (report, signal) => binary('/art/' + name + '.bin', w * h * 4, report, signal)]),
     ['stone', '岩石贴图', (_, signal) => picture('/art/granite.jpg', signal)],
@@ -90,5 +116,6 @@ export async function prepareResources() {
     retry.hidden = true;
   }
   label.textContent = '正在准备山景';
-  return Object.fromEntries(jobs.map(job => [job.key, job.value]));
+  const { terrain, ...assets } = Object.fromEntries(jobs.map(job => [job.key, job.value]));
+  return { ...assets, ...terrain };
 }

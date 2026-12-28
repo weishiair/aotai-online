@@ -1,0 +1,1941 @@
+{
+  "rules": "1.4.3",
+  "journeys": [
+    {
+      "path": "main",
+      "result": {
+        "id": 0,
+        "mode": "trek",
+        "pack": "balanced",
+        "strategy": "managed",
+        "seed": 263,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 2636,
+        "cycles": 2.44,
+        "milestones": {
+          "lake": {
+            "time": 1794,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 69,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 1812,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 67,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 2636,
+            "water": 5,
+            "food": 8,
+            "gas": 6,
+            "energy": 58,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {},
+        "km": 68.43,
+        "walkedKm": 67.28,
+        "visited": 34,
+        "minTemp": 36.48,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 87,
+        "satiety": 72,
+        "energy": 58,
+        "foodLeft": 8,
+        "waterLeft": 5,
+        "fuelLeft": 6,
+        "camps": 4,
+        "meals": 2,
+        "foodEaten": 1,
+        "waterDrunk": 6,
+        "refills": 4,
+        "repairs": 0,
+        "falls": 0,
+        "downs": 0,
+        "massG": 13350,
+        "tentLeft": 65.93025250001125,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 14050,
+            "energy": 62.088,
+            "stamina": 35.187,
+            "hydration": 85.105,
+            "satiety": 68.375,
+            "drinks": 6,
+            "food": 9,
+            "gas": 8
+          },
+          "exit": {
+            "massG": 13350,
+            "energy": 86.436,
+            "stamina": 90.205,
+            "hydration": 76.91,
+            "satiety": 79.255,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "walkSec": 215.25,
+          "stopSec": 442,
+          "walkedKm": 7.875,
+          "hydrationSpent": 38.195,
+          "satietySpent": 27.325,
+          "minEnergy": 53.701,
+          "minG": 13350,
+          "maxG": 14050,
+          "midpoint": {
+            "km": 24.48,
+            "trail": "main",
+            "offsetUnits": 0.069
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13350,
+            "energy": 58.12,
+            "stamina": 10.79,
+            "hydration": 76.307,
+            "satiety": 71.397,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12850,
+            "energy": 80.777,
+            "stamina": 85.102,
+            "hydration": 83.071,
+            "satiety": 91.129,
+            "drinks": 4,
+            "food": 8,
+            "gas": 6
+          },
+          "walkSec": 112.75,
+          "stopSec": 311,
+          "walkedKm": 1.756,
+          "hydrationSpent": 23.236,
+          "satietySpent": 16.649,
+          "minEnergy": 47.652,
+          "minG": 12650,
+          "maxG": 13350,
+          "midpoint": {
+            "km": 54.647,
+            "trail": "main",
+            "offsetUnits": 0.947
+          }
+        }
+      ]
+    },
+    {
+      "path": "wind",
+      "result": {
+        "id": 0,
+        "mode": "trek",
+        "pack": "balanced",
+        "strategy": "managed",
+        "seed": 263,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 2866,
+        "cycles": 2.65,
+        "milestones": {
+          "lake": {
+            "time": 1941,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 57,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 1961,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 55,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 2866,
+            "water": 6,
+            "food": 8,
+            "gas": 6,
+            "energy": 65,
+            "health": 100,
+            "temp": 37.01
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "wind": true
+        },
+        "km": 68.42,
+        "walkedKm": 66.8,
+        "visited": 34,
+        "minTemp": 34.52,
+        "endTemp": 37.01,
+        "health": 100,
+        "hydration": 69,
+        "satiety": 68,
+        "energy": 65,
+        "foodLeft": 8,
+        "waterLeft": 6,
+        "fuelLeft": 6,
+        "camps": 7,
+        "meals": 2,
+        "foodEaten": 1,
+        "waterDrunk": 6,
+        "refills": 5,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 13600,
+        "tentLeft": 60.35701500000562,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "wind",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 0.75,
+          "entry": {
+            "massG": 14050,
+            "energy": 62.088,
+            "stamina": 35.955,
+            "hydration": 85.105,
+            "satiety": 68.375,
+            "drinks": 6,
+            "food": 9,
+            "gas": 8
+          },
+          "exit": {
+            "massG": 13350,
+            "energy": 81.906,
+            "stamina": 63.292,
+            "hydration": 70.885,
+            "satiety": 74.926,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "walkSec": 272.75,
+          "stopSec": 462.5,
+          "walkedKm": 7.414,
+          "hydrationSpent": 44.22,
+          "satietySpent": 31.609,
+          "minEnergy": 53.701,
+          "minG": 13350,
+          "maxG": 14050,
+          "midpoint": {
+            "km": 24.473,
+            "trail": "wind",
+            "offsetUnits": 0.08
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 12400,
+            "energy": 43.489,
+            "stamina": 62.312,
+            "hydration": 78.224,
+            "satiety": 96.361,
+            "drinks": 4,
+            "food": 7,
+            "gas": 6
+          },
+          "exit": {
+            "massG": 12600,
+            "energy": 39.081,
+            "stamina": 38.992,
+            "hydration": 73.117,
+            "satiety": 92.729,
+            "drinks": 4,
+            "food": 8,
+            "gas": 6
+          },
+          "walkSec": 59.5,
+          "stopSec": 0,
+          "walkedKm": 1.756,
+          "hydrationSpent": 5.107,
+          "satietySpent": 3.633,
+          "minEnergy": 39.081,
+          "minG": 12400,
+          "maxG": 12600,
+          "midpoint": {
+            "km": 54.647,
+            "trail": "main",
+            "offsetUnits": 0.853
+          }
+        }
+      ]
+    },
+    {
+      "path": "slope",
+      "result": {
+        "id": 0,
+        "mode": "trek",
+        "pack": "balanced",
+        "strategy": "managed",
+        "seed": 263,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 2660,
+        "cycles": 2.46,
+        "milestones": {
+          "lake": {
+            "time": 1794,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 69,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 1812,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 67,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 2660,
+            "water": 5,
+            "food": 8,
+            "gas": 6,
+            "energy": 61,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "slope": true
+        },
+        "km": 68.43,
+        "walkedKm": 67.41,
+        "visited": 34,
+        "minTemp": 37,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 87,
+        "satiety": 72,
+        "energy": 61,
+        "foodLeft": 8,
+        "waterLeft": 5,
+        "fuelLeft": 6,
+        "camps": 4,
+        "meals": 2,
+        "foodEaten": 1,
+        "waterDrunk": 6,
+        "refills": 4,
+        "repairs": 0,
+        "falls": 0,
+        "downs": 0,
+        "massG": 13350,
+        "tentLeft": 50.86123500000535,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 14050,
+            "energy": 62.088,
+            "stamina": 35.187,
+            "hydration": 85.105,
+            "satiety": 68.375,
+            "drinks": 6,
+            "food": 9,
+            "gas": 8
+          },
+          "exit": {
+            "massG": 13350,
+            "energy": 86.436,
+            "stamina": 90.205,
+            "hydration": 76.91,
+            "satiety": 79.255,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "walkSec": 215.25,
+          "stopSec": 442,
+          "walkedKm": 7.875,
+          "hydrationSpent": 38.195,
+          "satietySpent": 27.325,
+          "minEnergy": 53.701,
+          "minG": 13350,
+          "maxG": 14050,
+          "midpoint": {
+            "km": 24.48,
+            "trail": "main",
+            "offsetUnits": 0.069
+          }
+        },
+        {
+          "id": "slope",
+          "route": "slope",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13350,
+            "energy": 58.12,
+            "stamina": 10.687,
+            "hydration": 76.307,
+            "satiety": 71.397,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12850,
+            "energy": 83.547,
+            "stamina": 80.03,
+            "hydration": 83.732,
+            "satiety": 90.417,
+            "drinks": 4,
+            "food": 8,
+            "gas": 6
+          },
+          "walkSec": 63,
+          "stopSec": 384.25,
+          "walkedKm": 1.88,
+          "hydrationSpent": 22.575,
+          "satietySpent": 16.218,
+          "minEnergy": 54.542,
+          "minG": 12650,
+          "maxG": 13350,
+          "midpoint": {
+            "km": 54.646,
+            "trail": "slope",
+            "offsetUnits": 0.083
+          }
+        }
+      ]
+    },
+    {
+      "path": "main",
+      "result": {
+        "id": 0,
+        "mode": "extreme",
+        "pack": "extreme",
+        "strategy": "managed",
+        "seed": 263,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 4709,
+        "cycles": 4.36,
+        "milestones": {
+          "lake": {
+            "time": 2791,
+            "water": 5,
+            "food": 4,
+            "gas": 5,
+            "energy": 29,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 3323,
+            "water": 6,
+            "food": 4,
+            "gas": 4,
+            "energy": 79,
+            "health": 100,
+            "temp": 36.32
+          },
+          "home": {
+            "time": 4709,
+            "water": 6,
+            "food": 2,
+            "gas": 3,
+            "energy": 55,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {},
+        "km": 68.42,
+        "walkedKm": 67.09,
+        "visited": 34,
+        "minTemp": 34.37,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 65,
+        "satiety": 76,
+        "energy": 55,
+        "foodLeft": 2,
+        "waterLeft": 6,
+        "fuelLeft": 3,
+        "camps": 10,
+        "meals": 4,
+        "foodEaten": 2,
+        "waterDrunk": 10,
+        "refills": 8,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 11900,
+        "tentLeft": 13.974565000006823,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13150,
+            "energy": 83.102,
+            "stamina": 74.037,
+            "hydration": 74.899,
+            "satiety": 77.623,
+            "drinks": 6,
+            "food": 7,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12650,
+            "energy": 59.872,
+            "stamina": 14.501,
+            "hydration": 80.664,
+            "satiety": 60.408,
+            "drinks": 5,
+            "food": 7,
+            "gas": 7
+          },
+          "walkSec": 280,
+          "stopSec": 0,
+          "walkedKm": 7.857,
+          "hydrationSpent": 24.235,
+          "satietySpent": 17.216,
+          "minEnergy": 59.872,
+          "minG": 12650,
+          "maxG": 13150,
+          "midpoint": {
+            "km": 24.476,
+            "trail": "main",
+            "offsetUnits": 0.079
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 11800,
+            "energy": 47.006,
+            "stamina": 0,
+            "hydration": 78.539,
+            "satiety": 55.474,
+            "drinks": 5,
+            "food": 4,
+            "gas": 4
+          },
+          "exit": {
+            "massG": 12100,
+            "energy": 79.33,
+            "stamina": 73.924,
+            "hydration": 82.541,
+            "satiety": 71.917,
+            "drinks": 6,
+            "food": 3,
+            "gas": 4
+          },
+          "walkSec": 210.75,
+          "stopSec": 231.25,
+          "walkedKm": 1.752,
+          "hydrationSpent": 25.998,
+          "satietySpent": 18.557,
+          "minEnergy": 30.191,
+          "minG": 11100,
+          "maxG": 12100,
+          "midpoint": {
+            "km": 54.647,
+            "trail": "main",
+            "offsetUnits": 0.979
+          }
+        }
+      ]
+    },
+    {
+      "path": "wind",
+      "result": {
+        "id": 0,
+        "mode": "extreme",
+        "pack": "extreme",
+        "strategy": "managed",
+        "seed": 263,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 5177,
+        "cycles": 4.79,
+        "milestones": {
+          "lake": {
+            "time": 3547,
+            "water": 5,
+            "food": 3,
+            "gas": 4,
+            "energy": 47,
+            "health": 100,
+            "temp": 37.01
+          },
+          "summit": {
+            "time": 3575,
+            "water": 4,
+            "food": 3,
+            "gas": 4,
+            "energy": 44,
+            "health": 100,
+            "temp": 37.01
+          },
+          "home": {
+            "time": 5177,
+            "water": 5,
+            "food": 0,
+            "gas": 1,
+            "energy": 87,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "wind": true
+        },
+        "km": 68.42,
+        "walkedKm": 66.66,
+        "visited": 34,
+        "minTemp": 34.69,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 75,
+        "satiety": 96,
+        "energy": 87,
+        "foodLeft": 0,
+        "waterLeft": 5,
+        "fuelLeft": 1,
+        "camps": 10,
+        "meals": 7,
+        "foodEaten": 1,
+        "waterDrunk": 11,
+        "refills": 7,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 11000,
+        "tentLeft": 11.26329000001056,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "wind",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 0.75,
+          "entry": {
+            "massG": 13150,
+            "energy": 83.102,
+            "stamina": 75.046,
+            "hydration": 74.898,
+            "satiety": 77.623,
+            "drinks": 6,
+            "food": 7,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 11500,
+            "energy": 80.213,
+            "stamina": 83.938,
+            "hydration": 63.785,
+            "satiety": 97.182,
+            "drinks": 4,
+            "food": 5,
+            "gas": 6
+          },
+          "walkSec": 535.5,
+          "stopSec": 556.5,
+          "walkedKm": 7.411,
+          "hydrationSpent": 71.114,
+          "satietySpent": 50.519,
+          "minEnergy": 40.361,
+          "minG": 11500,
+          "maxG": 13150,
+          "midpoint": {
+            "km": 24.474,
+            "trail": "wind",
+            "offsetUnits": 0.086
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 10400,
+            "energy": 80.947,
+            "stamina": 84.452,
+            "hydration": 79.6,
+            "satiety": 91.564,
+            "drinks": 3,
+            "food": 2,
+            "gas": 3
+          },
+          "exit": {
+            "massG": 11700,
+            "energy": 79.278,
+            "stamina": 82.447,
+            "hydration": 65.95,
+            "satiety": 98.112,
+            "drinks": 6,
+            "food": 1,
+            "gas": 2
+          },
+          "walkSec": 119.75,
+          "stopSec": 81.25,
+          "walkedKm": 1.756,
+          "hydrationSpent": 13.65,
+          "satietySpent": 9.746,
+          "minEnergy": 70.278,
+          "minG": 10200,
+          "maxG": 11700,
+          "midpoint": {
+            "km": 54.647,
+            "trail": "main",
+            "offsetUnits": 0.946
+          }
+        }
+      ]
+    },
+    {
+      "path": "slope",
+      "result": {
+        "id": 0,
+        "mode": "extreme",
+        "pack": "extreme",
+        "strategy": "managed",
+        "seed": 263,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 4709,
+        "cycles": 4.36,
+        "milestones": {
+          "lake": {
+            "time": 2791,
+            "water": 5,
+            "food": 4,
+            "gas": 5,
+            "energy": 29,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 3323,
+            "water": 6,
+            "food": 4,
+            "gas": 4,
+            "energy": 79,
+            "health": 100,
+            "temp": 36.32
+          },
+          "home": {
+            "time": 4709,
+            "water": 6,
+            "food": 2,
+            "gas": 3,
+            "energy": 55,
+            "health": 100,
+            "temp": 37.01
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "slope": true
+        },
+        "km": 68.42,
+        "walkedKm": 67.21,
+        "visited": 34,
+        "minTemp": 34.37,
+        "endTemp": 37.01,
+        "health": 100,
+        "hydration": 65,
+        "satiety": 76,
+        "energy": 55,
+        "foodLeft": 2,
+        "waterLeft": 6,
+        "fuelLeft": 3,
+        "camps": 10,
+        "meals": 4,
+        "foodEaten": 2,
+        "waterDrunk": 10,
+        "refills": 8,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 11900,
+        "tentLeft": 11.84749000000733,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13150,
+            "energy": 83.102,
+            "stamina": 74.037,
+            "hydration": 74.899,
+            "satiety": 77.623,
+            "drinks": 6,
+            "food": 7,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12650,
+            "energy": 59.872,
+            "stamina": 14.501,
+            "hydration": 80.664,
+            "satiety": 60.408,
+            "drinks": 5,
+            "food": 7,
+            "gas": 7
+          },
+          "walkSec": 280,
+          "stopSec": 0,
+          "walkedKm": 7.857,
+          "hydrationSpent": 24.235,
+          "satietySpent": 17.216,
+          "minEnergy": 59.872,
+          "minG": 12650,
+          "maxG": 13150,
+          "midpoint": {
+            "km": 24.476,
+            "trail": "main",
+            "offsetUnits": 0.079
+          }
+        },
+        {
+          "id": "slope",
+          "route": "slope",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 11800,
+            "energy": 47.056,
+            "stamina": 0,
+            "hydration": 78.58,
+            "satiety": 55.504,
+            "drinks": 5,
+            "food": 4,
+            "gas": 4
+          },
+          "exit": {
+            "massG": 12100,
+            "energy": 79.237,
+            "stamina": 84.94,
+            "hydration": 82.434,
+            "satiety": 71.85,
+            "drinks": 6,
+            "food": 3,
+            "gas": 4
+          },
+          "walkSec": 212.25,
+          "stopSec": 231.25,
+          "walkedKm": 1.877,
+          "hydrationSpent": 26.147,
+          "satietySpent": 18.654,
+          "minEnergy": 30.191,
+          "minG": 11100,
+          "maxG": 12100,
+          "midpoint": {
+            "km": 54.64,
+            "trail": "slope",
+            "offsetUnits": 0.216
+          }
+        }
+      ]
+    },
+    {
+      "path": "main",
+      "result": {
+        "id": 0,
+        "mode": "trek",
+        "pack": "balanced",
+        "strategy": "managed",
+        "seed": 811,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 2680,
+        "cycles": 2.48,
+        "milestones": {
+          "lake": {
+            "time": 1800,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 68,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 1817,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 66,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 2680,
+            "water": 5,
+            "food": 8,
+            "gas": 6,
+            "energy": 69,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {},
+        "km": 68.42,
+        "walkedKm": 67.3,
+        "visited": 34,
+        "minTemp": 36.41,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 85,
+        "satiety": 72,
+        "energy": 69,
+        "foodLeft": 8,
+        "waterLeft": 5,
+        "fuelLeft": 6,
+        "camps": 4,
+        "meals": 2,
+        "foodEaten": 1,
+        "waterDrunk": 6,
+        "refills": 4,
+        "repairs": 0,
+        "falls": 0,
+        "downs": 0,
+        "massG": 13350,
+        "tentLeft": 66.51573250001039,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 14050,
+            "energy": 61.593,
+            "stamina": 32.666,
+            "hydration": 84.54,
+            "satiety": 67.982,
+            "drinks": 6,
+            "food": 9,
+            "gas": 8
+          },
+          "exit": {
+            "massG": 13350,
+            "energy": 85.03,
+            "stamina": 89.422,
+            "hydration": 75.701,
+            "satiety": 79.206,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "walkSec": 229.5,
+          "stopSec": 427.5,
+          "walkedKm": 7.918,
+          "hydrationSpent": 38.84,
+          "satietySpent": 27.722,
+          "minEnergy": 52.692,
+          "minG": 13350,
+          "maxG": 14050,
+          "midpoint": {
+            "km": 24.478,
+            "trail": "main",
+            "offsetUnits": 0.073
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13350,
+            "energy": 56.675,
+            "stamina": 9.837,
+            "hydration": 75.157,
+            "satiety": 71.373,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12850,
+            "energy": 91.726,
+            "stamina": 91.12,
+            "hydration": 80.667,
+            "satiety": 90.44,
+            "drinks": 4,
+            "food": 8,
+            "gas": 6
+          },
+          "walkSec": 116,
+          "stopSec": 345,
+          "walkedKm": 1.756,
+          "hydrationSpent": 24.49,
+          "satietySpent": 17.543,
+          "minEnergy": 45.947,
+          "minG": 12650,
+          "maxG": 13350,
+          "midpoint": {
+            "km": 54.638,
+            "trail": "main",
+            "offsetUnits": 0.938
+          }
+        }
+      ]
+    },
+    {
+      "path": "wind",
+      "result": {
+        "id": 0,
+        "mode": "trek",
+        "pack": "balanced",
+        "strategy": "managed",
+        "seed": 811,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 3448,
+        "cycles": 3.19,
+        "milestones": {
+          "lake": {
+            "time": 2288,
+            "water": 5,
+            "food": 7,
+            "gas": 6,
+            "energy": 48,
+            "health": 100,
+            "temp": 37.01
+          },
+          "summit": {
+            "time": 2358,
+            "water": 5,
+            "food": 7,
+            "gas": 6,
+            "energy": 57,
+            "health": 100,
+            "temp": 37.01
+          },
+          "home": {
+            "time": 3448,
+            "water": 6,
+            "food": 7,
+            "gas": 5,
+            "energy": 79,
+            "health": 100,
+            "temp": 37.01
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "wind": true
+        },
+        "km": 68.42,
+        "walkedKm": 66.77,
+        "visited": 34,
+        "minTemp": 35.33,
+        "endTemp": 37.01,
+        "health": 100,
+        "hydration": 63,
+        "satiety": 71,
+        "energy": 79,
+        "foodLeft": 7,
+        "waterLeft": 6,
+        "fuelLeft": 5,
+        "camps": 7,
+        "meals": 3,
+        "foodEaten": 1,
+        "waterDrunk": 7,
+        "refills": 5,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 13400,
+        "tentLeft": 26.995742500002542,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "wind",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 0.75,
+          "entry": {
+            "massG": 14050,
+            "energy": 61.593,
+            "stamina": 33.431,
+            "hydration": 84.54,
+            "satiety": 67.981,
+            "drinks": 6,
+            "food": 9,
+            "gas": 8
+          },
+          "exit": {
+            "massG": 13350,
+            "energy": 81.454,
+            "stamina": 62.869,
+            "hydration": 70.366,
+            "satiety": 74.572,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "walkSec": 272.25,
+          "stopSec": 462.5,
+          "walkedKm": 7.42,
+          "hydrationSpent": 44.174,
+          "satietySpent": 31.577,
+          "minEnergy": 53.712,
+          "minG": 13350,
+          "maxG": 14050,
+          "midpoint": {
+            "km": 24.478,
+            "trail": "wind",
+            "offsetUnits": 0.068
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 12900,
+            "energy": 46.609,
+            "stamina": 0,
+            "hydration": 65.227,
+            "satiety": 80.219,
+            "drinks": 5,
+            "food": 7,
+            "gas": 6
+          },
+          "exit": {
+            "massG": 12600,
+            "energy": 35.446,
+            "stamina": 0.847,
+            "hydration": 83.262,
+            "satiety": 71.725,
+            "drinks": 4,
+            "food": 8,
+            "gas": 6
+          },
+          "walkSec": 138.5,
+          "stopSec": 0,
+          "walkedKm": 1.757,
+          "hydrationSpent": 11.965,
+          "satietySpent": 8.494,
+          "minEnergy": 35.446,
+          "minG": 12400,
+          "maxG": 12900,
+          "midpoint": {
+            "km": 54.639,
+            "trail": "main",
+            "offsetUnits": 0.965
+          }
+        }
+      ]
+    },
+    {
+      "path": "slope",
+      "result": {
+        "id": 0,
+        "mode": "trek",
+        "pack": "balanced",
+        "strategy": "managed",
+        "seed": 811,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 2675,
+        "cycles": 2.48,
+        "milestones": {
+          "lake": {
+            "time": 1800,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 68,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 1817,
+            "water": 5,
+            "food": 8,
+            "gas": 7,
+            "energy": 66,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 2675,
+            "water": 5,
+            "food": 8,
+            "gas": 6,
+            "energy": 60,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "slope": true
+        },
+        "km": 68.42,
+        "walkedKm": 67.42,
+        "visited": 34,
+        "minTemp": 37,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 86,
+        "satiety": 71,
+        "energy": 60,
+        "foodLeft": 8,
+        "waterLeft": 5,
+        "fuelLeft": 6,
+        "camps": 4,
+        "meals": 2,
+        "foodEaten": 1,
+        "waterDrunk": 6,
+        "refills": 4,
+        "repairs": 0,
+        "falls": 0,
+        "downs": 0,
+        "massG": 13350,
+        "tentLeft": 51.32159000000556,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 14050,
+            "energy": 61.593,
+            "stamina": 32.666,
+            "hydration": 84.54,
+            "satiety": 67.982,
+            "drinks": 6,
+            "food": 9,
+            "gas": 8
+          },
+          "exit": {
+            "massG": 13350,
+            "energy": 85.03,
+            "stamina": 89.422,
+            "hydration": 75.701,
+            "satiety": 79.206,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "walkSec": 229.5,
+          "stopSec": 427.5,
+          "walkedKm": 7.918,
+          "hydrationSpent": 38.84,
+          "satietySpent": 27.722,
+          "minEnergy": 52.692,
+          "minG": 13350,
+          "maxG": 14050,
+          "midpoint": {
+            "km": 24.478,
+            "trail": "main",
+            "offsetUnits": 0.073
+          }
+        },
+        {
+          "id": "slope",
+          "route": "slope",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13350,
+            "energy": 56.675,
+            "stamina": 9.708,
+            "hydration": 75.157,
+            "satiety": 71.373,
+            "drinks": 5,
+            "food": 8,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12850,
+            "energy": 82.5,
+            "stamina": 76.505,
+            "hydration": 82.417,
+            "satiety": 90.082,
+            "drinks": 4,
+            "food": 8,
+            "gas": 6
+          },
+          "walkSec": 56.5,
+          "stopSec": 400,
+          "walkedKm": 1.881,
+          "hydrationSpent": 22.74,
+          "satietySpent": 16.366,
+          "minEnergy": 54.541,
+          "minG": 12650,
+          "maxG": 13350,
+          "midpoint": {
+            "km": 54.647,
+            "trail": "slope",
+            "offsetUnits": 0.07
+          }
+        }
+      ]
+    },
+    {
+      "path": "main",
+      "result": {
+        "id": 0,
+        "mode": "extreme",
+        "pack": "extreme",
+        "strategy": "managed",
+        "seed": 811,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 4680,
+        "cycles": 4.33,
+        "milestones": {
+          "lake": {
+            "time": 2961,
+            "water": 5,
+            "food": 4,
+            "gas": 5,
+            "energy": 55,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 3365,
+            "water": 6,
+            "food": 4,
+            "gas": 4,
+            "energy": 88,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 4680,
+            "water": 5,
+            "food": 2,
+            "gas": 3,
+            "energy": 70,
+            "health": 100,
+            "temp": 37.01
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {},
+        "km": 68.42,
+        "walkedKm": 67.22,
+        "visited": 34,
+        "minTemp": 34.62,
+        "endTemp": 37.01,
+        "health": 100,
+        "hydration": 76,
+        "satiety": 76,
+        "energy": 70,
+        "foodLeft": 2,
+        "waterLeft": 5,
+        "fuelLeft": 3,
+        "camps": 8,
+        "meals": 4,
+        "foodEaten": 2,
+        "waterDrunk": 10,
+        "refills": 6,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 11400,
+        "tentLeft": 28.91631250000577,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13150,
+            "energy": 81.269,
+            "stamina": 68.523,
+            "hydration": 73.128,
+            "satiety": 76.44,
+            "drinks": 6,
+            "food": 7,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12650,
+            "energy": 56.318,
+            "stamina": 6.335,
+            "hydration": 77.145,
+            "satiety": 57.969,
+            "drinks": 5,
+            "food": 7,
+            "gas": 7
+          },
+          "walkSec": 300.75,
+          "stopSec": 0,
+          "walkedKm": 7.886,
+          "hydrationSpent": 25.983,
+          "satietySpent": 18.471,
+          "minEnergy": 56.318,
+          "minG": 12650,
+          "maxG": 13150,
+          "midpoint": {
+            "km": 24.477,
+            "trail": "main",
+            "offsetUnits": 0.079
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 12300,
+            "energy": 77.14,
+            "stamina": 8.5,
+            "hydration": 66.487,
+            "satiety": 71.691,
+            "drinks": 6,
+            "food": 4,
+            "gas": 4
+          },
+          "exit": {
+            "massG": 11800,
+            "energy": 60.361,
+            "stamina": 1.062,
+            "hydration": 79.18,
+            "satiety": 59.377,
+            "drinks": 5,
+            "food": 4,
+            "gas": 4
+          },
+          "walkSec": 202.25,
+          "stopSec": 0,
+          "walkedKm": 1.751,
+          "hydrationSpent": 17.307,
+          "satietySpent": 12.314,
+          "minEnergy": 60.361,
+          "minG": 11800,
+          "maxG": 12300,
+          "midpoint": {
+            "km": 54.647,
+            "trail": "main",
+            "offsetUnits": 0.963
+          }
+        }
+      ]
+    },
+    {
+      "path": "wind",
+      "result": {
+        "id": 0,
+        "mode": "extreme",
+        "pack": "extreme",
+        "strategy": "managed",
+        "seed": 811,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 4732,
+        "cycles": 4.38,
+        "milestones": {
+          "lake": {
+            "time": 3444,
+            "water": 5,
+            "food": 4,
+            "gas": 5,
+            "energy": 38,
+            "health": 100,
+            "temp": 36.05
+          },
+          "summit": {
+            "time": 3473,
+            "water": 5,
+            "food": 4,
+            "gas": 5,
+            "energy": 34,
+            "health": 100,
+            "temp": 36.31
+          },
+          "home": {
+            "time": 4732,
+            "water": 6,
+            "food": 2,
+            "gas": 3,
+            "energy": 52,
+            "health": 100,
+            "temp": 37.01
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "wind": true
+        },
+        "km": 68.42,
+        "walkedKm": 66.76,
+        "visited": 34,
+        "minTemp": 35.07,
+        "endTemp": 37.01,
+        "health": 100,
+        "hydration": 64,
+        "satiety": 73,
+        "energy": 52,
+        "foodLeft": 2,
+        "waterLeft": 6,
+        "fuelLeft": 3,
+        "camps": 10,
+        "meals": 5,
+        "foodEaten": 1,
+        "waterDrunk": 10,
+        "refills": 6,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 11900,
+        "tentLeft": 11.080435000005306,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "wind",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 0.75,
+          "entry": {
+            "massG": 13150,
+            "energy": 81.269,
+            "stamina": 69.529,
+            "hydration": 73.127,
+            "satiety": 76.439,
+            "drinks": 6,
+            "food": 7,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 11750,
+            "energy": 79.174,
+            "stamina": 76.994,
+            "hydration": 63.721,
+            "satiety": 97.165,
+            "drinks": 4,
+            "food": 5,
+            "gas": 6
+          },
+          "walkSec": 535,
+          "stopSec": 526.5,
+          "walkedKm": 7.411,
+          "hydrationSpent": 69.406,
+          "satietySpent": 49.35,
+          "minEnergy": 39.876,
+          "minG": 11750,
+          "maxG": 13150,
+          "midpoint": {
+            "km": 24.474,
+            "trail": "wind",
+            "offsetUnits": 0.088
+          }
+        },
+        {
+          "id": "slope",
+          "route": "main",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 11100,
+            "energy": 46.006,
+            "stamina": 68.115,
+            "hydration": 67.985,
+            "satiety": 88.623,
+            "drinks": 4,
+            "food": 3,
+            "gas": 4
+          },
+          "exit": {
+            "massG": 10600,
+            "energy": 78.979,
+            "stamina": 73.876,
+            "hydration": 84.664,
+            "satiety": 79.065,
+            "drinks": 3,
+            "food": 3,
+            "gas": 4
+          },
+          "walkSec": 81,
+          "stopSec": 186.25,
+          "walkedKm": 1.753,
+          "hydrationSpent": 13.321,
+          "satietySpent": 9.557,
+          "minEnergy": 40.314,
+          "minG": 10600,
+          "maxG": 11100,
+          "midpoint": {
+            "km": 54.649,
+            "trail": "main",
+            "offsetUnits": 0.862
+          }
+        }
+      ]
+    },
+    {
+      "path": "slope",
+      "result": {
+        "id": 0,
+        "mode": "extreme",
+        "pack": "extreme",
+        "strategy": "managed",
+        "seed": 811,
+        "startHour": 6.3333,
+        "result": "home",
+        "reason": "已在山脚值守站报平安",
+        "time": 4655,
+        "cycles": 4.31,
+        "milestones": {
+          "lake": {
+            "time": 2961,
+            "water": 5,
+            "food": 4,
+            "gas": 5,
+            "energy": 55,
+            "health": 100,
+            "temp": 37
+          },
+          "summit": {
+            "time": 3365,
+            "water": 6,
+            "food": 4,
+            "gas": 4,
+            "energy": 88,
+            "health": 100,
+            "temp": 37
+          },
+          "home": {
+            "time": 4655,
+            "water": 5,
+            "food": 3,
+            "gas": 3,
+            "energy": 59,
+            "health": 100,
+            "temp": 37
+          }
+        },
+        "routeStage": "home",
+        "passed": [
+          "ao",
+          "plane",
+          "scree",
+          "lake",
+          "summit",
+          "forest",
+          "exit"
+        ],
+        "alternatives": {
+          "slope": true
+        },
+        "km": 68.42,
+        "walkedKm": 67.34,
+        "visited": 34,
+        "minTemp": 34.62,
+        "endTemp": 37,
+        "health": 100,
+        "hydration": 76,
+        "satiety": 59,
+        "energy": 59,
+        "foodLeft": 3,
+        "waterLeft": 5,
+        "fuelLeft": 3,
+        "camps": 8,
+        "meals": 4,
+        "foodEaten": 1,
+        "waterDrunk": 10,
+        "refills": 6,
+        "repairs": 1,
+        "falls": 0,
+        "downs": 0,
+        "massG": 11600,
+        "tentLeft": 30.268320000006124,
+        "posFail": null
+      },
+      "rows": [
+        {
+          "id": "wind",
+          "route": "main",
+          "splitKm": 20.453,
+          "mergeKm": 28.492,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 13150,
+            "energy": 81.269,
+            "stamina": 68.523,
+            "hydration": 73.128,
+            "satiety": 76.44,
+            "drinks": 6,
+            "food": 7,
+            "gas": 7
+          },
+          "exit": {
+            "massG": 12650,
+            "energy": 56.318,
+            "stamina": 6.335,
+            "hydration": 77.145,
+            "satiety": 57.969,
+            "drinks": 5,
+            "food": 7,
+            "gas": 7
+          },
+          "walkSec": 300.75,
+          "stopSec": 0,
+          "walkedKm": 7.886,
+          "hydrationSpent": 25.983,
+          "satietySpent": 18.471,
+          "minEnergy": 56.318,
+          "minG": 12650,
+          "maxG": 13150,
+          "midpoint": {
+            "km": 24.477,
+            "trail": "main",
+            "offsetUnits": 0.079
+          }
+        },
+        {
+          "id": "slope",
+          "route": "slope",
+          "splitKm": 53.735,
+          "mergeKm": 55.542,
+          "paceFactor": 1,
+          "entry": {
+            "massG": 12300,
+            "energy": 77.14,
+            "stamina": 8.372,
+            "hydration": 66.487,
+            "satiety": 71.691,
+            "drinks": 6,
+            "food": 4,
+            "gas": 4
+          },
+          "exit": {
+            "massG": 11800,
+            "energy": 59.593,
+            "stamina": 1.288,
+            "hydration": 78.224,
+            "satiety": 58.767,
+            "drinks": 5,
+            "food": 4,
+            "gas": 4
+          },
+          "walkSec": 211.5,
+          "stopSec": 0,
+          "walkedKm": 1.873,
+          "hydrationSpent": 18.263,
+          "satietySpent": 12.924,
+          "minEnergy": 59.593,
+          "minG": 11800,
+          "maxG": 12300,
+          "midpoint": {
+            "km": 54.64,
+            "trail": "slope",
+            "offsetUnits": 0.212
+          }
+        }
+      ]
+    }
+  ]
+}

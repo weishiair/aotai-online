@@ -627,7 +627,7 @@ export class MapView {
       if (entry.known === false || entry.discovered === false || entry.hidden === true) continue;
       const capacity = numOr(entry.capacityHalf, numOr(entry.capacity, numOr(base.capacityHalf, 0)));
       const remaining = numOr(entry.remaining, numOr(entry.remainingHalf, numOr(entry.capacityHalf, capacity)));
-      const dry = entry.dry === true || remaining <= 0;
+      const dry = entry.dry === true;
       out.push({
         ...base, ...entry,
         x: Number.isFinite(Number(entry.x)) ? Number(entry.x) : base.x,
@@ -1526,7 +1526,7 @@ export class MapView {
     const parts = [altitude];
     if (next) parts.push('下一站 ' + next.name);
     if (w > 560) {
-      const drinkable = this._waterList(ctx).filter(s => !s.dry);
+      const drinkable = this._waterList(ctx).filter(s => !s.dry && s.remaining > 0);
       if (drinkable.length && self) {
         const near = Math.min(...drinkable.map(s => mapDistance(self,s)));
         if (near < 2000) parts.push('最近水源 ' + near + ' m');
@@ -1846,13 +1846,13 @@ export class MapView {
           const k = 11/Math.max(.001,Math.hypot(p.x-q.x,p.y-q.y));
           p.x=q.x+(p.x-q.x)*k;p.y=q.y+(p.y-q.y)*k;
         }
-        diamondPath(g,p.x,p.y,3.5); g.fillStyle=s.dry?'#758691':'#79d6ff';
+        diamondPath(g,p.x,p.y,3.5); g.fillStyle=!s.remaining?'#758691':'#79d6ff';
         g.fill(); g.strokeStyle='#092133';g.lineWidth=1.2;g.stroke();
         continue;
       }
-      const color = s.dry ? '#8fa2b3' : (s.kind === 'snow' ? '#c8ecff' : '#6fd0ff');
+      const color = !s.remaining ? '#8fa2b3' : (s.kind === 'snow' ? '#c8ecff' : '#6fd0ff');
       g.save();
-      if (s.dry) {
+      if (!s.remaining) {
         diamondPath(g, p.x, p.y, 5.6);
         g.fillStyle = 'rgba(8,20,32,0.85)'; g.fill();
         g.lineWidth = 1.6; g.strokeStyle = color; g.stroke();
@@ -1866,7 +1866,7 @@ export class MapView {
         g.beginPath(); g.arc(p.x, p.y, 1.5, 0, Math.PI * 2); g.fillStyle = 'rgba(6,28,44,0.9)'; g.fill();
       }
       g.restore();
-      const status = s.dry ? '枯竭' : `${Math.max(0, Math.round(s.remaining))}/${Math.round(s.capacity)} 次`;
+      const status = s.dry ? '枯竭' : !s.remaining ? '个人已取尽' : `${Math.max(0, Math.round(s.remaining))}/${Math.round(s.capacity)} 次`;
       const snow = s.kind === 'snow' ? '（雪源）' : '';
       labelItems.push({
         id: `water:${s.id}`, text: `${s.name}${snow} · ${status}`, x: p.x + 10, y: p.y + 11, align: 'left',
@@ -2019,7 +2019,8 @@ export class MapView {
       g.restore();
       const major = mid || target;
       const baseName = wp.alias && scale > .46 ? `${wp.name}（${wp.alias}）` : wp.name;
-      const caption = baseName + (scale>.46 && major ? '  '+WAYPOINTS[wp.index].alt+' m' : '');
+      const supply = ctx?.campSupplies?.find(c => c.campIndex === wp.index);
+      const caption = baseName + (supply && scale>.46 ? ' · 干粮 '+supply.remaining+' 份' : '') + (scale>.46 && major ? '  '+WAYPOINTS[wp.index].alt+' m' : '');
       const side = ['lake','highGate','divide','shelter','mingxing','forest','brook','summit','camp2900'].includes(wp.id) && scale<.44;
       const rightSide = ['camp2900','highGate','shelter','mingxing'].includes(wp.id);
       const sign = rightSide ? 1 : -1;

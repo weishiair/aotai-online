@@ -2,15 +2,18 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { WORLD_W, WORLD_D, ALT_SCALE, GRID_COLS as C, GRID_ROWS as R } from '../public/shared/mountain.js';
 const v14 = process.argv.includes('--v14');
+const cols = v14 ? C : 2049,
+  rows = v14 ? R : 1025;
 const raw = readFileSync(v14 ? 'public/shared/pass-v14.bin' : 'public/shared/qinling-v11.bin');
-if (raw.length !== C * R * 2) throw Error('Invalid DEM');
-const grid = new Float32Array(C * R);
+if (raw.length !== cols * rows * 2) throw Error('Invalid DEM');
+const grid = new Float32Array(cols * rows);
 for (let i = 0; i < grid.length; i++) grid[i] = raw.readInt16LE(i * 2) / (10 * ALT_SCALE);
-const dx = WORLD_W / (C - 1),
-  dz = WORLD_D / (R - 1);
+const dx = WORLD_W / (cols - 1),
+  dz = WORLD_D / (rows - 1);
 const sat = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
-const nx = (C + 1) / 2,
-  nz = (R + 1) / 2;
+const step = (cols - 1) / 1024;
+const nx = 1025,
+  nz = 513;
 const data = new Uint8Array(nx * nz * 4);
 const directions = [
   [1, 0.28],
@@ -32,9 +35,9 @@ const rays = directions.map(([x, z]) => {
   }
   return samples;
 });
-for (let z = 0, index = 0; z < R; z += 2)
-  for (let x = 0; x < C; x += 2, index += 4) {
-    const y = grid[z * C + x];
+for (let z = 0, index = 0; z < rows; z += step)
+  for (let x = 0; x < cols; x += step, index += 4) {
+    const y = grid[z * cols + x];
     let occlusion = 0,
       basin = 0;
     for (let k = 0; k < 8; k++) {
@@ -44,8 +47,8 @@ for (let z = 0, index = 0; z < R; z += 2)
         const [u, v, inv] = ray[n],
           i = u + x,
           j = v + z;
-        if (i < 0 || i >= C || j < 0 || j >= R) break;
-        const rise = (grid[j * C + i] - y) * inv;
+        if (i < 0 || i >= cols || j < 0 || j >= rows) break;
+        const rise = (grid[j * cols + i] - y) * inv;
         if (n === 4 || n === 7) basin += rise / 16;
         slope = Math.max(slope, rise);
       }

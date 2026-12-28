@@ -21,12 +21,19 @@ try {
     };
   });
   assert.ok(initial.walking && initial.range > 155 && !initial.visible);
-  await tab.evaluate(async () => {
+  const clue = await tab.evaluate(async () => {
     const { room, player, state } = game;
     const { routePointByDist } = await import('/shared/mountain.js');
     const { heightAt } = await import('/shared/height.js');
+    const { STORY_NODE_BY_ID, nearNarrativeNode } = await import('/shared/sites.js');
+    const shell = STORY_NODE_BY_ID['lamp-shell'];
+    // Spawn visibility was checked above. Anchor the moving hiker near the
+    // clue so a change to the route or spawn algorithm cannot separate them.
     const e = room.legacy.story;
-    const { x, z } = routePointByDist(e.origin + (room.simSec - e.startSim) * e.velocity - 7);
+    const target = shell.s + 1;
+    e.origin = target - (room.simSec - e.startSim) * e.velocity;
+    Object.assign(e, routePointByDist(target));
+    const { x, z } = routePointByDist(shell.s);
     const ry = Math.atan2(e.x - x, e.z - z), y = heightAt(x, z);
     Object.assign(player, { x, y, z, ry });
     game.accept(game.snapshot(player, room), { initial: true });
@@ -34,7 +41,11 @@ try {
     state.ry = state.yaw = ry;
     state.pitch = .11;
     room.advance(.5);
+    return { nearby:nearNarrativeNode(player)?.id, title:shell.title,
+      hikerRange:Math.hypot(e.x-x,e.z-z), clueRange:Math.hypot(shell.x-x,shell.z-z) };
   });
+  assert.equal(clue.nearby, 'lamp-shell');
+  assert.ok(clue.hikerRange < clue.clueRange && clue.clueRange < 14);
   const read = () => tab.evaluate(() => {
     const e = game.room.legacy.story;
     const root = game.scene.getObjectByName(e.done ? 'rescued-' + e.id : 'story-guest');
@@ -52,6 +63,7 @@ try {
   await tab.keyboard.press('f');
   await tab.waitForFunction(() => game.room.legacy.story?.done);
   await tab.waitForSelector('#rescueBar[data-kind="investigate"]');
+  assert.ok((await tab.innerText('#rescueBar')).includes(clue.title));
   const thanks = await read();
   assert.ok(thanks.standing && thanks.labels === 1 && thanks.food === initial.food - 1 && thanks.npc === 1);
   assert.ok(Math.hypot(thanks.x - waiting.x, thanks.z - waiting.z) < .1);
@@ -71,11 +83,14 @@ try {
     const {room, player, state} = game;
     const {routePointByDist} = await import('/shared/mountain.js');
     const {heightAt} = await import('/shared/height.js');
+    // Pick the middle of a clear interval on both sides of the ridge.
+    room.front.phaseOffset += room.front.clearSec/2;
+    room.legacy.lastLightNight=null;
     room.legacy.story = null;
     room.legacy.nextStorySim = room.simSec;
     room.advance(.25);
     const e = room.legacy.story;
-    const {x,z} = routePointByDist(e.s-2.3);
+    const {x,z} = routePointByDist(e.s-.8);
     const y = heightAt(x,z), ry = Math.atan2(e.x-x,e.z-z)+.22;
     Object.assign(player,{x,y,z,ry});
     game.accept(game.snapshot(player,room),{initial:true});
@@ -85,7 +100,12 @@ try {
   });
   await tab.waitForFunction(() => game.scene.getObjectByName('hiker-headlamp').intensity > 3);
   const beam = await beamState();
-  assert.ok(beam.spot && beam.power < 5 && beam.height > .5 && beam.height < 1);
+  const { height, scale } = await tab.evaluate(async () => {
+    const { HIKER_HEIGHT, HUMAN_SCALE } = await import('/js/player.js');
+    return { height:HIKER_HEIGHT, scale:HUMAN_SCALE };
+  });
+  assert.equal(scale, 2 / 8);
+  assert.ok(beam.spot && beam.power < 5 && beam.height > .8 * height && beam.height < height);
   assert.ok(beam.drop > .25 && beam.range > 2 && beam.range < 4);
   await tab.waitForSelector('#rescueBar[data-kind="legacyInteract"]');
   await tab.keyboard.press('f');

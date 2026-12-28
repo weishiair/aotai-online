@@ -1,11 +1,11 @@
 // Fictional game coordinates. One scene unit equals eight game metres.
 // The baked terrain follows the elevation grid around fitted trails.
 import { LANDMARKS, SCENIC, LINE, BRANCHES } from './traverse.js';
-export const MAP_VERSION = 'qinling-1.4.7';
+export const MAP_VERSION = 'qinling-1.5.1';
 export const ALT_BASE = 2000, ALT_SCALE = 8;
 export const WORLD_W = (0.7 * 111320 * Math.cos((34 * Math.PI) / 180)) / ALT_SCALE;
 export const WORLD_D = (0.24 * 110540) / ALT_SCALE;
-export const GRID_COLS = 2049, GRID_ROWS = 1025;
+export const GRID_COLS = 4097, GRID_ROWS = 2049;
 export const SX = WORLD_W / 2400, SZ = WORLD_D / 1200;
 export const LIMIT_X = WORLD_W / 2 - 25, LIMIT_Z = WORLD_D / 2 - 25;
 export const worldYToAlt = (y) => Math.round(y * ALT_SCALE + ALT_BASE);
