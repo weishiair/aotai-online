@@ -23,6 +23,7 @@ try {
    await report();
    await tab.waitForSelector('#finishOverlay');
    assert.equal(await tab.innerText('#finishTitle'),'另辟蹊径');
+   assert.match(await tab.innerText('#finishOutcomeReason'), /违规穿越已登记/);
    assert.equal(await tab.locator('#tripSeals .done').count(),1);
    assert.equal(await tab.evaluate(()=>game.room.entries.length),0);
    await take('off-route');
@@ -66,6 +67,7 @@ try {
    await tab.waitForSelector('#finishOverlay');
    await tab.waitForTimeout(350);
    assert.equal(await tab.innerText('#finishTitle'),'平安出山');
+   assert.match(await tab.innerText('#finishOutcomeReason'), /违规穿越已登记/);
    assert.match(await tab.innerText('#finishLoadout'),/均衡自给/);
    assert.equal(await tab.locator('#tripSeals .done').count(),3);
    assert.equal(await tab.evaluate(()=>game.room.entries.length),1);

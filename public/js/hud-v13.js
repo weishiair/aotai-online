@@ -764,8 +764,8 @@ export function showFinish(s, meta = {}) {
   $('finishRating').textContent = ({ home: '🏔️', offRoute: '🧭', withdraw: '🌲', evacuated: '🌲' })[outcome] || '🕯️';
   $('finishRatingLabel').textContent = r.teamStatus || ratings[outcome] || outcomeLabel(outcome);
   $('finishRatingLabel').className = outcome === 'home' ? 'rating-s' : outcome === 'died' || outcome === 'lost' ? 'rating-d' : 'rating-b';
-  $('finishOutcomeReason').textContent = outcome === 'offRoute'
-    ? '值守员看了看没盖满的手记，递来一杯热茶。“回来就好。”'
+  $('finishOutcomeReason').textContent = outcome === 'home' || outcome === 'offRoute'
+    ? '值守员：“确认你已安全下山。这次违规穿越已登记，请遵守封闭管理规定。”'
     : r.reason || outcomeLabel(outcome);
   $('finishTeamStatus').textContent = r.teamStatus ? `同行判定：${r.teamStatus}${r.partnerOutcome ? `（同伴：${outcomeLabel(r.partnerOutcome)}）` : ''}` : s.team ? '同行判定：同伴尚未结束（待定）' : '独行结算';
   $('finishTime').textContent = fmtTime(s.activitySec ?? r.seconds);
