@@ -354,19 +354,22 @@ export class NarrativeAudio {
     const onFoot = s.joined !== false && !s.camping && !s.camp && !s.downed
       && !(s.fallLeft > 0) && s.grounded !== false && s.paused !== true;
     const canStep = onFoot && !s.sliding;
-    this._stepAccum += canStep ? speed * stepDt : 0;
-    let phaseTriggered = false;
-    if (Number.isFinite(s.phase) && canStep) {
+    // 有步态相位时只跟随落脚，避免高移速下累计距离又补播一次。
+    let step = false;
+    if (Number.isFinite(s.phase)) {
       const idx = Math.floor(s.phase / Math.PI);
-      if (this._lastPhaseIdx !== null && idx !== this._lastPhaseIdx && Math.abs(idx - this._lastPhaseIdx) <= 2) phaseTriggered = true;
+      step = this._lastPhaseIdx !== null && idx !== this._lastPhaseIdx && Math.abs(idx - this._lastPhaseIdx) <= 2;
       this._lastPhaseIdx = idx;
+      this._stepAccum = 0;
+    } else {
+      this._lastPhaseIdx = null;
+      this._stepAccum += canStep ? speed * stepDt : 0;
+      step = this._stepAccum >= 1.45;
+      if (step) this._stepAccum = 0;
     }
-    const distStep = this._stepAccum >= 1.45;
-    if (distStep) this._stepAccum = 0;
-    if (canStep && (phaseTriggered || distStep) && t - this._footLastAt > 0.21) {
+    if (canStep && step && t - this._footLastAt > 0.21) {
       this._footLastAt = t;
-      const side = Math.floor(t * 7) % 2 ? 1 : -1;
-      this._footPanVal = side * 0.14;
+      this._footPanVal = -this._footPanVal;
       const stormWear = 0.75 + wm * 0.45;
       this._scheduleFoot(now, (0.05 + Math.min(0.025, speed * 0.0018)) * stormWear, (s.ice?1630:720) + ((t * 137) % 1) * 420);
     }

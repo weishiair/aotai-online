@@ -123,10 +123,12 @@ function mountainMaterial() {
   normalMap.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({roughness:.97});
   mat.userData.feet = new THREE.Vector3();
+  mat.userData.soles = [new THREE.Vector3(), new THREE.Vector3()];
   const talus = talusMap();
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
       uShadeOrigin: {value:shadeOrigin}, uContact:{value:contactMap},
+      uSoles: {value:mat.userData.soles},
       uLand: {value:biomes}, uCoverRect: {value:coverUV}, uStone: {value:stone},
       uPath: {value:path}, uNormals: {value:normalMap}, uTalus:{value:talus}, uFeet: {value:mat.userData.feet},
     });
@@ -137,6 +139,11 @@ function mountainMaterial() {
       uniform sampler2D uStone, uNormals, uLand, uPath, uTalus;
       uniform sampler2D uContact;
       uniform vec3 uFeet, uShadeOrigin;
+      uniform vec3 uSoles[2];
+      float bootShade(vec3 offset) {
+        offset.y *= 2.;
+        return exp(-dot(offset, offset) * 830.);
+      }
       uniform vec4 uCoverRect;
     ` + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
@@ -427,7 +434,11 @@ function mountainMaterial() {
       float ambient = texture2D(uContact,contactUV).r;
       light *= 1.-.87*shadeWeight*ambient;
       vec3 delta = p-uFeet;
-      diffuseColor.rgb = base*light*(1.-.66*exp(-dot(delta,delta)*13.5));
+      float contact = 0.;
+      if (groundRange < .4) {
+        contact = max(bootShade(p-uSoles[0]), bootShade(p-uSoles[1]));
+      }
+      diffuseColor.rgb = base*light*(1.-.46*exp(-dot(delta,delta)*24.))*(1.-.82*contact);
       float rockBump = mix(.009*fibres.g+.016*grain+.028*grit+.024*clump.r,
         .067*fleck+.026*grain+.121*shadow+.053*plates.r-.074*fissure,granite);
       rockBump += debrisRelief*max(granite,trail);
@@ -458,7 +469,19 @@ export function rollingGranite() {
 }
 
 export function buildTerrain(foothills) {
-  return landscape(mountainMaterial(), foothills);
+  const material = mountainMaterial();
+  const terrain = landscape(material, foothills);
+  terrain.userData.updateSoles = hiker => {
+    const soles = material.userData.soles;
+    for (let i = 0; i < soles.length; i++) {
+      if (hiker?.root.visible && hiker.body.visible) {
+        hiker.legs[i].ankle.localToWorld(soles[i].set(0, -.126, .06));
+      } else {
+        soles[i].set(0, -10000, 0);
+      }
+    }
+  };
+  return terrain;
 }
 
 export function buildTrailMarkers() {

@@ -78,16 +78,11 @@ async function install(page,alt,saved=null) {
       if(n.hydration<58 && d.waterServings>0) {doAction('drink');return status;}
       if(!run.tentId && n.satiety<50 && d.food>0) {doAction('eat');return status;}
       let approach=null;
-      if(!run.tentId){
-        const supply=run.campSupplies.find(c=>c.remaining>0 && distance(c,pos)<12 && run.massG<24600);
-        if(supply && withinReach(pos,supply)){doAction('claimSupply',{campIndex:supply.campIndex});return status;}
-        approach=supply;
-        if(d.bottles*2>d.waterServings && run.massG<=24500) {
-          const w=run.waterSources.find(w=>!w.dry&&w.remainingHalf>0&&distance(w,pos)<12 &&
-            (w.kind!=='snow' || d.stove&&d.fuelUnits>0&&d.bottles*2-d.waterServings>=2&&w.remainingHalf>=2&&run.massG<=24000));
-          if(w && withinReach(pos,w)){doAction('fillWater',{sourceId:w.id});return status;}
-          approach??=w;
-        }
+      if (!run.tentId && d.bottles*2>d.waterServings && run.massG<=24500) {
+        const w=run.waterSources.find(w=>!w.dry&&w.remainingHalf>0&&distance(w,pos)<12 &&
+          (w.kind!=='snow' || d.stove&&d.fuelUnits>0&&d.bottles*2-d.waterServings>=2&&w.remainingHalf>=2&&run.massG<=24000));
+        if(w && withinReach(pos,w)){doAction('fillWater',{sourceId:w.id});return status;}
+        approach=w;
       }
       const storm=state.weatherPhase!=='sunny',dark=run.day.isNight,hot=run.warmUntilSim>dt;
       if (run.tentId && game.room) {

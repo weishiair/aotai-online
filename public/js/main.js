@@ -33,9 +33,9 @@ import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESE
 import { distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
 import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
-import { tempStageOf, restrictions, effectiveCap } from '/shared/needs.js';
+import { tempStageOf, restrictions, effectiveCap, SOAKED_WETNESS } from '/shared/needs.js';
 import { sampleV13, mountainSky, frontCover, v13Day, v13Front, manualV13 } from '/shared/weather.js';
-import { evaluateCamp, taskDuration, sleepSimSeconds, tentForecast, terrainLabel } from '/shared/camp.js';
+import { evaluateCamp, taskDuration, sleepSimSeconds, tentForecast, terrainLabel, STOVE_TASKS, WARM_GAIN } from '/shared/camp.js';
 import { waterOffer, withinReach, STORIES, STORY_NODE_BY_ID, INCIDENTS, nearNarrativeNode } from '/shared/sites.js';
 import { SaveStore } from '/shared/saves.js';
 import { initShop } from './shop.js';
@@ -108,13 +108,18 @@ const memorialLayer = new THREE.Group();
 memorialLayer.name = 'v13-memorials';
 scene.add(memorialLayer);
 let memorialKey = '';
-const supplyModels = resupplyView(scene,disposeHiker);
+const supplyModels = resupplyView(scene);
 const trailSigns = trailEffects(scene);
 
 let narrative = null, audioSys = null;
 try { const m = await import('/js/narrative-view.js'); narrative = m.initNarrative?.(scene, world.collision.surface) || null; } catch (e) { console.warn('narrative-view 尚未就绪', e); }
 let NarrativeAudioClass = null;
 try { const m = await import('/js/audio-v13.js'); NarrativeAudioClass = m.NarrativeAudio || null; } catch (e) { console.warn('audio-v13 尚未就绪', e); }
+let MusicDirectorClass = null;
+try {
+  const m = await import('/js/music-v14.js');
+  MusicDirectorClass = m.MusicDirector || null;
+} catch (e) { console.warn('music-v14 尚未就绪', e); }
 let cardApi = null;
 try { cardApi = await import('/js/card.js'); } catch {}
 
@@ -143,6 +148,47 @@ const state = {
   hazardEffects: null, restrictions: restrictions({ needs: { stamina: 100, energy: 100 }, injuries: [] }),
   nearbyNode: null, nearbyDowned: null, nearbyWater: null, spectating: false,
 };
+const MUSIC_PREF_KEY = 'aotai-v14-music-enabled';
+function readMusicEnabled() {
+  try { return localStorage.getItem(MUSIC_PREF_KEY) !== '0'; } catch { return true; }
+}
+function writeMusicEnabled(on) {
+  try { localStorage.setItem(MUSIC_PREF_KEY, on ? '1' : '0'); } catch { /* 隐私模式忽略 */ }
+}
+let music = null;
+if (MusicDirectorClass) {
+  try {
+    music = new MusicDirectorClass({
+      enabled: readMusicEnabled(),
+      muted: state.muted,
+      mode: 'menu',
+      volume: 0.72,
+    });
+  } catch { music = null; }
+}
+if (typeof window !== 'undefined') {
+  window.__aotaiMusic = music;
+}
+function syncMusicUi() {
+  const on = music ? music.enabled : readMusicEnabled();
+  const trackLabel = '原创进行曲《铁脊》';
+  const btn = $('musicBtn');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = on ? `关闭配乐（${trackLabel}）` : `开启配乐（${trackLabel}）`;
+  }
+  const pauseBtn = $('pauseMusicBtn');
+  if (pauseBtn) pauseBtn.textContent = on ? '开启' : '关闭';
+}
+function initMusic() {
+  if (!music || !music.enabled || state.muted) return;
+  music.resume();
+}
+function enterFieldMusic() {
+  if (!music) return;
+  music.setMode('field');
+  if (music.enabled && !state.muted) music.resume();
+}
 const localActor = { pos: state.pos, mode: 'trek', loadout: { speedMul: 1, coldMul: 1 }, tool: 'poles', ...footing() };
 const keys = new Set();
 const clock = new THREE.Clock();
@@ -539,7 +585,7 @@ function action(kind, extra = {}, { silent = false, force = false } = {}) {
   reqSeq = reqId;
   const packet = { t: 'action', action: kind, requestId: reqId, runId: run?.runId ?? null, ...extra };
   pending.set(reqId, { packet, at: performance.now(), retries: 0 });
-  if (['fillWater','claimSupply','legacyInteract','shareFood','acceptFood','askTrail','help'].includes(kind)) sendPosNow();
+  if (['fillWater','legacyInteract','shareFood','acceptFood','askTrail','help'].includes(kind)) sendPosNow();
   transmit(packet);
   return packet;
 }
@@ -647,6 +693,7 @@ function accept(s, { initial = false } = {}) {
   const previousVisited = run?.progress?.visited?.length ?? 0;
   run = s;
   if (s.stage !== 'active') updateSelfTalk(null);
+  if (s.stage === 'active' && (!music || music.mode !== 'field')) enterFieldMusic();
   if (s.journal?.clues?.length) collectIncidents(s.journal.clues);
   // Drops, tents and memorials change on authoritative packets only.
   if (s.allTents) syncTentLayer(s.allTents);
@@ -993,7 +1040,7 @@ function handleActionSuccess(k, m) {
   }
   if (k === 'leaveTent' || k === 'packTent') audioSys?.playCue?.('zipper');
   if (k === 'sleep') { audioSys?.playCue?.('sleep'); if (state.insideTent) tentInterior.playAction('sleep'); }
-  if (k === 'cook' || k === 'melt' || k === 'dry') { if (state.insideTent) tentInterior.playAction('ignite'); }
+  if (state.insideTent && STOVE_TASKS.includes(k)) tentInterior.playAction('ignite');
   if (k === 'eat') { triggerHikerItemAction(self, 'eat'); fpRig.triggerAction('eat'); if (state.insideTent) tentInterior.playAction('eat'); trekGuide.markSurvivalAction(); ui.toast('干吃压缩食品：饱腹 +35'); }
   if (k === 'drink') { triggerHikerItemAction(self, 'drink'); fpRig.triggerAction('drink'); if (state.insideTent) tentInterior.playAction('drink'); trekGuide.markSurvivalAction(); ui.toast('饮用半份水：水分 +30，负重 −500g'); }
   if (k === 'toggleLamp') { triggerHikerItemAction(self, 'lamp'); fpRig.triggerAction('lamp'); if (state.insideTent) tentInterior.playAction('lamp'); }
@@ -1018,7 +1065,6 @@ function handleActionSuccess(k, m) {
   if (m.water) {
     if (m.water.addedHalf) ui.toast(`已补足 ${m.water.addedHalf} 次饮水`);
   }
-  if (m.supply) ui.toast(`${m.supply.camp} · 已领取 1 份应急干粮，剩余 ${m.supply.remaining} 份`);
   if (k === 'previewCamp' && m.preview && $('campDialog').open && !run.tentId &&
       m.requestId === previewRequest) renderCampPreview(m.preview);
   if (m.node && k === 'investigate') {
@@ -1039,9 +1085,9 @@ function handleActionSuccess(k, m) {
     audioSys?.playCue?.('clue');
   }
   if (state.offline && run?.stage === 'active' && [
-    'drink', 'eat', 'fillWater', 'claimSupply', 'drop', 'pickup', 'investigate', 'reportClue',
+    'drink', 'eat', 'fillWater', 'drop', 'pickup', 'investigate', 'reportClue',
     'leaveMemorial', 'story', 'legacyInteract', 'shareFood', 'acceptFood', 'askTrail', 'help', 'enterTent', 'leaveTent', 'packTent', 'buildTent',
-    'cook', 'melt', 'dry', 'repair', 'treat', 'sleep', 'toggleLamp', 'slipFall', 'struggle', 'recoverPosition', 'setMark', 'cancelMark', 'callEvac', 'return',
+    ...STOVE_TASKS, 'repair', 'treat', 'sleep', 'toggleLamp', 'slipFall', 'struggle', 'recoverPosition', 'setMark', 'cancelMark', 'callEvac', 'return',
   ].includes(k)) {
     maybeSaveNow('操作完成');
   }
@@ -1058,10 +1104,11 @@ function handleResetToShop(snapState) {
 }
 
 function freshResetUi() {
-  updateSelfTalk(null);
   finishArrival();
   arrival?.reset();
+  updateSelfTalk(null);
   audioSys?.setMuted(true);
+  music?.setMode('menu');
   setFlyMode(false);
   clearHikerItemAction(self);
   if ($('trekGuideBar')) $('trekGuideBar').hidden = true;
@@ -1085,6 +1132,7 @@ function freshResetUi() {
   refreshContinueButton();
   probeLocalClient();
 pollLobbyRooms();
+  if (music?.enabled && !state.muted) music.resume();
 }
 
 net.on('presence', (m) => {
@@ -1752,7 +1800,6 @@ function mapContext() {
     teammates: run?.team ? [...remotes.entries()].filter(([id, r]) => !r.isBot && r.t.team === run.team).map(([id]) => id) : [],
     marks: run?.marks || [],
     memorials: run?.memorials || [],
-    campSupplies: run?.campSupplies || [],
     waterSources: (run?.waterSources || []).map((w) => ({ ...w, remaining: w.remainingHalf, discovered: true })),
     hazards: run?.hazards || [],
     journal: run?.journal || { clues: [], reported: [], memorialized: [] },
@@ -1853,7 +1900,7 @@ function renderTentPanel() {
   const w = s.weather || {};
   const trend = s.needs?.change ?? 0;
   $('tentWeather').textContent = `帐外：${w.phase === 'storm' ? (w.precip?.label || '风雪') : w.phase === 'warning' ? '变天预警' : world.weather.label} · 第 ${s.day?.dayNumber ?? 1} 天`;
-  $('tentInsideTemp').textContent = trend > 0 ? '↑ 回暖' : trend < 0 ? '↓ 降温' : '→ 平稳';
+  $('tentInsideTemp').textContent = `${s.needs.temp.toFixed(1)}°C ${trend > 0 ? '↑ 回暖' : trend < 0 ? '↓ 降温' : '→ 平稳'}`;
   $('tentDurability').textContent = `${Math.round(t.durability ?? 100)} / 100${(t.durability ?? 100) < 30 ? '（撕裂风险！）' : ''}`;
   if (s.front) {
     const site=terrainLabel(t,w).label;
@@ -1861,11 +1908,15 @@ function renderTentPanel() {
     const duration = Math.min(180, w.phase==='storm' ? Math.max(1,Math.ceil(w.remainSec)) : 120);
     const forecast=tentForecast(t,s.front,s.simSec,duration,site);
     outlook.classList.toggle('break-warning',!!forecast.breakSec);
+    const canHeat = s.stoves?.some(stove => stove.fuel && !stove.busy);
+    const soaked = s.mode === 'trek' && s.needs.wet >= SOAKED_WETNESS;
+    let advice = '';
+    if (soaked) advice = canHeat ? '衣物湿透，烘干后更容易回温' : '衣物湿透，睡袋也只能减缓降温';
+    else if (s.needs.temp < 35.5 && canHeat && !s.task) advice = '体温偏低，可用炉具取暖';
     outlook.textContent = site + ' · ' + (forecast.breakSec ?
       `预计约 ${forecast.breakSec} 秒后破损，尽快维修或收帐转移` :
       `照当前预报，${duration} 秒后耐久约 ${forecast.left}`) +
-      (s.needs.temp < 35.5 && !s.task && s.derived.food && s.stoves?.some(stove=>stove.fuel)
-        ? ' · 体温偏低，可煮食回温' : '');
+      ` · 湿冷 ${Math.round(s.needs.wet * 100)}%` + (advice ? ' · ' + advice : '');
     for(const h of [1,2,4]) {
       const btn = document.querySelector('[data-tent-action="sleep'+h+'"]');
       const sec = sleepSimSeconds(h, s.mode);
@@ -1981,7 +2032,7 @@ function pickStove(stoves, selectedId) {
     || stoves.find(s => s.fuel && !s.busy) || stoves[0];
 }
 $('tentStove').addEventListener('change', renderTentPanel);
-function taskLabel(k) { return { sleep: '睡眠', cook: '煮食', melt: '融雪', dry: '烘干', treat: '治疗', repair: '维修', build: '搭建' }[k] || k; }
+function taskLabel(k) { return { sleep: '睡眠', cook: '煮食', warm: '取暖', melt: '融雪', dry: '烘干', treat: '治疗', repair: '维修', build: '搭建' }[k] || k; }
 
 function tentAction(kind, btnEl = null) {
   if (!run) return;
@@ -2011,7 +2062,7 @@ function tentAction(kind, btnEl = null) {
     }
     extra.targetId = selected === 'self' ? state.id : Number(selected);
   }
-  if (['cook', 'melt', 'dry'].includes(a)) {
+  if (STOVE_TASKS.includes(a)) {
     const stove = pickStove(run.stoves || [], inPanel ? $('tentStove').value : '');
     if (!stove) { ui.toast('需要自带炉具，或请同帐队友在合作页授权'); return; }
     extra.stoveOwnerId = stove.id;
@@ -2038,7 +2089,7 @@ document.querySelectorAll('[data-tent-action]').forEach((btn) => {
   btn.addEventListener('click', () => tentAction(btn.dataset.tentAction, btn));
   btn.addEventListener('mouseenter', () => {
     const k = btn.dataset.tentAction;
-    const map = { sleep1: ['sleep', { hours: 1 }], sleep2: ['sleep', { hours: 2 }], sleep4: ['sleep', { hours: 4 }], cook: ['cook', {}], melt: ['melt', {}], dry: ['dry', {}], treat: ['treat', {}], repair: ['repair', {}] };
+    const map = { sleep1: ['sleep', { hours: 1 }], sleep2: ['sleep', { hours: 2 }], sleep4: ['sleep', { hours: 4 }], cook: ['cook', {}], warm: ['warm', {}], melt: ['melt', {}], dry: ['dry', {}], treat: ['treat', {}], repair: ['repair', {}] };
     if (map[k] && $('campTaskPreview')) {
       const [a, p] = map[k];
       const dur = taskDuration(a, state.mode, p);
@@ -2115,7 +2166,7 @@ function tentPropHoverText(key) {
     case 'sleep':
       return { title: d.bagId === 'downBag' ? '羽绒睡袋 · 休息入睡' : d.bagId === 'bag' ? '普通睡袋 · 休息入睡' : '防潮垫 · 休息入睡', sub: '点击选 1 / 2 / 4 小时' };
     case 'stove':
-      return { title: '钛锅与炉具', sub: activeStove ? `可用余气 ${activeStove.fuel} 格 · 煮食 / 融雪 / 烘干` : '无可用燃气 · 点击查看炉具' };
+      return { title: '钛锅与炉具', sub: activeStove ? `余气 ${activeStove.fuel} 格 · 取暖 / 煮食 / 融雪 / 烘干` : '无可用燃气 · 点击查看炉具' };
     case 'food':
       return { title: `压缩食品（余 ${d.food || 0} 份）`, sub: '点击干吃或用炉具煮热食' };
     case 'water':
@@ -2245,10 +2296,12 @@ function handleTentPropClick(key, clientX, clientY) {
   }
   if (key === 'stove') {
     const ownerTag = activeStove ? (activeStove.id === state.id ? '自己炉具' : `${activeStove.name} 的炉具`) + ` · 余 ${activeStove.fuel} 格` : '当前无可用燃气';
+    const soaked = run.mode === 'trek' && run.needs.wet >= SOAKED_WETNESS;
     const items = [
-      { label: '煮热食（给自己）', sub: `${ownerTag} · 耗 1 气 1 食品，+45 饱腹并回温`, primary: true, run: () => tentAction('cook') },
+      { label: '煮热食（给自己）', sub: `${ownerTag} · 耗 1 气 1 食品，+45 饱腹并回温`, primary: !soaked, run: () => tentAction('cook') },
+      { label: '烤火取暖', sub: `${taskDuration('warm', run.mode)} 秒 · 耗 1 格气 · 体温最多 +${WARM_GAIN}°C`, run: () => tentAction('warm') },
+      { label: '烘干潮湿衣物', sub: `湿冷 ${Math.round(run.needs.wet * 100)}% · 耗 1 格气 · 降低 45 个百分点`, primary: soaked, run: () => tentAction('dry') },
       { label: '融雪补水', sub: `${ownerTag} · 耗 1 气换 2 次饮水`, run: () => tentAction('melt') },
-      { label: '烘干潮湿衣物', sub: `${ownerTag} · 耗 1 气降低湿冷`, run: () => tentAction('dry') },
     ];
     if (mate && run.team && mate.team === run.team && d.stove) {
       const shared = (run.stoveAccess || []).some((id) => String(id) === String(mate.id));
@@ -2361,7 +2414,8 @@ function updateTentInteriorHud() {
   const trend = run.needs?.change ?? 0;
   const tentName = t.tentId === 'alpineTent' ? '高山帐篷' : '普通帐篷';
   const dur = Math.round(t.durability ?? 100);
-  const statusText = `${tentName} · 耐久 ${dur}% · ${trend > 0 ? '↑回暖' : trend < 0 ? '↓降温' : '→平稳'}`;
+  const wetText = run.needs.wet > 0.15 ? ` · 湿冷 ${Math.round(run.needs.wet * 100)}%` : '';
+  const statusText = `${tentName} · 耐久 ${dur}% · ${run.needs.temp.toFixed(1)}°C ${trend > 0 ? '↑回暖' : trend < 0 ? '↓降温' : '→平稳'}${wetText}`;
   const taskText = run.task ? `${taskLabel(run.task.kind)}中 · 剩 ${Math.ceil(run.task.remainingSec)} 秒` : '';
   const showFF = !!(state.offline && run.task?.kind === 'sleep');
   const showCancel = !!run.task;
@@ -2464,7 +2518,18 @@ bindClick('lampBtn', () => {
 bindClick('muteBtn', () => {
   state.muted = !state.muted; ui.setMute(state.muted); audioSys?.setMuted?.(state.muted);
   if (state.muted) stopSelfTalkVoice();
-
+  music?.setMuted(state.muted);
+  if (!state.muted) initMusic();
+});
+bindClick('musicBtn', () => {
+  const next = !(music ? music.enabled : readMusicEnabled());
+  writeMusicEnabled(next);
+  if (music) {
+    music.setEnabled(next);
+    if (next) music.setMuted(state.muted);
+  }
+  if (next) initMusic();
+  syncMusicUi();
 });
 bindClick('restartBtn', () => confirmRestart());
 bindClick('weatherBtn', () => {
@@ -2623,10 +2688,6 @@ $('journal')?.addEventListener('click', (e) => {
   } else if (b.dataset.revokeStove) {
     const id = Number(b.dataset.revokeStove); const r = remotes.get(id);
     action('revokeStove', { targetId: id, targetRun: r?.t.runId }, { force: true });
-  } else if (b.dataset.jact === 'claim') {
-    const camp = run?.campSupplies?.find(c => c.remaining && withinReach(state.pos, c));
-    if (!camp) { ui.toast('请走到尚有干粮的补给箱旁领取'); return; }
-    action('claimSupply', { campIndex: camp.campIndex }, { force: true });
   } else if (b.dataset.jact === 'water') {
     const points = [...(run?.waterSources || [])].sort((a,b) => distance(a,state.pos)-distance(b,state.pos));
     const ws = points[0];
@@ -2785,6 +2846,7 @@ function syncPauseToggles() {
   if ($('pauseHudBtn')) $('pauseHudBtn').textContent = state.minimalHud ? '开启' : '详细';
   if ($('pauseLabelBtn')) $('pauseLabelBtn').textContent = world.labelGroup?.visible ? '开启' : '关闭';
   if ($('pauseMuteBtn')) $('pauseMuteBtn').textContent = $('muteBtn')?.getAttribute('aria-pressed') === 'true' ? '静音' : '开启';
+  if ($('pauseMusicBtn')) $('pauseMusicBtn').textContent = (music ? music.enabled : readMusicEnabled()) ? '开启' : '关闭';
   if ($('pauseFlyRow')) $('pauseFlyRow').hidden = !flyTestEnabled || !state.offline;
 }
 
@@ -2849,6 +2911,7 @@ function setPauseOpen(open) {
     else if (act === 'hud') { setMinimalHud(!state.minimalHud); syncPauseToggles(); }
     else if (act === 'label') { $('labelBtn')?.click(); syncPauseToggles(); }
     else if (act === 'mute') { $('muteBtn')?.click(); syncPauseToggles(); }
+    else if (act === 'music') { $('musicBtn')?.click(); syncPauseToggles(); }
     else if (act === 'fly') { if (!flyTestEnabled) return; setPauseOpen(false); setFlyMode(!fly.active); }
     else if (act === 'restart') { setPauseOpen(false); $('restartBtn')?.click(); }
     else if (act === 'saveExit') { setPauseOpen(false); $('saveExitBtn')?.click(); }
@@ -2960,8 +3023,6 @@ function interactionTarget() {
     if (r.isBot && r.t.offerTo === state.id && withinReach(state.pos, r.t))
       return { k:'acceptFood', label:'收下' + r.t.name + '的干粮', args:{ hikerId:r.t.id, since:r.t.since } };
   }
-  const cs = run.campSupplies?.find(c => c.remaining && withinReach(state.pos,c));
-  if (cs) return { k:'claimSupply', label:cs.campName + ' · 领应急干粮（余 ' + cs.remaining + ' 份）', args:{ campIndex:cs.campIndex } };
   const ws = run.waterSources?.find(w => withinReach(state.pos,w) && !w.dry && w.remainingHalf > 0);
   const offer = ws && waterOffer(ws,run.derived);
   if (offer?.servings) {
@@ -3292,8 +3353,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     releaseInputs(); pauseOffline(); audioSys?.setMuted(true);
     updateSelfTalk(null);
+    music?.setPaused(true);
   }
-  else if (state.offline && solo) solo.lastWall = Date.now();
+  else {
+    if (state.offline && solo) solo.lastWall = Date.now();
+    music?.setPaused(false);
+    if (!state.joined) initMusic();
+  }
 });
 addEventListener('pagehide', pauseOffline);
 addEventListener('beforeunload', (e) => {
@@ -3706,6 +3772,29 @@ function initAudioOnce() {
     try { audioSys = new NarrativeAudioClass({ muted: state.muted }); } catch {}
   }
   audioSys?.resume();
+  initMusic();
+}
+let musicElapsed = 0;
+function updateMusicLocal(dt) {
+  if (!music || !state.joined || document.hidden) return;
+  musicElapsed += dt;
+  if (musicElapsed < 0.35) return;
+  musicElapsed = 0;
+  const sky = world.weather;
+  const weatherMix = Math.max(
+    sky.mix || 0,
+    sky.whiteout || 0,
+    0.72 * (sky.crosswind || 0),
+    Math.min(1, (sky.sample?.wind?.speed || 0) / 23),
+  );
+  const cold = state.tempStage ? Math.min(1, state.tempStage / 3) : 0;
+  const high = clamp((worldYToAlt(state.pos.y) - 2600) / 1200, 0, 1) * 0.35;
+  music.update({
+    tension: clamp(weatherMix * 0.8 + cold * 0.25 + high + (state.downed ? 0.5 : 0), 0, 1),
+    night: world.dayInfo?.nightMix || 0,
+    inTent: !!state.insideTent || !!run?.tentId,
+    finished: !!state.finished,
+  });
 }
 // One persistent audio graph for wind, weather, footsteps and narrative cues.
 // WebAudio interpolates parameters. The positional mix only needs 25 Hz.
@@ -3719,8 +3808,8 @@ function updateAudioLocal(dt,focus,watched,walking) {
     ? slipSurfaceAt(focus, localActor.trail, sky.sample?.ground ?? { snow: sky.snowCover }, trailSigns.air.ice)
     : null;
   const stoveActive = !!(state.insideTent && run?.tentId && (
-    ['cook', 'melt', 'dry'].includes(run.task?.kind) ||
-    (run.tent?.occupantDetails || []).some((o) => ['cook', 'melt', 'dry'].includes(o.taskKind))
+    STOVE_TASKS.includes(run.task?.kind) ||
+    (run.tent?.occupantDetails || []).some((o) => STOVE_TASKS.includes(o.taskKind))
   ));
   audioSys.update({
     pos:focus, yaw:state.yaw, camYaw:state.yaw,
@@ -3956,6 +4045,7 @@ function updateRemotes(dt, now) {
     h.shiver = Number.isFinite(tp.shiver) ? Math.max(0, Math.min(1, tp.shiver)) : tp.shiver ? 1 : 0;
     h.crouching = tp.activity === 'building' || tp.activity === 'assisting';
     h.steady = !!tp.steady;
+    h.trek = state.mode === 'trek' && !r.isBot;
     h.sprinting = tp.mv === 2;
     h.exhausted = !!tp.exhausted || !!tp.lock;
     h.hasPoles = tp.tool !== 'none';
@@ -4084,6 +4174,7 @@ function updateLocal(dt) {
   self.setWetness?.(state.wet);
   self.steady = state.steady;
   self.assisted = localActor.assisted;
+  self.trek = state.mode === 'trek';
   self.sprinting = localActor.sprinting;
   self.hasPoles = !!localActor.derived?.poles;
   self.massKg = (run.massG || 0)/1000;
@@ -4137,7 +4228,7 @@ function updateHUDFrame(dt, now) {
   // 直接使用本帧的天气采样，避免重复扣时或改写房间快照。
   const simNow = visualTime(now);
   ui.updateNeedsHUD(s, { mode: state.mode, offline: state.offline, simSec: simNow });
-  const day = v13Day(MODES[state.mode], simNow, MODES[state.mode].startTod);
+  const day = v13Day(climate || MODES[state.mode], simNow, MODES[state.mode].startTod);
   ui.updateProgressHUD({...s, day}, state.pos, simNow, world.weather.sample || {
     phase: state.weatherPhase, remainSec: state.weatherRemainSec,
     precip: state.weatherKind ? { kind: state.weatherKind, liquid: state.weatherLiquid, label: state.weatherLabel } : null,
@@ -4213,15 +4304,9 @@ function updateHUDFrame(dt, now) {
   } else {
     const adv = [];
     const waterSite=s.waterSources?.find(w=>withinReach(state.pos,w));
-    const keeper=s.campSupplies?.find(c=>c.keeper && distance(c,state.pos)<4);
-    if(keeper && !s.tentId){
-      const water=s.waterSources?.find(w=>w.s>=keeper.s-.5 && w.remainingHalf && w.kind!=='snow');
-      adv.push('值守者 · '+(keeper.remaining?'箱里还剩 '+keeper.remaining+' 份干粮':'你的干粮已领完')+
-        (water?'，可在'+water.name+'补水':''));
-    }
     if(waterSite && !s.tentId)
       adv.push(waterSite.name+' · '+(waterOffer(waterSite,s.derived).reason || waterSite.condition)+' · 余 '+waterSite.remainingHalf+' 次饮水');
-    if (s.tentId) adv.push(`帐内 · 帐篷耐久 ${Math.round(s.tent?.durability || 100)} · 打开背包/扎营面板管理`);
+    if (s.tentId && !isTentInteriorActive()) adv.push(`帐内 · 帐篷耐久 ${Math.round(s.tent?.durability ?? 100)} · 打开背包/扎营面板管理`);
     else if (s.task?.kind === 'build') adv.push(s.task.params?.assistName
       ? `${s.task.params.assistName} 正在帮你搭帐 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒）`
       : `正在搭建帐篷 · 站稳不动（剩 ${Math.ceil(s.task.remainingSec)} 秒），移动将取消`);
@@ -4239,7 +4324,7 @@ function updateHUDFrame(dt, now) {
         ['npc', 'light'].includes(legacyStory.kind) && distance(legacyStory, state.pos) < 5.25)
       adv.push(s.derived?.food ? '附近有徒步者在求助' : '没有可分给徒步者的压缩食品');
     if (state.offline && savingDisabledReason) adv.unshift('存储不可用，关闭后进度会丢失');
-    else if (!adv.length && (state.mode !== 'trek' || trekGuide.dismissed) && !state.finished && s.activitySec < 23 && s.stats?.distanceUnits < 30)
+    else if (!s.tentId && !adv.length && (state.mode !== 'trek' || trekGuide.dismissed) && !state.finished && s.activitySec < 23 && s.stats?.distanceUnits < 30)
       adv.push(touchUi
         ? '左手摇杆前进，右手滑动转向 · 沿红旗出村'
         : 'W 前进 · 按住鼠标拖动转向 · M 看图 · 沿红旗出村');
@@ -4259,11 +4344,7 @@ function updateHUDFrame(dt, now) {
   if (guideBar) {
     const guideDt = lastGuideNow ? Math.min(0.5, Math.max(0, (now - lastGuideNow) / 1000)) : 0.15;
     lastGuideNow = now;
-    if (state.mode === 'trek' && !trekGuide.dismissed && !state.finished && !state.downed) {
-      const nearSupply = (s.campSupplies || []).find((c) => {
-        if (!c || (c.remaining || 0) <= 0) return false;
-        return withinReach(state.pos, c);
-      });
+    if (state.mode === 'trek' && !s.tentId && !trekGuide.dismissed && !state.finished && !state.downed) {
       const nearFullWater = s.derived?.bottles > 0 && (s.waterSources || []).find(w =>
         withinReach(state.pos, w) && waterOffer(w, s.derived).reason === '水瓶已满');
       const offRouteUnits = !state.nav && !s.tentId ? project(state.pos).dist : 0;
@@ -4279,7 +4360,6 @@ function updateHUDFrame(dt, now) {
         isNight: !!day.isNight,
         headlampOn: !!state.headlampOn,
         hasLamp: !!s.derived?.lamp,
-        nearSupplyCamp: nearSupply?.campName || null,
         nearFullWater,
         steady: !!state.steady,
         slope: localActor.lastSlope || 0,
@@ -4389,6 +4469,10 @@ try {
 addEventListener('pointerdown', () => {
   if (state.joined && (!audioSys || audioSys.ctx?.state === 'suspended')) initAudioOnce();
 });
+// Browsers unlock WebAudio after the first gesture; start the title march then.
+addEventListener('pointerdown', () => { if (!state.joined) initMusic(); }, { passive: true });
+addEventListener('keydown', () => { if (!state.joined) initMusic(); });
+syncMusicUi();
 
 let titlePreviewCam = null;
 let titlePreviewFeet = null;
@@ -4521,7 +4605,7 @@ function tick(frameTime) {
   if (state.offline && solo && run) run.simSec = solo.simSec;
 
   const modeTime = MODES[state.mode];
-  const dayRes = v13Day(modeTime, storySec, modeTime.startTod);
+  const dayRes = v13Day(climate || modeTime, storySec, modeTime.startTod);
   const flyTod = fly.active && fly.light !== 'room'
     ? (fly.light === 'dawn' ? 0.285 : fly.light === 'dusk' ? 0.742 : 0.42)
     : dayRes.timeOfDay;
@@ -4569,7 +4653,7 @@ function tick(frameTime) {
       },camera,dt);
     } catch (e) { if (!narrative._err) { narrative._err=true; console.warn(e); } }
   }
-  supplyModels.update(run?.waterSources || [],run?.campSupplies || [],focus,dt);
+  supplyModels.update(run?.waterSources || [], focus);
   trailSigns.update(run?.hazards||[],run?.waterSources||[],focus,storySec,reduceMotion.matches,
     state.nav && !state.finished && !document.body.classList.contains('panorama'));
 
@@ -4580,6 +4664,7 @@ function tick(frameTime) {
   if (!arriving && nowMs() - lastHud > 150) { lastHud = nowMs(); updateHUDFrame(dt, nowMs()); }
   updateTentInteriorHud();
   updateAudioLocal(dt,focus,watched,walking);
+  updateMusicLocal(dt);
   // 近景气泡尺寸限制
   for (const h of [self, ...[...remotes.values()].map((r) => r.hiker)]) {
     if (!h) continue;
@@ -4632,7 +4717,8 @@ function tick(frameTime) {
       selfLoadout: self?.loadout || run?.loadout || 'balanced',
     });
   } else {
-    world.update(stepScene, camera.position, focus, trailSigns.air);
+    const focusHiker = fly.active ? null : watched?.hiker ?? self;
+    world.update(stepScene, camera.position, focus, trailSigns.air, focusHiker);
     // Under the map, maintain input, simulation, and network updates at the normal rate.
     if (!mapView.isOpen() || frameTime - lastMapBackground >= 100) {
       renderer.render(scene, camera);

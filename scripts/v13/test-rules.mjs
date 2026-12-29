@@ -161,17 +161,18 @@ h.check('A01-02', '六套采购实际提交房间后回执、快照、余款、�
   return '含极境入门（2827 元，余 173）等 6 套全部可购';
 });
 
-h.check('A01-03', '沉浸重装余 6 元，再加一单位水（15 元）超额 9 元被拒且物资不变', () => {
+h.check('A01-03', '沉浸重装加 3 份口粮后余 6 元，再加一单位水（15 元）超额 9 元被拒且物资不变', () => {
   const { room } = makeRoom(Room, 'trek');
   const p = room.join({ id: 'heavy1', name: '重装' }, 0);
-  let r = buy(room, p, 'heavy');
+  const stocked = { ...PRESET_MAP.heavy.cart, food: PRESET_MAP.heavy.cart.food + 3 };
+  const r = buy(room, p, stocked);
   okAssert(r.ok, '重装采购应成功');
   eq(r.receipt.totalYuan, 4994);
   eq(r.receipt.balanceYuan, 6);
-  // 尚未出发的另一名玩家提交 heavy + 1 water，验证超额 9 元整单拒绝且库存为空
+  // 另一名玩家在同一清单上加水，验证超额 9 元整单拒绝且库存为空
   const { room: room2 } = makeRoom(Room, 'trek');
   const q = room2.join({ id: 'heavy2', name: '重装2' }, 0);
-  const cart = { ...PRESET_MAP.heavy.cart, water: PRESET_MAP.heavy.cart.water + 1 };
+  const cart = { ...stocked, water: stocked.water + 1 };
   const r2 = buy(room2, q, cart);
   okAssert(!r2.ok, '重装修改加水后超出 9 元必须拒绝');
   okAssert(String(r2.reason).includes('9'), `拒绝原因应指明超额 9 元，实得：${r2.reason}`);
@@ -266,9 +267,9 @@ h.check('A02-07', '客户端伪造价格/总价字段不被采信，房间始终
     totalYuan: 1, balanceYuan: 99999, priceYuan: 0, massG: 1,
   });
   okAssert(r.ok, '合法 cart 提交成功');
-  eq(r.receipt.totalYuan, 4185, '回执总价按目录重算');
-  eq(r.receipt.balanceYuan, 815, '回执余款按目录重算');
-  eq(r.receipt.massG, 13850, '回执物重按目录重算');
+  eq(r.receipt.totalYuan, 4107, '回执总价按目录重算');
+  eq(r.receipt.balanceYuan, 893, '回执余款按目录重算');
+  eq(r.receipt.massG, 13450, '回执物重按目录重算');
 });
 
 h.check('A02-08', '重复项/重复 JSON 键不会产生两份互斥装备或超额叠堆', () => {
@@ -349,7 +350,7 @@ h.check('A03-03', '实际步速和移动消耗随负重档位变化（轻装 > �
   const flat = staminaChange(10000);
   const uphill = { slope: 0.28 };
   const climb = staminaChange(10000, uphill);
-  near(climb, -0.6, 1e-9, '标准负重 28% 坡每秒消耗 0.6 体力');
+  near(climb, -0.21, 1e-9, '标准负重 28% 坡每秒消耗 0.21 体力');
   near(staminaChange(10000, { sprinting: true }), -6.4, 1e-9, '沉浸加速消耗');
   near(staminaChange(10000, { sprinting: true, slope: .28 }), -8.2, 1e-9, '加速上坡额外消耗');
   near(staminaChange(10000, { poles: true }), flat, 1e-9, '登山杖不妨碍回体');
@@ -452,7 +453,7 @@ h.check('A03-07', '上坡/平路/缓下坡/陡下坡 × 加速/不加速体力�
     }
     near(walk.flat, 0.34, 1e-9, `${modeId} 平路步行回体 0.34`);
     okAssert(walk.gentleDown >= walk.flat, `${modeId} 缓下坡步行应至少不差于平路：${walk.gentleDown.toFixed(3)} vs ${walk.flat.toFixed(3)}`);
-    near(walk.up, -0.6, 1e-9, `${modeId} 28% 上坡步行消耗 0.6`);
+    near(walk.up, modeId === 'trek' ? -.21 : -.6, 1e-9, `${modeId} 28% 上坡步行消耗`);
     okAssert(walk.steepDown < 0 && walk.steepDown > walk.steepUp, `${modeId} 陡下坡步行应消耗但轻于同等上坡：${walk.steepDown.toFixed(3)} vs ${walk.steepUp.toFixed(3)}`);
     okAssert(sprint.up < sprint.flat, `${modeId} 加速上坡消耗应大于平路：${sprint.up.toFixed(3)} vs ${sprint.flat.toFixed(3)}`);
     okAssert(sprint.gentleDown > sprint.flat, `${modeId} 加速缓下坡应比平路略省力：${sprint.gentleDown.toFixed(3)} vs ${sprint.flat.toFixed(3)}`);
@@ -538,7 +539,8 @@ h.check('A04-03', '重开后回到采购、不继承上局剩余资源、可重�
   act(room, p, { action: 'drink' });
   act(room, p, { action: 'eat' });
   const foodAfterEat = invFood(p.inventory), waterServAfter = invWaterServings(p.inventory);
-  okAssert(foodAfterEat < 6 && waterServAfter < 4, '开局资源已消耗');
+  eq(foodAfterEat, PRESET_MAP.light.cart.food - 1, '开局已吃一份口粮');
+  eq(waterServAfter, 3, '开局已喝一次水');
   const noConfirm = act(room, p, { action: 'resetRun', confirm: false });
   okAssert(!noConfirm.ok, '未确认重开必须拒绝');
   const rst = act(room, p, { action: 'resetRun', confirm: true });
@@ -551,9 +553,9 @@ h.check('A04-03', '重开后回到采购、不继承上局剩余资源、可重�
   const rebuy = buy(room, p, 'light');
   okAssert(rebuy.ok, `重开后套用上次清单重新报价成功：${rebuy.reason || ''}`);
   okAssert(p.runId !== run1, '新局 runId 必须更新');
-  eq(invFood(p.inventory), 6, '新局食物恢复为完整新购数量');
+  eq(invFood(p.inventory), PRESET_MAP.light.cart.food, '新局食物恢复为完整新购数量');
   eq(invWaterServings(p.inventory), 4, '新局水恢复为完整 4 个半份');
-  eq(rebuy.receipt.balanceYuan, 882, '重新报价余款正确');
+  eq(rebuy.receipt.balanceYuan, 921, '重新报价余款正确');
 });
 
 h.check('A04-04', '换局后发旧 runId 提交或动作、途中尝试再买、序例倒退均被拒绝且状态不变', () => {
@@ -960,36 +962,37 @@ h.check('B01-02', '房间 tick 在不同绘制帧率（30/60/144 fps）及昼夜
       phases: [...phases].sort(), days: [...dayFlags].sort(), stage: p.stage,
     };
   };
-  const base = run(60, 1300);
+  const base = run(60, 2600);
   okAssert(base.phases.includes('sunny') && base.phases.includes('storm'), `测试区间覆盖晴天和风雪切换（实得 ${base.phases.join(',')}）`);
   okAssert(base.days.includes('day') && base.days.includes('night'), `测试区间跨越昼夜切换（实得 ${base.days.join(',')}）`);
   for (const fps of [30, 144]) {
-    const other = run(fps, 1300);
+    const other = run(fps, 2600);
     near(other.sim, base.sim, 0.001, `${fps}fps 模拟时间推进`);
     for (const k of Object.keys(base.needs)) {
       near(other.needs[k], base.needs[k], 0.01, `${fps}fps 与 60fps 在 ${k} 上差异不超过 1 个显示单位（实得差 ${(other.needs[k] - base.needs[k]).toFixed(4)}）`);
     }
   }
-  // 常规行走日耗口径核对（needs.js 65/日、90/日、80/日）
   return `昼夜(${base.days.join('/')})与天气(${base.phases.join('/')})切换下 30/60/144fps 一致`;
 });
 
-h.check('B01-03', '消耗口径核对：常规行走一游戏日饱腹约 -65、水分约 -90、精力约 -80（误差受夜间/负重影响说明）', () => {
-  const runSpan = (moving, sprinting, sec = 1080) => {
+h.check('B01-03', '消耗口径核对：沉浸标准步行日耗，饮水以半日消耗推算以免触底', () => {
+  const day = C.MODES.trek.dayLen;
+  const runSpan = (moving, sprinting, sec = day) => {
     const inv = I.createInventory({}, 'day');
     const p = { mode: 'trek', simSec: 0, inventory: inv, derived: C.derive(inv, 'trek'), needs: N.freshNeeds(), injuries: [], altitude: { cumAscent: 0, level: 0, highSec: 0, lowSec: 0, lastAlt: 2500 }, warningHold: {}, warmUntilSim: 0 };
+    p.derived.tier = C.massTier(12000);
     const ctx = { mode: C.MODES.trek, simSec: 0, storm: 0, night: false, alt: 2500, exposed: true, shelter: 'exposed', moving, sprinting, sleeping: false, inTent: false, derived: p.derived };
     for (let i = 0; i < sec / 0.25; i++) { p.simSec += 0.25; ctx.simSec = p.simSec; N.stepNeeds(p, 0.25, ctx); }
     return { satietyLoss: 100 - p.needs.satiety, hydLoss: 100 - p.needs.hydration, energyLoss: 100 - p.needs.energy };
   };
-  const walk = runSpan(true, false, 1080);
-  const walkHalf = runSpan(true, false, 540), sprintHalf = runSpan(true, true, 540);
-  near(walk.satietyLoss, 65, 3, '常规行走饱腹日耗约 65');
-  near(walk.hydLoss, 90, 3, '常规行走水分日耗约 90');
-  near(walk.energyLoss, 80, 8, '常规行走精力日耗约 80（白天）');
+  const walk = runSpan(true, false);
+  const walkHalf = runSpan(true, false, day / 2), sprintHalf = runSpan(true, true, day / 2);
+  near(walk.satietyLoss, 79.3, .01, '常规行走饱腹日耗');
+  near(walkHalf.hydLoss * 2, 112.5, .01, '常规行走水分日耗');
+  near(walk.energyLoss, 76, .01, '常规行走精力日耗约 76（白天）');
   near(sprintHalf.satietyLoss / walkHalf.satietyLoss, 1.4, 0.05, '疾行饱腹消耗倍率为 1.4');
   near(sprintHalf.hydLoss / walkHalf.hydLoss, 1.4, 0.05, '疾行水分消耗倍率为 1.4');
-  return `步行日耗 饱腹-${walk.satietyLoss.toFixed(1)} 水分-${walk.hydLoss.toFixed(1)} 精力-${walk.energyLoss.toFixed(1)}；半日疾行/步行=${(sprintHalf.hydLoss / walkHalf.hydLoss).toFixed(2)}x`;
+  return `步行日耗 饱腹-${walk.satietyLoss.toFixed(1)} 水分-${(walkHalf.hydLoss * 2).toFixed(1)} 精力-${walk.energyLoss.toFixed(1)}；半日疾行/步行=${(sprintHalf.hydLoss / walkHalf.hydLoss).toFixed(2)}x`;
 });
 
 h.check('B02-01', '体力耗尽锁定疾行（p.lock 与 canSprint=false），停步休息可恢复且有精力上限约束', () => {
@@ -1101,41 +1104,26 @@ h.check('B03-01', '补给点布局与可达性：2900 营地至 2800 营地跨�
   okAssert(Number.isFinite(r.water.distanceM) && r.water.distanceM >= 0, 'inspectWater 返回游戏米距离');
 });
 
-h.check('B03-02', '营地应急干粮按模式限量，个人记账且读档/返回不刷新；极境无保底；无炉具也能靠饮水取水', () => {
-  eq(C.MODES.trek.campSupplies.camp2900, 1, '沉浸 2900 营地 1 份');
-  eq(C.MODES.trek.campSupplies.west, 1, '沉浸 西塬营地 1 份');
-  eq(C.MODES.trek.campSupplies.shelter, 1, '沉浸 石屋 1 份');
-  eq(Object.keys(C.MODES.trek.campSupplies).length, 3, '沉浸仅三处应急干粮');
-  eq(C.MODES.extreme.campSupplies && Object.keys(C.MODES.extreme.campSupplies).length, 0, '极境不保底发放应急物资');
+h.check('B03-02', '三种模式均需自备口粮，旧领取动作不会增加食物；无炉具也能从泉眼取水', () => {
+  for (const mode of Object.keys(C.MODES)) {
+    const { room } = makeRoom(Room, mode);
+    const p = addPlayer(room, 'cs', '行者', { food: 1 });
+    const before = invFood(p.inventory);
+    okAssert(!snapshot(p, room).campSupplies?.length, mode + ' 没有固定干粮点');
+    for (const camp of M.WAYPOINTS.filter(w => w.kind === 'camp')) {
+      place(p, camp.x, camp.z, heightAt);
+      for (const action of ['collect', 'claimSupply']) {
+        const result = act(room, p, { action, campIndex: camp.index });
+        eq(result.ok, false, camp.name + ' 拒绝旧领粮动作 ' + action);
+        eq(invFood(p.inventory), before, '背包干粮数量一致');
+      }
+    }
+  }
 
   const { room } = makeRoom(Room, 'trek', { seed: 263 });
-  const p = addPlayer(room, 'cs', '补给', 'light'); // 轻装无炉具
+  const p = addPlayer(room, 'cs', '补给', 'light');
   okAssert(!p.derived.stove, '轻装预设不含炉具');
-  const c1 = M.byId.camp2900;
-  place(p, c1.x, c1.z, heightAt);
   room.simSec = 20;
-  const f0 = invFood(p.inventory);
-  let r = act(room, p, { action: 'claimSupply', campIndex: M.byId.camp2900.index });
-  okAssert(r.ok, `2900 营地首次显式领取成功：${r.reason || ''}`);
-  eq(invFood(p.inventory), f0 + 1, '领取 1 份应急干粮');
-  r = act(room, p, { action: 'claimSupply', campIndex: M.byId.camp2900.index });
-  okAssert(!r.ok, `同一营地重复领取被拒：${r.reason}`);
-  // 走出营地范围再回来仍不刷新
-  place(p, c1.x + 60, c1.z, heightAt);
-  place(p, c1.x, c1.z, heightAt);
-  r = act(room, p, { action: 'claimSupply', campIndex: M.byId.camp2900.index });
-  okAssert(!r.ok, '离开并返回营地不刷新个人领取记录');
-  // 保存再恢复后仍不刷新
-  const { room: r2, player: p2 } = Room.restore(room.exportSave(p), () => {}, Date.now(), { offline: true });
-  const rRestoreClaim = act(r2, p2, { action: 'claimSupply', campIndex: M.byId.camp2900.index });
-  okAssert(!rRestoreClaim.ok, '读档后个人领取记录仍保留，不刷新补给');
-
-  // 极境营地不发放
-  const { room: re } = makeRoom(Room, 'extreme');
-  const pe = addPlayer(re, 'ex', '极境', 'extreme');
-  place(pe, c1.x, c1.z, heightAt);
-  eq(act(re, pe, { action: 'claimSupply', campIndex: M.byId.camp2900.index }).ok, false, '极境无保底营地补给');
-
   // 无炉具在春季取水可行：喝水腾出空间后从泉眼接水（不需炉具/燃气）
   const src = S.WATER_BY_ID['w-xiao'];
   place(p, src.x, src.z, heightAt);
@@ -1164,7 +1152,7 @@ h.check('B03-02', '营地应急干粮按模式限量，个人记账且读档/返
 h.check('B04-01', '主路、两支路与站点 previewCamp 与 buildTent 判定一致；禁搭点有具体且真实的原因', () => {
   const mid = b => M.routePointByDist((b.start+b.end)/2, b.line);
   const points = [
-    ['正规营地', M.byId.camp2900, 'ok'],
+    ['旧营地', M.byId.camp2900, 'ok'],
     ['林间空地', M.byId.forest, 'ok'],
     ...M.branches.map(b => ['背风山坳', mid(b), 'ok']),
     ['暴露山脊', M.byId.ao, 'risk'],
@@ -1217,7 +1205,7 @@ h.check('B04-02', '预览与提交结果不受画质参数影响；无帐篷者�
   setWeatherPhase(room, 'sunny', a);
   for (const q of [undefined, 'low', 'medium', 'high', 'ultra']) {
     const pv = act(room, a, { action: 'previewCamp', quality: q });
-    eq(pv.preview.label, '正规营地');
+    eq(pv.preview.label, '旧营地');
     eq(pv.preview.status, 'ok');
   }
   // 无帐篷
@@ -1368,7 +1356,7 @@ h.check('B06-01', '对照两类帐篷：风雪帐内高山帐篷比帐篷更保�
   const wAlp = Camp.wearPerSecond('alpineTent', 1, '暴露山脊');
   near(wAlp, wNorm * 0.5, 0.05, `高山帐篷强风损耗约为普通帐篷一半（${wNorm.toFixed(3)} vs ${wAlp.toFixed(3)} /s）`);
   // 庇护显著减损
-  okAssert(Camp.wearPerSecond('tent', 1, '正规营地') < wNorm * 0.15, '正规营地庇护显著降低损耗');
+  okAssert(Camp.wearPerSecond('tent', 1, '旧营地') < wNorm * 0.15, '旧营地庇护显著降低损耗');
 });
 
 h.check('B06-02', '对照两类睡袋与无睡袋、湿衣与干衣：保暖和睡眠恢复有差异', () => {
@@ -1451,7 +1439,7 @@ h.check('B07-02', '睡眠中帐篷耐久归零立即破裂唤醒、失去遮蔽�
   place(p, t.x, t.z, heightAt);
   const r = act(room, p, { action: 'sleep', hours: 4 });
   okAssert(r.ok, '在将破的帐篷里开始睡眠');
-  advance(room, 6);
+  advance(room, 25);
   okAssert(!room.tents.has(t.id) && p.tentId === null, '帐篷耐久归零后场景实体销毁、引用清空');
   okAssert(p.task === null && p.activity !== 'sleeping', '帐篷破裂唤醒玩家并终止睡眠');
   okAssert(!room.inTent(p), '破裂后不再享受帐篷遮蔽');
@@ -1564,7 +1552,7 @@ h.check('B08-02', '帐内融雪：雪源前置、容量与耗气一致，失败�
     const { room, out } = makeRoom(Room, 'trek');
     const p = addPlayer(room, 'melt', '融雪', 'balanced');
     const camp1 = P.camps[0];
-    room.simSec = 840; // 2900m camp is cold enough for actual snowfall at this time
+    room.simSec = 1680; // 2900m camp is cold enough for actual snowfall at this time
     setWeatherPhase(room, 'storm', camp1); // 雪天必有雪源
     buildInside(room, p, camp1);
     return { room, out, p };
@@ -1756,13 +1744,60 @@ h.check('B08-03', '帐内烘干与治疗：耗材、受益人归属一致；急�
   }
 });
 
-h.check('B08-04', '无炉具时 cook/melt/dry 均不可用；melt 瓶满拒绝；拔营有他人时需二次确认', () => {
+h.check('B08-取暖', '同帐取暖需要授权，占用炉具，中断不扣气，完成只让使用人回温', () => {
+  const { room } = makeRoom(Room, 'trek');
+  const a = addPlayer(room, 'heater', '炉主', 'balanced');
+  const b = addPlayer(room, 'guest', '访客', 'light');
+  const camp = P.camps[0];
+  setWeatherPhase(room, 'sunny', camp);
+  teamUp(room, a, b);
+  buildInside(room, a, camp);
+  place(b, camp.x + 2, camp.z, heightAt);
+  const target = { targetId: b.id, targetRun: b.runId };
+  const warm = { action: 'warm', stoveOwnerId: a.id };
+  b.needs.temp = 34;
+  b.needs.wet = .8;
+  okAssert(!act(room, b, warm).ok, '帐外不能取暖');
+  okAssert(act(room, a, { action:'tent', ...target }).ok);
+  okAssert(act(room, b, { action:'accept', inviteId:b.invite.id }).ok);
+  okAssert(!act(room, b, warm).ok, '未授权不能借用');
+  const gas = invFuel(a.inventory);
+  const food = invFood(b.inventory);
+  okAssert(act(room, a, { action:'grantStove', ...target }).ok);
+  okAssert(act(room, b, warm).ok);
+  okAssert(!act(room, a, { action:'cook' }).ok, '炉具占用期间不能同时煮食');
+  advance(room, 15);
+  okAssert(act(room, a, { action:'revokeStove', ...target }).ok);
+  eq(b.task, null);
+  okAssert(b.needs.temp < 34, '中断前湿衣仍散热');
+  eq(invFuel(a.inventory), gas);
+  okAssert(act(room, a, { action:'grantStove', ...target }).ok);
+  const requestId = nextReq(b);
+  okAssert(act(room, b, { ...warm, requestId }).ok);
+  advance(room, 29.75);
+  eq(invFuel(a.inventory), gas);
+  const before = b.needs.temp;
+  advance(room, .25);
+  eq(b.task, null);
+  near(b.needs.temp - before, 1.5, .01, '结算回温');
+  okAssert(b.needs.wet > .75 && b.needs.satiety < 100 && b.needs.hydration < 100);
+  eq(b.warmUntilSim, 0, '取暖独立于热食');
+  eq(invFood(b.inventory), food);
+  act(room, b, { ...warm, requestId });
+  eq(invFuel(a.inventory), gas - 1);
+  eq(b.task, null);
+  const warmed = b.needs.temp;
+  advance(room, 30);
+  okAssert(b.needs.temp < warmed, '湿衣未干，炉火结束后继续降温');
+});
+
+h.check('B08-04', '无炉具时 cook/warm/melt/dry 均不可用；melt 瓶满拒绝；拔营有他人时需二次确认', () => {
   const { room } = makeRoom(Room, 'trek');
   const a = addPlayer(room, 'ls', '无炉', 'light'); // light 无 stove
   const camp1 = P.camps[0];
   setWeatherPhase(room, 'sunny', camp1);
   buildInside(room, a, camp1);
-  for (const k of ['cook', 'melt', 'dry']) {
+  for (const k of ['cook', 'warm', 'melt', 'dry']) {
     const r = act(room, a, { action: k });
     okAssert(!r.ok && (r.reason.includes('炉具') || r.reason.includes('燃气')), `无炉具时 ${k} 拒绝：${r.reason}`);
     eq(a.task, null, `拒绝后无残留任务`);
@@ -1834,14 +1869,14 @@ h.check('B09-02', '高反由累计攀升/高海拔/低精力触发分级与预�
       room.advanceSim(.25);
     }
   };
-  walkHigh(50); // 连续移动，highSec 45 触发 1 级
+  walkHigh(125); // 连续移动，highSec 45 触发 1 级
   okAssert(p.altitude.level >= 1, `累计攀升+高海拔+低精力后触发 1 级高反（level=${p.altitude.level}, cumAscent=${p.altitude.cumAscent.toFixed(0)}）`);
   okAssert(p.needs.warnings.some((w) => w.key === 'altitude'), '高反进入预警列表');
   okAssert(N.restrictions(p).paceMul < paceStart && !p.down, '高反降低步速与操作反馈，但不锁死或立即倒地');
   const beforeRest = p.altitude.highSec;
   advance(room, 5);
   okAssert(p.altitude.highSec < beforeRest, '原地短歇降低高反累计时长');
-  walkHigh(380); // 累计超过 420s 触发 3 级
+  walkHigh(950); // 累计超过 420s 触发 3 级
   eq(p.altitude.level, 3, '高反可持续升级到 3 级');
   okAssert(!p.down && N.restrictions(p).canSprint !== undefined, '3 级高反仍不直接锁死或强制倒地');
   // 回撤到低海拔停留 60 秒以上逐级缓解
@@ -2161,7 +2196,6 @@ h.check('D05-02', '交易后保存：时间、天气、坐标、朝向、进度�
   okAssert(act(room, p, { action: 'drink' }).ok, '存档前喝水');
   okAssert(act(room, p, { action: 'eat' }).ok, '存档前吃饭');
   N.addInjury(p, 'sprain', { cause: '路滑扭伤' });
-  okAssert(act(room, p, { action: 'claimSupply', campIndex: M.byId.camp2900.index }).ok, '领取营地补给');
   const src = S.WATER_SOURCES[0];
   place(p, src.x, src.z, heightAt);
   p.ry = 1.77;
@@ -2191,7 +2225,7 @@ h.check('D05-02', '交易后保存：时间、天气、坐标、朝向、进度�
   eq(JSON.stringify(sA.inventory), JSON.stringify(s0.inventory), '库存实例、半份水、余气、耐久完全一致');
   eq(invWaterServings(r1.player.inventory), invWaterServings(p.inventory), '半份水余量一致');
   deepEq(sA.waterUsed, s0.waterUsed, '水源个人取水记账恢复');
-  deepEq(sA.claims, s0.claims, '营地补给领取记账恢复');
+  eq(invFood(sA.inventory), invFood(s0.inventory), '自备干粮余量恢复');
   deepEq(sA.progress, s0.progress, '主线进度恢复');
   eq(sA.injuries.length, s0.injuries.length, '伤势数量恢复');
   eq(sA.injuries[0].type, 'sprain', '扭伤类型保留');
@@ -2241,7 +2275,7 @@ h.check('D05-04', '帐内睡眠中保存再恢复：不跳过睡眠代价，继�
   okAssert(p2.task?.kind === 'sleep' && nearVal(p2.task.remainingSec, dur - 30, 1e-5), `恢复剩余睡眠秒数 ${p2.task?.remainingSec}（期望 ${dur - 30}）`);
   okAssert(r2.inTent(p2), '恢复后仍在帐内占用占位');
   const hydBefore = p2.needs.hydration;
-  advance(room, 60); advance(r2, 60);
+  advance(room, dur - 30); advance(r2, dur - 30);
   eq(p2.task, null, '恢复后按剩余时间完成睡眠');
   okAssert(p2.needs.hydration < hydBefore, `恢复后的睡眠仍持续消耗水分（${hydBefore.toFixed(2)} -> ${p2.needs.hydration.toFixed(2)}）`);
   near(p2.needs.energy, p.needs.energy, 1e-4, '恢复后与原房间同步睡眠，精力恢复一致');

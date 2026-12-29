@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {BRIDGE,heightAt} from '../shared/height.js';
 import {headingAt} from '../shared/mountain.js';
-import {createHiker, animateHiker} from './player.js';
 
 import {Batches, groundLight, ledge, pebble, rockColor, seededRand} from './landform.js';
 import {weatherSurface} from './alpine.js';
@@ -175,9 +174,9 @@ function sourceBed(site, ground, root, rim, liquid) {
 }
 
 const wood = 0x89603d;
-function siteModel(site, food) {
+function siteModel(site) {
   const root = new THREE.Group(), liquid = new THREE.Group(), rim = new THREE.Group();
-  root.name = 'resupply-' + (site.id || site.campId);
+  root.name = 'resupply-' + site.id;
   root.position.set(site.x,heightAt(site.x,site.z),site.z);
   root.rotation.y = site.id === 'w-brook' ? BRIDGE.angle : headingAt(site.s);
   root.add(liquid,rim);
@@ -217,24 +216,7 @@ function siteModel(site, food) {
   }
   const sign=new THREE.CanvasTexture(canvas);sign.colorSpace=THREE.SRGBColorSpace;
   board.material.color.set(0xffffff);board.material.map=sign;
-  if(food) {
-    box(root,0x493a2d,0,.094,0,.517,.25,.312);
-    for (const side of [-1,1]) {
-      const post = .254*side;
-      for (let i=0;i<3;i++) box(root,i===1 ? wood : 0x735033,0,.034+i*.084,side*.16,.53,.079,.024);
-      for (const end of [-1,1]) {
-        const height = .292-ground(post,end*.161);
-        box(root,0x544733,post,.278-height/2,end*.161,.05,height,.05);
-      }
-      box(root,wood,post,.138,0,.038,.268,.324);
-    }
-    box(root,0x53412d,0,.226,0,.48,.023,.29);
-    for (let i=0;i<3;i++) {
-      const pack=box(liquid,0xc69656,(i-1)*.145,.277,0,.13,.08,.19);
-      box(pack,0x826242,0,0,0,.011,.083,.193);
-      box(pack,0xeacc9e,0,0,0,.132,.086,.01);
-    }
-  } else if(site.form==='well' || site.form==='barrel') {
+  if(site.form==='well' || site.form==='barrel') {
     const well=site.form==='well',r=well ? .42 : .31,h=well ? .36 : .49;
     mesh(root,new THREE.CylinderGeometry(r-.02,r-.02,.06,24),0x3d342a,0,.035,0);
     const rows=well?3:1, count=well?12:16;
@@ -264,14 +246,13 @@ function siteModel(site, food) {
   } else {
     sourceBed(site,ground,root,rim,liquid);
   }
-  return {root,liquid,rim,sign,ground,paintSign};
+  return {root,liquid,rim,sign,paintSign};
 }
 
-// Load only nearby props. Per-player stock comes from the authoritative snapshot.
-export function resupplyView(scene,disposeHiker) {
+// Load only nearby water sources. The snapshot tracks water left for each player.
+export function resupplyView(scene) {
   const active=new Map();
   function remove(id,model) {
-    if(model.hiker)disposeHiker(model.hiker);
     model.sign.dispose();
     model.root.traverse(o=>{
       if(o.isInstancedMesh)o.dispose();
@@ -280,41 +261,31 @@ export function resupplyView(scene,disposeHiker) {
     });
     scene.remove(model.root);active.delete(id);
   }
-  function update(waters,camps,focus,dt) {
-    for(const model of active.values())model.seen=false;
-    function visit(site,food) {
-      if(Math.hypot(site.x-focus.x,site.z-focus.z)>65)return;
-      const id=site.id || site.campId;
-      let model=active.get(id);
-      if(!model){
-        model=siteModel(site,food);active.set(id,model);scene.add(model.root);
-        if(food && site.keeper){
-          const h=model.hiker=createHiker('#d58942','值守 · 箱旁领粮','light');
-          h.tag.scale.set(.68,.15,1);
-          h.root.position.set(-.72,model.ground(-.72,.36),.36);
-          model.root.localToWorld(h.root.position);
-          h.root.rotation.y=model.root.rotation.y+1.9;scene.add(h.root);
-        }
+  function update(waters, focus) {
+    for (const model of active.values()) model.seen = false;
+    for (const site of waters) {
+      if (Math.hypot(site.x-focus.x, site.z-focus.z) > 65) continue;
+      let model = active.get(site.id);
+      if (!model) {
+        model = siteModel(site);
+        active.set(site.id, model);
+        scene.add(model.root);
       }
-      model.seen=true;
-      const remaining=food?site.remaining:site.remainingHalf;
-      const label=site.dry?'枯 竭':!remaining?(food?'领 完':'取 尽'):food?'干 粮':site.kind==='snow'?'融 雪':'取 水';
-      if(model.label!==label){
-        model.label=label;
-        model.paintSign(label,remaining?(food?'#824826':'#20555e'):'#514b42');
+      model.seen = true;
+      const remaining = site.remainingHalf;
+      const label = site.dry ? '枯 竭' : !remaining ? '取 尽' : site.kind === 'snow' ? '融 雪' : '取 水';
+      if (model.label !== label) {
+        model.label = label;
+        model.paintSign(label, remaining ? '#20555e' : '#514b42');
       }
-      model.liquid.visible=remaining>0;
-      if(food)for(const [i,parcel] of model.liquid.children.entries())parcel.visible=i<remaining;
+      model.liquid.visible = remaining > 0;
       if(['barrel','well','trough'].includes(site.form))model.liquid.position.y=-.12*(1-remaining/site.capacityHalf);
       // A pale mineral edge remains in a naturally dry spring.
       if(model.dry!==!!site.dry){
         model.dry=!!site.dry;
         if(site.form!=='snow')for(const rock of model.rim.children)rock.material.color.set(site.dry?0xffdeb0:0xffffff);
       }
-      if(model.hiker)animateHiker(model.hiker,dt,0,0,0);
     }
-    for(const w of waters)visit(w,false);
-    for(const c of camps)visit(c,true);
     for(const [id,model] of active)if(!model.seen)remove(id,model);
   }
   return {update};

@@ -2,6 +2,7 @@
 // 优先热升级为 /art/fp-viewmodel.glb 的 Blender PBR 高精度模型（褶皱冲锋衣、魔术贴袖口、
 // 左腕海拔表、三节分指防风手套、软木三节登山杖、保温壶、铝箔干粮袋），首帧保留轻量几何兜底。
 import * as THREE from 'three';
+import { gaitRate } from '/shared/gait.js';
 import { preloadFpViewmodel, isFpViewmodelReady, onFpViewmodelReady, cloneFpPart, createGrip, createSupplyHand } from './fp-assets.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -459,13 +460,12 @@ export function createOutdoorFpRig(camera) {
     const reduced = !!ctx.reducedMotion;
     const speed = Math.max(0, Number(ctx.speed) || 0);
     const moving = speed > 0.08;
-    const targetWalk = moving ? clamp(speed / 4.2, 0.25, 1.35) : 0;
+    const targetWalk = moving ? clamp(speed / 5.2, 0.25, ctx.sprinting ? 1.1 : 0.78) : 0;
     walkMix = THREE.MathUtils.damp(walkMix, targetWalk, 8, dt);
     if (Number.isFinite(ctx.gaitPhase)) {
       phase = ctx.gaitPhase - Math.PI/2;
     } else if (moving) {
-      const rate = clamp(speed * 1.45 + 2.2, 2.5, 11.5);
-      phase += dt * rate;
+      phase += dt * gaitRate(speed, ctx.sprinting ? 1 : 0);
     }
     workTime += Math.max(0, Math.min(0.1, Number(dt) || 0));
 

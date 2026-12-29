@@ -74,8 +74,11 @@ try {
   await a.keyboard.press('v');
   await a.waitForFunction(() => gameTest.localActor.steady);
   if (await a.evaluate(() => gameTest.state.weatherPhase !== 'storm')) {
+    // 窄屏通过「更多」切换天气，再回桌面检查预警和帐篷操作。
+    await a.setViewportSize({width:900,height:720});
     if (!await a.isVisible('#weatherBtn')) await a.click('#moreBtn');
     await a.click('#weatherBtn');
+    await a.setViewportSize({width:1440,height:900});
   }
   await a.waitForFunction(() => /降水约剩 \d+ 秒/.test(document.querySelector('#weatherBanner').innerText));
   await a.screenshot({ path: out + '/hud.png' });
@@ -91,7 +94,7 @@ try {
   await a.click('#offlineSleepFFBtn');
   await a.waitForFunction(() => !gameTest.run.task);
   assert.equal((await saved(a)).task, null);
-  assert.ok((await saved(a)).activitySec > 45);
+  assert.ok((await saved(a)).activitySec >= 60);
   await camp(a, 'leave');
   await a.waitForFunction(() => !gameTest.run.tentId);
   for (let i = 0; i < 10; i++) {

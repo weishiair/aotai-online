@@ -18,7 +18,7 @@ export function renderItinerary(canvas, mode) {
   panel.querySelector('[data-day]').textContent = '1 天约 ' + mode.dayLen/60 + ' 分钟';
   panel.querySelector('[data-tip]').textContent = mode.id === 'roam'
     ? '沿旗行进，途中可以随时停下观景。'
-    : mode.id === 'extreme' ? '营地无补给，出发前检查保暖和燃气。' : '高处入夜冷，预留煮食和下山的饮水。';
+    : mode.id === 'extreme' ? '带足全程口粮，检查保暖装备和燃气。' : '高处入夜冷，预留煮食和下山的饮水。';
   if (canvas.dataset.drawn) return;
   const { ao, saddle, lake, summit, exit } = byId;
   panel.querySelector('[data-down]').textContent = km(exit.s - summit.s) + ' km';

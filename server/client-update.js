@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 
 const CACHE_TTL_MS = 5000;
 const SKIP_NAMES = new Set(['node_modules', '__pycache__']);
-const NO_GZIP_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.zip', '.gz', '.br', '.woff2']);
+const NO_GZIP_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.zip', '.gz', '.br', '.woff2', '.mp3']);
 
 function sha256File(filePath) {
   const data = fs.readFileSync(filePath);

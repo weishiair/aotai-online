@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { buildTrailTent } from './fabric.js';
 import { isHikerModelReady, makeOutfit } from './outfit.js';
 import { BALANCE_WARNING, FALL_SECONDS } from '/shared/movement.js';
-import { gaitSpan, stanceFraction, gaitPhaseRate, gaitLegProfile, gaitContact } from '/shared/gait.js';
+import { gaitSpan, stanceFraction, trekStance, gaitRate, gaitPhaseRate, gaitLegProfile, gaitGroundLimit } from '/shared/gait.js';
 import { updateRagdoll, resetRagdoll } from './ragdoll.js';
 import { groundY } from './relief.js';
 import { makeTextSprite } from './sprites.js';
@@ -137,9 +137,9 @@ export function createHiker(color, name, loadout = 'balanced') {
     ...outfit, root, tag, name, color, loadout, phase: 0, stride: 0,
     windPhase: Math.random()*Math.PI*2, breathPhase: Math.random()*Math.PI*2,
     bubble: null, flight: 0, landing: 0, drive: 0, balancePhase: 0, balanceSway: 0,
-    runMix: 0, stance: stanceFraction(), span: .36, plantSpan: .36, exhaustMix: 0,
+    runMix: 0, stance: stanceFraction(), span: .36, exhaustMix: 0,
     footAnchors: [null, null],
-    gaitPrevYaw: 0, gaitPrevSlope: 0, gaitPrevX: 0, gaitPrevZ: 0,
+    gaitPrevYaw: null, gaitPrevSlope: 0, gaitPrevX: 0, gaitPrevZ: 0,
     snap: false,
     ragdoll: null, prone: false, turnBank: 0, turnLook: 0,
   };
@@ -148,6 +148,8 @@ export function createHiker(color, name, loadout = 'balanced') {
 const clamp = THREE.MathUtils.clamp;
 const damp = THREE.MathUtils.damp;
 const hand = new THREE.Vector3();
+const poleDirection = new THREE.Vector3();
+const poleParent = new THREE.Quaternion();
 
 const hipOrigin = new THREE.Vector3();
 const legAngles = new THREE.Euler();
@@ -171,17 +173,19 @@ function stepLeg(body, target, hipDrop) {
 
 // 杖柄与手套同一骨骼。根据手腕高度和坡面估算支撑点，前摆时自然抬尖、撑地时顺势后推。
 function plantPole(arm, hiker, swing, lift, climb = 0, descent = 0) {
-  const { stick, shoulder, elbow, side } = arm;
-  const { root, upper } = hiker;
+  const { stick, side } = arm;
+  const { root, body } = hiker;
   stick.getWorldPosition(hand);
-  const angle = 0.16 + 0.34 * swing + climb * 0.12 - descent * 0.16;
-  stick.rotation.x = angle - upper.rotation.x - shoulder.rotation.x - elbow.rotation.x;
-  stick.rotation.z = side * (0.09 + 0.04 * descent) - shoulder.rotation.z;
-  const unit=hiker.body.scale.y;
-  const x = hand.x - Math.sin(root.rotation.y)*Math.sin(angle)*unit;
-  const z = hand.z - Math.cos(root.rotation.y)*Math.sin(angle)*unit;
-  const length = (hand.y - (hiker.flatGround ? 0 : (hiker.surface || groundY)(x,z)) - lift*unit) / Math.cos(angle);
-  stick.scale.y = clamp(length / (1.166*unit), .80, 1.24);
+  const angle = .22 + .23 * swing + climb * .12 - descent * .16;
+  stick.rotation.set(angle, root.rotation.y, side * (.09 + .04 * descent), 'YXZ');
+  poleDirection.set(0, -1, 0).applyQuaternion(stick.quaternion);
+  stick.quaternion.premultiply(stick.parent.getWorldQuaternion(poleParent).invert());
+  const unit = body.scale.y * root.scale.y;
+  const x = hand.x + poleDirection.x * 1.166 * unit;
+  const z = hand.z + poleDirection.z * 1.166 * unit;
+  const ground = hiker.flatGround ? 0 : (hiker.surface || groundY)(x,z);
+  const length = (hand.y - ground - lift * unit) / -poleDirection.y;
+  stick.scale.y = clamp(length / (1.166 * unit), .80, 1.24);
 }
 
 // 在胸腔局部空间解两段手臂，嘴部随头颈动作移动。腕关节只转动手套和道具。
@@ -293,7 +297,9 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   else if (hiker.prone) resetPose(hiker);
   const {body, upper, headGroup, root, bag, arms, legs, ribbon} = hiker;
   const moving = speed > .04 && !hiker.sliding;
-  hiker.stride = damp(hiker.stride, moving ? 1 : 0, 12, dt);
+  // 起步和收步时平滑加减速，避免松键首帧双腿突然并拢。
+  hiker.stride = clamp(hiker.stride + dt * (moving ? 4 : -3.5), 0, 1);
+  const walkMix = THREE.MathUtils.smoothstep(hiker.stride, 0, 1);
   const load = clamp(((hiker.massKg ?? (hiker.loadout==='heavy' ? 22 : 12)) - 9)/15,0,1);
   const exhausted = !!hiker.exhausted || !!hiker.lock;
   hiker.exhaustMix = damp(hiker.exhaustMix || 0, exhausted ? 1 : 0, 6, dt);
@@ -309,42 +315,40 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const air = hiker.flight;
   const absorb = Math.sin(Math.PI*(1-hiker.landing)) * hiker.landing * (1-air);
 
-  // Continuous walk → brisk trek → loaded jog → roam sprint transition.
-  const sprintTarget = hiker.sprinting ? 1 : 0;
-  const speedRun = clamp((speed - 4.6) / 2.8, 0, 1);
-  const runTarget = Math.max(sprintTarget, speedRun * speedRun * (3 - 2 * speedRun));
+  // 沉浸自动变步只影响姿态，不能触发主动冲刺的体力消耗。
+  const jog = hiker.trek ? THREE.MathUtils.smoothstep(speed, .35, .9) : 0;
+  const runTarget = cautious ? 0 : hiker.sprinting ? 1 : jog;
   hiker.runMix = damp(hiker.runMix || 0, runTarget, 5.5, dt);
   const run = hiker.runMix;
   // 落脚距离用世界比例，骨盆偏移用父节点比例。
   const scale = body.scale.y * root.scale.y;
   const grade = clamp(slope, -.5, .5);
-  let phaseStep = 0;
+  let lockFeet = false;
   if (moving && !airborne) {
-    const naturalStance = stanceFraction(run);
-    const span = gaitSpan(speed, { runMix: run, exhausted, cautious }) * (1 - .6 * Math.abs(grade));
-    const contact = gaitContact(speed, span, naturalStance, scale);
-    hiker.span = span;
-    hiker.stance = contact.stance;
-    hiker.plantSpan = contact.plantSpan;
-    phaseStep = dt * gaitPhaseRate(speed, span, naturalStance, scale);
-    hiker.phase += phaseStep;
+    const span = gaitSpan(speed, { runMix: run, exhausted, cautious });
+    hiker.span = (hiker.trek ? THREE.MathUtils.lerp(span, .495, run) : span) * (1 - .6 * Math.abs(grade));
+    const cap = gaitRate(speed, run);
+    hiker.stance = hiker.trek ? trekStance(speed, run, hiker.span, scale, cap) : stanceFraction(run);
+    const rate = gaitPhaseRate(speed, hiker.span, hiker.stance, scale, cap);
+    // 只有腿长能覆盖这段路程时才锁定世界坐标。加速的场景按步相回摆，
+    // 保留完整的承重期，避免起步或变速时积累超出腿长的位移。
+    lockFeet = walkMix === 1 && speed <= gaitGroundLimit(hiker.span, hiker.stance, scale, rate) + 1e-6;
+    hiker.phase += dt * rate;
   }
-  const { phase, span, stance, plantSpan } = hiker;
-  const stride = hiker.stride * (1 - air);
+  const { phase, span, stance } = hiker;
+  const stride = walkMix * (1 - air);
   hiker.breathPhase = (hiker.breathPhase || 0) + dt * (1.35 + stride * .35 - ex * .45);
   const breath = Math.sin(hiker.breathPhase);
-  const idle = (1 - hiker.stride) * (1 - air) * reduced;
-  const running = sprintTarget > 0.5 || speed > 6.2;
-  hiker.drive = damp(hiker.drive, moving && running && !cautious && !airborne ? 1 : 0, 12, dt);
-  const driveRun = hiker.drive;
+  const idle = (1 - walkMix) * (1 - air) * reduced;
+  hiker.drive = damp(hiker.drive, moving && !airborne ? runTarget : 0, 12, dt);
 
-  const profiles = legs.map(leg => gaitLegProfile(phase, leg.side, span, stance, plantSpan, phaseStep));
-  // 骨盆和手臂按整步摆动，短暂的承重阶段只影响腿，避免上身随脚猛转。
+  const profiles = legs.map(leg => gaitLegProfile(phase, leg.side, span, stance));
+  // 支撑中点重心移向承重脚，交接时屈膝下沉。
   const beat = phase - Math.PI * stance;
-  const swing = Math.sin(beat);
-  const legNorm = legs.map(leg => -leg.side * swing);
-  const swingSq = legNorm[0] ** 2 * stride;
-  const limp = hiker.injured ? Math.max(0, legNorm[0]) * stride : 0;
+  const weightShift = Math.cos(beat) * stride * reduced;
+  const swing = -Math.sin(beat);
+  const compression = swing ** 2 * stride;
+  const limp = hiker.injured ? Math.max(0, swing) * stride : 0;
   const descent = clamp(-slope, 0, 1.5);
   const climb = clamp(slope, 0, .85);
   const gust = .28 + windMix * 1.15 + stride * .5;
@@ -385,31 +389,31 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   hiker.turnLook = damp(hiker.turnLook || 0, moving && !airborne ? clamp(yawRate * 0.085, -0.24, 0.24) * reduced : 0, 8, dt);
 
   // 真实骨盆运动链：双峰步态起伏 + 骨盆水平微转 + 承重侧微倾 + 转弯向心侧倾
-  const pelvicYaw = -legNorm[0] * (0.075 + 0.035 * run) * stride * reduced;
-  const pelvicRoll = legNorm[0] * (0.032 + 0.018 * run) * stride * reduced;
-  const doubleBounce = -Math.cos(beat * 2) * (0.018 + 0.016 * run) * stride * reduced;
+  const pelvicYaw = -swing * (.095 + .035 * run) * stride * reduced;
+  const pelvicRoll = weightShift * (.038 + .012 * run);
   body.rotation.set(0, pelvicYaw, -hiker.turnBank * 0.55 + pelvicRoll);
 
   // 胸腔与骨盆反相扭转（Counter-Rotation），肩线在单脚承重时自动找平
   const coldHunch = shiverAmt * (.075 + .03 * (1 - stride));
   const upperPitchTarget = lean + stride * (.065 + climb * .34 + run * .13 - descent * .15)
-    + windMix * .068 + dip + air * .09 + cm * .46 + coldHunch + (itemPose?.upperX || 0) + ex * .035 * breath;
+    + windMix * .068 + dip + air * .09 + cm * .46 + coldHunch + (itemPose?.upperX || 0) + ex * .035 * breath
+    + (.035 + .025 * load) * compression * reduced + idle * .012 * breath;
   upper.rotation.x = damp(upper.rotation.x, upperPitchTarget, 12, dt);
-  const upperYawTarget = (0.145 + 0.065 * run) * legNorm[0] * stride * reduced
+  const upperYawTarget = (.20 + .065 * run - .035 * load) * Math.cos(phase + .13) * stride * reduced + hiker.turnLook * .45
     + idle * 0.024 * Math.sin(hiker.breathPhase * 0.42) + shiverWave * 0.06 + (itemPose?.upperY || 0);
   upper.rotation.y = damp(upper.rotation.y, upperYawTarget, 12, dt);
-  const upperRollTarget = hiker.balanceSway * .34 + limp * .15 - pelvicRoll * 0.85
+  const upperRollTarget = hiker.balanceSway * .34 + limp * .15 - pelvicRoll * 1.55
     - hiker.turnBank * 0.45 + idle * .012 * Math.sin(hiker.breathPhase * .5 + .8) + shiverWave * .05;
   upper.rotation.z = damp(upper.rotation.z, upperRollTarget, 12, dt);
   upper.position.y = 1.035 + ((.008 + tired * .015) * Math.sin(wind * .64) + ((hiker.wet || 0) * .009 + shiverAmt * .008) * Math.sin(wind * 5)) * reduced
     + idle * .014 * breath + ex * (.016 * breath + .007 * Math.sin(wind * 3.1)) + shiverWave * .012;
-  body.position.x = -.046 * legNorm[0] * stride * body.scale.y * reduced;
-  let hipOffset = -.016 + doubleBounce - limp * .08 - (hiker.sliding ? .22 : 0) - dip - Math.max(cm, itemCrouch) * .24
-    - (cautious ? .052 : 0) * stride - (.050 + run * .026) * swingSq - Math.abs(grade) * .13 * stride + idle * .005 * breath
+  body.position.x = (.085 * weightShift + idle * .022 * Math.sin(hiker.breathPhase * .5)) * body.scale.y;
+  let hipOffset = -.016 - .023 * stride - limp * .08 - (hiker.sliding ? .22 : 0) - dip - Math.max(cm, itemCrouch) * .24
+    - (cautious ? .052 : 0) * stride - (.066 + run * .04) * compression - Math.abs(grade) * .13 * stride + idle * .005 * breath
     - ex * (.055 + .008 * (0.5 - 0.5 * breath));
 
   // 背包滞后于躯干转动与上下步态起伏，重装惯性沉稳。
-  bag.rotation.z = damp(bag.rotation.z, -(.044 - .020 * load) * legNorm[0] * stride * reduced + hiker.turnBank * 0.3, 8, dt);
+  bag.rotation.z = damp(bag.rotation.z, -(.044 - .020 * load) * swing * stride * reduced + hiker.turnBank * 0.3, 8, dt);
   bag.rotation.x = damp(bag.rotation.x, -.040 + (0.044 + 0.024 * run) * Math.sin(2 * phase) * stride * reduced - dip * .7, 10, dt);
   ribbon.forEach((seg, i) => {
     seg.rotation.z = (i ? -.06 : -.18 - gust * .14) + Math.cos(wind * .79 - i * .65) * .145;
@@ -417,21 +421,25 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   });
 
   const slopeJump = Math.abs(slope - (hiker.gaitPrevSlope ?? slope));
-  const rootJump = Math.hypot(root.position.x - (hiker.gaitPrevX ?? root.position.x), root.position.z - (hiker.gaitPrevZ ?? root.position.z));
+  const moveX = root.position.x - hiker.gaitPrevX, moveZ = root.position.z - hiker.gaitPrevZ;
+  const rootJump = Math.hypot(moveX, moveZ);
   const snap = !!hiker.snap;
   hiker.snap = false;
-  const releaseAnchors = !moving || airborne || air >= .05 || yawDelta > .12 || slopeJump > .28 || rootJump > 2.5 || snap;
+  const releaseAnchors = !lockFeet || airborne || air >= .05 || yawDelta > .12 || slopeJump > .28 || rootJump > 2.5 || snap;
   hiker.gaitPrevYaw = yaw; hiker.gaitPrevSlope = slope; hiker.gaitPrevX = root.position.x; hiker.gaitPrevZ = root.position.z;
   const surface = hiker.surface || groundY;
   // Blender 靴底的齿块和轻量模型鞋底相对踝关节的高度略有差别。
-  const soleDepth = isHikerModelReady() ? .126 : .129;
-  const liftHeight = (0.145 + 0.115 * climb + 0.135 * run + 0.035 * load) * (1 - ex * .50) * stride;
+  const detailedBoot = isHikerModelReady();
+  const soleDepth = detailedBoot ? .126 : .129;
+  const toe = detailedBoot ? .215 : .255;
+  const heel = detailedBoot ? -.09 : -.127;
+  const liftHeight = (.115 + .15 * climb + .165 * run + .025 * load) * (1 - ex * .50) * stride;
   const legData = [];
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i], s = leg.side, pr = profiles[i];
     // 坡上缩步，落点向高处偏移，避免后脚够不到坡面时把骨盆猛地拽低。
     let reach = (pr.reach + grade * .24) * stride;
-    let lateral = s * (.162 + .085 * (1 - hiker.stride) * (1 - air));
+    let lateral = s * (.15 + .097 * (1 - walkMix) * (1 - air) + .025 * pr.lift * stride);
     let fx = root.position.x + (sin * reach + cos * lateral) * scale;
     let fz = root.position.z + (cos * reach - sin * lateral) * scale;
     const planted = pr.stance && !releaseAnchors;
@@ -455,11 +463,18 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
     const terrain = hiker.flatGround ? 0 : clamp((surface(fx, fz) - root.position.y) / scale, -.19, .25);
     const pitch = hiker.flatGround ? 0 : (surface(fx + dx, fz + dz) - surface(fx - dx, fz - dz)) / .32;
     const footTilt = clamp(-Math.atan(pitch), -.49, .49);
-    // 承重时鞋底贴合坡面，离地后再滚动脚踝，给鞋尖留出空间。
-    const roll = pr.stance ? 0 : (.08 - .22 * pr.reach / span) * Math.sin(Math.PI * pr.phaseT) * stride * reduced;
+    // 脚跟先落，承重时踩平，后脚从鞋尖蹬离地面。
+    const t = pr.phaseT;
+    const roll = stride * reduced * (pr.stance
+      ? .30 * THREE.MathUtils.smoothstep(t, .72, 1) - .12 * (1 - THREE.MathUtils.smoothstep(t, 0, .18))
+      : .30 - .42 * pr.swing + .18 * Math.sin(2 * Math.PI * t));
     const tilt = (footTilt + roll) * (1 - air) + air * (.25 - .18 * s);
-    const settle = moving ? 0 : Math.abs(pr.reach) * stride * (1 - stride) * .7;
-    const lift = pr.lift * liftHeight + Math.max(.25 * roll, -.125 * roll) + settle;
+    const pivot = roll > 0 ? toe : heel;
+    // 以坡面切线为基准绕触地点转动，鞋尖在上坡蹬地时也贴住地面。
+    const rise = pivot * Math.sin(roll) + soleDepth * (Math.cos(roll) - 1);
+    const advance = pivot * (1 - Math.cos(roll)) + soleDepth * Math.sin(roll);
+    const lift = pr.lift * liftHeight + rise * Math.cos(footTilt) - advance * Math.sin(footTilt);
+    reach += advance * Math.cos(footTilt) + rise * Math.sin(footTilt);
     hipOrigin.copy(leg.hip.position).applyQuaternion(body.quaternion);
     reach -= hipOrigin.z;
     lateral -= hipOrigin.x + body.position.x / body.scale.y;
@@ -469,11 +484,7 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
     const requiredDrop = Math.max(0, baseHeight - maxHeight);
     legData.push({ leg, reach, lateral, tilt, twist: footYaw - yaw, baseHeight, requiredDrop });
   }
-  // 短触地时提前屈膝，避免一两帧内因腿伸到极限造成上下跳动。
-  const supportHeight = Math.sqrt(.9 ** 2 - plantSpan ** 2);
-  const anticipate = (1 - THREE.MathUtils.smoothstep(stance, .1, .4)) * Math.cos(beat) ** 2;
-  const preDrop = (.91 + hipOffset - supportHeight) * anticipate * stride;
-  const hipDrop = Math.min(.24, Math.max(preDrop, ...legData.map(d => d.requiredDrop)));
+  const hipDrop = Math.min(.24, Math.max(...legData.map(d => d.requiredDrop)));
   hipOffset -= hipDrop;
   body.position.y = hipOffset * body.scale.y;
   if (headGroup) {
@@ -488,10 +499,10 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
   const armBalance = hiker.reducedMotion ? 0 : (hiker.imbalance || 0);
   for (let i = 0; i < arms.length; i++) {
     const arm = arms[i], s = arm.side;
-    const armNorm = legNorm[i] ?? legNorm[0];
-    // 落杖前腕略滞后，蹬地时收肘，避免手脚同相摆动。
-    const drive = THREE.MathUtils.damp(arm.drive ?? 0, armNorm * stride, 18, dt);
+    // 肩先带动上臂，肘和杖略滞后。对侧脚落地时手在前方，随后向后推杖。
+    const drive = damp(arm.drive ?? 0, s * Math.cos(phase + .18) * stride, 18, dt);
     arm.drive = drive;
+    arm.follow = damp(arm.follow ?? 0, drive, 15, dt);
     const itemArm = itemPose ? (s < 0 ? itemPose.right : itemPose.left) : null;
     const itemHidePole = itemPose ? (s < 0 ? itemPose.hideRightPole : itemPose.hideLeftPole) : false;
     const pole = hiker.hasPoles !== false && cm < 0.35 && !(s > 0 && waveMix > 0.25) && !itemHidePole;
@@ -508,15 +519,15 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
       arm.shoulder.rotation.x = -.78 * cm + work - upper.rotation.x * .35;
       arm.elbow.rotation.x = -.62 * cm - work * .6;
     } else {
-      const forwardSwing = clamp(-drive, 0, 1);  // >0 代表手臂向前挥动
-      const backSwing = clamp(drive, 0, 1);      // >0 代表手臂向后蹬摆
+      const forwardSwing = Math.max(0, -arm.follow);
+      const backSwing = Math.max(0, arm.follow);
       const idleSway = idle * 0.026 * Math.sin(hiker.breathPhase + s * 0.9);
       const baseSz = (0.145 + (pole ? 0.04 : 0) + descent * 0.08 - forwardSwing * 0.045 + armBalance * .86 + air * .46 + dip + shiverWave * .14 + ex * .05) * s;
-      const swingAmp = pole ? (cautious ? 0.30 : 0.44 + 0.14 * climb) : (cautious ? 0.34 : 0.56 + 0.34 * run);
+      const swingAmp = pole ? (cautious ? .28 : .39 + .10 * climb + .10 * run) : (cautious ? .27 : .38 + .36 * run);
       const baseSx = (pole ? (0.04 - 0.10 * climb - 0.08 * descent) : 0.03)
         + drive * swingAmp - upper.rotation.x * (pole ? 0.72 : 0.65) - air * .28 + ex * .06 + idleSway - shiverWave * .035;
       const baseEx = pole
-        ? (-.92 - .26 * backSwing + .14 * forwardSwing - 0.18 * climb - 0.14 * run - air * 0.18)
+        ? (-.87 + .22 * backSwing - .08 * forwardSwing - .18 * climb - .14 * run - air * .18)
         : (-0.22 - 0.34 * forwardSwing + 0.12 * backSwing - run * (0.48 + 0.32 * forwardSwing) - air * 0.22 - ex * 0.08 + shiverWave * .14);
       if (itemArm && itemPose.mix > 0.01) {
         const w = itemPose.mix;
@@ -532,13 +543,14 @@ export function animateHiker(hiker, dt, speed, slope = 0, windMix = 0.15, airbor
       }
     }
     if (pole) {
-      plantPole(arm, hiker, drive, Math.max(0, -armNorm) * stride * .16 + air * .65, climb, descent);
+      const recovery = Math.max(0, s * Math.sin(phase));
+      plantPole(arm, hiker, arm.follow, recovery ** 2 * stride * .16 + air * .65, climb, descent);
       arm.wrist.quaternion.copy(arm.stick.quaternion);
     } else if (s < 0 && itemPose && (itemPose.action === 'drink' || itemPose.action === 'eat')) {
       reachMouth(hiker, arm, itemPose);
       if (hiker.itemPropRig?.root.visible) arm.wrist.quaternion.copy(hiker.itemPropRig.root.quaternion);
     } else {
-      arm.wrist.rotation.set(.86, 0, 0);
+      arm.wrist.rotation.set(.86 + .16 * (drive - arm.follow), 0, 0);
     }
   }
 }

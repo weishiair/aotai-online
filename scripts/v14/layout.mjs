@@ -2,7 +2,7 @@
 // water and the station only for UI coverage, not as proof of completion.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {launch,open,start,viewAt,validate} from './browser.mjs';
+import {launch,open,start,viewAt,atCampSpring,validate} from './browser.mjs';
 const dir=process.env.OUT||'docs/tests/v14/layout';
 fs.mkdirSync(dir,{recursive:true});
 const browser=await launch();
@@ -107,7 +107,7 @@ try {
     await take('camp',['campDialogClose']);
     await press('#campDialogClose');
     await viewAt(tab,'camp2900',0);
-    await tab.waitForSelector('#rescueBar');
+    await atCampSpring(tab);
     await take('prompt',hud);
     await viewAt(tab,'exit',-9);
     await tab.evaluate(async()=>{

@@ -51,7 +51,7 @@ export const ITEM_FAIL_CONDITIONS = {
   shell: '失效条件：只能减缓风雪浸湿，不能替代睡袋或帐篷的睡眠保暖。',
   down: '失效条件：潮湿时保暖效果下降。',
   poles: '失效条件：耐久归零后失效，不再降低失衡积累。',
-  stove: '失效条件：没有燃气（每罐 4 格）时无法煮食、融雪或烘干。',
+  stove: '失效条件：没有燃气（每罐 4 格）时无法取暖、煮食、融雪或烘干。',
   fuel: '失效条件：燃气耗尽后空罐仍计 300 g，可丢弃；没有炉具时无法点火。',
   food: '失效条件：没有炉具只能干吃（+35 饱腹）；饱腹已满时进食会浪费。',
   water: '失效条件：每次饮用消耗半份；喝完后空瓶仍计重，可在水源再次接水。',
@@ -129,7 +129,7 @@ function itemUnitText(item) {
 }
 
 /** 同槽对比文案：同类差值（价格/克重）+ 相对效果 + 失效条件。 */
-export function itemCompareText(id) {
+export function itemCompareText(id, mode = 'trek') {
   const item = ITEMS[id];
   if (!item) return '';
   const altId = ITEM_ORDER.find((o) => o !== id && ITEMS[o].slot === item.slot && !ITEMS[o].stackable);
@@ -142,7 +142,10 @@ export function itemCompareText(id) {
   } else {
     text += '同槽唯一：没有可替换的同槽装备。';
   }
-  if (ITEM_FAIL_CONDITIONS[id]) text += ITEM_FAIL_CONDITIONS[id];
+  const rules = MODES[mode];
+  if (id === 'lamp' && rules?.lampHours) text += `晴天满电约可用 ${rules.lampHours} 个游戏小时，风雪中损耗加快一半。按 H 开关，进帐可维修。`;
+  else if (id === 'tent' && rules?.tentWear) text += `暴露强风下每 30 秒约损耗 ${(15 * rules.tentWear).toFixed(1)} 点耐久，耐久归零后失去遮蔽。`;
+  else if (ITEM_FAIL_CONDITIONS[id]) text += ITEM_FAIL_CONDITIONS[id];
   return text;
 }
 
@@ -212,12 +215,14 @@ export function cartTotals(cart, modeId = 'trek') {
   const stove = !!derived.stove;
   const cookCapacity = stove ? Math.min(foodMeals, Math.floor(fuelUnits / COOK_FUEL_UNITS)) : 0;
 
-  // 预计续航：初始 100 饱腹/水分 + 自带食水，按常规行走每游戏日 65 饱腹 / 90 水分估算。
+  // 预计续航：初始 100 饱腹/水分 + 自带食水，按各模式平路日耗估算，上坡、负重和停留会改变实际消耗。
+  const foodDrain = modeDef.walkingFood ?? DAY_SATIETY_DRAIN;
+  const waterDrain = modeDef.walkingWater ?? DAY_HYDRATION_DRAIN;
   // 煮食每份 +45 饱腹（比干吃多 10），受炉具与燃气格数限制。
-  const foodDaysDry = (100 + foodMeals * FOOD_DRY_SATIETY) / DAY_SATIETY_DRAIN;
-  const foodDaysCooked = (100 + (foodMeals - cookCapacity) * FOOD_DRY_SATIETY + cookCapacity * FOOD_COOKED_SATIETY) / DAY_SATIETY_DRAIN;
+  const foodDaysDry = (100 + foodMeals * FOOD_DRY_SATIETY) / foodDrain;
+  const foodDaysCooked = (100 + (foodMeals - cookCapacity) * FOOD_DRY_SATIETY + cookCapacity * FOOD_COOKED_SATIETY) / foodDrain;
   const foodDays = round1(cookCapacity > 0 ? foodDaysCooked : foodDaysDry);
-  const waterDays = round1((100 + waterServings * DRINK_HYDRATION) / DAY_HYDRATION_DRAIN);
+  const waterDays = round1((100 + waterServings * DRINK_HYDRATION) / waterDrain);
   const days = Math.min(foodDays, waterDays);
   const bottleneck = foodDays < waterDays ? 'food' : waterDays < foodDays ? 'water' : 'even';
 
@@ -268,15 +273,15 @@ function buildRisks({ mode, has, hasTent, hasBag, foodDays, waterDays, tier, mas
   if (!hasBag) add('missing-bag', missingLevel, '缺睡袋', '未选睡袋：夜间睡眠恢复明显下降，低温时更危险。');
   if (!has('water')) add('missing-water', missingLevel, '缺饮用水', '未选饮用水：初始水分耗尽后会持续损血，请规划沿途水源。');
   else if (waterDays < 2.5) add('low-water', 'warn', '饮用水偏少', `饮用水约可支撑 ${waterDays} 游戏日（含初始水分），沿途需补水、融雪或依赖营地水源。`);
-  if (!has('food')) add('missing-food', missingLevel, '缺食物', '未选压缩食品：饱腹归零后会持续损血，营地不保底，途中也无法补购。');
-  else if (foodDays < 2.5) add('low-food', 'warn', '食物偏少', `食物约可支撑 ${foodDays} 游戏日（含初始饱腹），需留意沿途补给点。`);
+  if (!has('food')) add('missing-food', missingLevel, '缺食物', '未选压缩食品。途中无法补购，长时间饥饿会损失健康。');
+  else if (foodDays < 2.5) add('low-food', 'warn', '食物偏少', `食物约可支撑 ${foodDays} 游戏日（含初始饱腹），请为下山留足口粮。`);
   if (!has('lamp')) add('missing-lamp', missingLevel, '缺头灯', '未选头灯：夜间无法照明，夜行、找路与调查都更危险。');
   if (!has('kit')) add('missing-kit', lethal ? 'warn' : 'info', '缺急救包', '未选急救包：受伤或施救队友时没有可用的处理手段。');
 
   // 炉具与配件：炉具缺燃气 / 有气无炉 / 未选炉具。
-  if (has('stove') && !has('fuel')) add('stove-no-fuel', 'warn', '炉具缺燃气', '选了炉具但没有燃气罐：无法煮食、融雪或烘干。');
-  if (has('fuel') && !has('stove')) add('fuel-no-stove', 'warn', '燃气罐无炉具', '带了燃气罐但没有炉具：无法点火，不能煮食、融雪或烘干。');
-  if (!has('stove')) add('missing-stove', 'info', '未选炉具', '未选炉具：只能干吃压缩食品（+35 饱腹），无法煮食回温、融雪或烘干。');
+  if (has('stove') && !has('fuel')) add('stove-no-fuel', 'warn', '炉具缺燃气', '选了炉具但没有燃气罐：无法取暖、煮食、融雪或烘干。');
+  if (has('fuel') && !has('stove')) add('fuel-no-stove', 'warn', '燃气罐无炉具', '带了燃气罐但没有炉具：无法点火，不能取暖、煮食、融雪或烘干。');
+  if (!has('stove')) add('missing-stove', 'info', '未选炉具', '未选炉具：只能干吃压缩食品（+35 饱腹），无法取暖、煮食、融雪或烘干。');
   if (!has('sat') && mode === 'extreme') add('missing-sat', 'info', '未选卫星通信器', '极境没有卫星通信器：无法发起远程救援撤离，只能靠队友施救或自行下撤。');
   if (!has('poles') && !has('grip') && lethal) add('no-traction', 'info', '缺防滑与支撑', '未选登山杖与防滑套：失衡积累更高，暗冰路段更易滑倒。');
 
@@ -963,7 +968,7 @@ export class ShopView {
       + `<div class="shop-item-main">`
       + `<div class="shop-item-head"><h3 class="shop-item-name">${esc(item.name)}</h3><span class="shop-item-tag">${esc(cat ? cat.name : '')}</span><span class="shop-item-price-inline"><span class="price">¥${item.priceYuan}</span><span class="shop-item-mass">${massLabel}</span></span></div>`
       + `<p class="shop-item-desc">${esc(item.desc)}</p>${warn}`
-      + `<details class="shop-item-more"><summary>细节与对比 · ${esc(itemUnitText(item))}</summary><p class="shop-item-diff">${esc(itemCompareText(id))}</p></details>`
+      + `<details class="shop-item-more"><summary>细节与对比 · ${esc(itemUnitText(item))}</summary><p class="shop-item-diff">${esc(itemCompareText(id, this._mode))}</p></details>`
       + `</div>`
       + `<div class="shop-item-qty" role="group" aria-label="${esc(item.name)}数量">`
       + `<button type="button" class="qty-btn qty-minus" data-shop-action="dec" data-item-id="${esc(id)}" aria-label="减少${esc(item.name)}"${decDisabled ? ' disabled aria-disabled="true"' : ''}>−</button>`
@@ -1043,12 +1048,19 @@ export class ShopView {
     let verdictText;
     if (verdict === 'blocked') verdictText = `无法出发：${t.errors[0] || '采购清单未通过校验'}`;
     else if (verdict === 'warn') verdictText = this._adventureConfirmed ? `已确认冒险出发 · 仍有 ${dangerCount} 项高风险缺口` : `有 ${dangerCount} 项高风险缺口 · 可点背包核对或直接出发`;
-    else if (warnCount > 0) verdictText = `配置可用 · 有 ${warnCount} 项行前提醒`;
+    else if (t.mode === 'trek') {
+      const reminder = warnCount ? `有 ${warnCount} 项行前提醒` : '强风雪消耗更快';
+      verdictText = `口粮 ${t.foodMeals} 份 · 按晴天平路估算 · ${reminder}`;
+    } else if (warnCount > 0) verdictText = `配置可用 · 有 ${warnCount} 项行前提醒`;
     else verdictText = '配置完整，随时可出发';
     const bagBadge = this._el('bagCountBadge');
     const totalQty = (t.lines || []).reduce((acc, l) => acc + (num(l.qty) || 0), 0);
     if (bagBadge) {
       bagBadge.textContent = totalQty > 0 ? String(totalQty) : '';
+    }
+    const label = this._el('titlePackLabel');
+    if (label) {
+      label.textContent = t.mode === 'trek' ? `口粮 ${t.foodMeals} 份 · 风雪天多留余量` : '当前行囊';
     }
     const titlePack = this._el('titlePackSummary');
     if (titlePack) {

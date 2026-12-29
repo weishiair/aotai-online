@@ -1,4 +1,4 @@
-import { tempStageOf } from '../shared/needs.js';
+import { SOAKED_WETNESS, tempStageOf } from '../shared/needs.js';
 
 // 同时出现几种不适时，按顺序只说一句。
 const lines = {
@@ -32,7 +32,7 @@ function discomforts({ needs, injuries }) {
   if (needs.temp < 36.1) active.add('chill');
   if (stage >= 1) active.add('cold');
   if (stage >= 2) active.add('freezing');
-  if (needs.wet >= 0.5) active.add('wet');
+  if (needs.wet >= SOAKED_WETNESS) active.add('wet');
   return active;
 }
 

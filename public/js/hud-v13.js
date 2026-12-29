@@ -817,7 +817,8 @@ function renderArchive(archive, memorialized) {
 export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = false, climate = null } = {}) {
   if (!s) return;
   const n = s.needs || {};
-  const day = formatStamp(stamp(v13Day(mode,simSec)));
+  const clock = climate || s.front || mode;
+  const day = formatStamp(stamp(v13Day(clock,simSec)));
   const activity = ACTIVITY_LABEL[s.pit ? 'trapped' : s.task?.kind || s.activity] || '停留';
   const inj = (s.injuries || []).map((i) => `${injuryLabel(i.type)}${i.treated ? '(已稳定)' : '(未处理)'}`).join('、') || '无伤势';
   const lines = [
@@ -831,12 +832,9 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
   ];
   if ($('detail')) $('detail').textContent = lines.join('\n');
   if ($('campNote')) {
-    const supplies = (s.campSupplies || []).map(c => c.campName + '剩 ' + c.remaining + ' 份');
-    $('campNote').textContent = s.tent ? '帐内可睡眠、煮食、融雪、烘干、治疗与维修。睡眠期间的时间照常推进，帐篷破损或缺水会使你醒来。' :
-      supplies.length ? '应急干粮 · ' + supplies.join('，') + '。走到补给箱旁领取。' : '极境模式没有应急干粮，请为下山留足口粮。';
+    $('campNote').textContent = s.tent ? '帐内仍消耗食水。烤火提高体温，烘干降低湿冷。帐篷破损或缺水会使你醒来。' :
+      '扎营前可查看地形、帐温和帐篷损耗。记得为下山留足口粮。';
   }
-  const claim=$('campActions')?.querySelector('[data-jact="claim"]');
-  if (claim) claim.hidden = !s.campSupplies?.length;
   const wave=$('campActions')?.querySelector('[data-jact="wait"]');
   if (wave) wave.hidden = offline;
   if ($('tentActionsInJournal')) $('tentActionsInJournal').hidden = !s.tentId;
@@ -882,7 +880,7 @@ export function renderJournal(s, { remotes = [], mode, simSec = 0, offline = fal
     if (list.innerHTML !== html) list.innerHTML = html;
   }
   if ($('rescueLog')) {
-    $('rescueLog').innerHTML = (s.rescueLog || []).length ? s.rescueLog.map((x) => `<p>· ${formatStamp(stamp(v13Day(mode,x.atSim || 0)))} · ${esc(describeRescue(x))}</p>`).join('') : '<p class="journal-empty">尚无救援记录</p>';
+    $('rescueLog').innerHTML = (s.rescueLog || []).length ? s.rescueLog.map((x) => `<p>· ${formatStamp(stamp(v13Day(clock,x.atSim || 0)))} · ${esc(describeRescue(x))}</p>`).join('') : '<p class="journal-empty">尚无救援记录</p>';
   }
   if ($('invite')) {
     const inv = s.invite && Number.isFinite(s.invite.untilSim) && s.invite.untilSim > simSec ? s.invite : null;

@@ -10,7 +10,7 @@ import {
   damageItem, repairItem, transferItem, dropItem, qtyOf, countKind,
 } from './inventory.js';
 import {
-  freshBody, stepNeeds, eatDry, drinkWater, applyCooked, applyWarm, treatInjury, addInjury,
+  freshBody, stepNeeds, eatDry, drinkWater, applyCooked, tempStageOf, treatInjury, addInjury,
   downCause, reviveNeeds, restrictions, clamp, injuryLabel, STAGE_LABEL,
 } from './needs.js';
 import { MOBILITY, canRush, crossingStep } from './mobility.js';
@@ -19,11 +19,12 @@ import { v13Front, sampleV13, v13Day } from './weather.js';
 import { hazardPlan, currentHazards, applyHazards, freshHazardFlags } from './hazards.js';
 import {
   WATER_SOURCES, WATER_BY_ID, withinReach, waterOffer, waterView, waterIsDry, nearestWaterSources,
-  campSupplyList, STORY_NODE_BY_ID, STORY_NODES, STORIES, ENV_TRACES, narrativeNodes, nearNarrativeNode,
+  STORY_NODE_BY_ID, STORY_NODES, STORIES, ENV_TRACES, narrativeNodes, nearNarrativeNode,
   HAZARD_BY_KIND,
 } from './sites.js';
 import {
   evaluateCamp, terrainLabel, wearPerSecond, buildDuration, BUILD_SECONDS, taskDuration, taskPreview, sleepSimSeconds,
+  STOVE_TASKS, WARM_GAIN,
 } from './camp.js';
 import { recoveryPlan } from './stories.js';
 import { encounterSite, encounterYaw, readView } from './encounters.js';
@@ -48,7 +49,7 @@ const SAVE_FIELDS = [
   'weightTier', 'needs', 'injuries', 'warmUntilSim', 'protectionUntilSim', 'altitude', 'warningHold', 'trends',
   'activity', 'activitySince', 'lastCause', 'activitySec', 'startedSim', 'x', 'y', 'z', 'ry', 'mv', 'progress',
   'stats', 'tentId', 'team', 'invite', 'meeting', 'down', 'outcome', 'result', 'evac', 'task', 'linked',
-  'ropePartner', 'carryingId', 'carriedBy', 'assisted', 'helpUntilSim', 'helpText', 'journal', 'waterUsed', 'claims',
+  'ropePartner', 'carryingId', 'carriedBy', 'assisted', 'helpUntilSim', 'helpText', 'journal', 'waterUsed',
   'decisions', 'rescueLog', 'hazardFlags', 'altitudeEvents', 'lastMoveSim', 'lastSlope', 'stoveAccess', 'track',
   'sprintRest', 'nextJumpSim', 'noRecoveryUntil', 'lock',
   'lampOn', 'shoeDurability', 'lastFallSim', 'inStorm', 'lastSafe', 'lastSafeSim', 'routeTrace', 'maxRequest', 'offlineRemainSec', 'offlineSinceWall', 'warnedTent',
@@ -75,7 +76,7 @@ export function freshPlayerState(p, room) {
     down: null, outcome: null, result: null, evac: null, task: null, linked: null, ropePartner: null,
     carryingId: null, carriedBy: null, assistingId: null, assistingRun: null, assisted: false,
     helpUntilSim: 0, helpText: '', helpCallId: null, helpKind: 'wait', tempBeacon: null,
-    journal: { clues: [], reported: [], memorialized: [] }, waterUsed: {}, claims: {}, decisions: [], rescueLog: [],
+    journal: { clues: [], reported: [], memorialized: [] }, waterUsed: {}, decisions: [], rescueLog: [],
     sprintRest: false, nextJumpSim: 0, noRecoveryUntil: 0, lock: false,
     hazardFlags: freshHazardFlags(), altitudeEvents: [], lastMoveSim: -1e9, lastSlope: 0,
     stoveAccess: [], track: [], warnedTent: false, receipts: new Map(), maxRequest: 0, connected: true,
@@ -163,13 +164,12 @@ export function snapshot(p, room) {
     tempBeacon: p.tempBeacon && p.tempBeacon.untilSim > room.simSec ? plain(p.tempBeacon) : null,
     activeHelpCalls: room.activeHelpCallsFor(p),
     helpReplies: room.activeRepliesFor(p),
-    journal: plain(p.journal), waterUsed: plain(p.waterUsed), claims: plain(p.claims), decisions: plain(p.decisions),
+    journal: plain(p.journal), waterUsed: plain(p.waterUsed), decisions: plain(p.decisions),
     rescueLog: plain(p.rescueLog), altitudeEvents: plain(p.altitudeEvents), stoveAccess: plain(p.stoveAccess),
     stoves, hazardEffects: plain(p.hazardEffects ?? null),
     pit: p.hazardFlags?.pit ? plain(p.hazardFlags.pit) : null, hazards: plain(currentHazards(room, p)),
     weather: room.weatherAt(p), day: room.dayAt(), front: plain(room.front),
     waterSources: WATER_SOURCES.map((w) => waterView(w, room.seed, p.waterUsed[w.id] || 0)),
-    campSupplies: campSupplyList(room.mode).map((c) => ({ ...c, remaining: Math.max(0, c.qty - (p.claims[c.campIndex] || 0)) })),
     journalClues: plain(p.journal), cluesKnown: room.narrativeKnown(p), teammate: sameTeam ? brief(sameTeam, p, false) : null,
     ...(p.outcome ? { routeTrace: [...(p.routeTrace || []),[+p.x.toFixed(1),+p.z.toFixed(1)]] } : {}),
     offlineRemainSec: p.offlineRemainSec, connected: p.connected,
@@ -540,9 +540,9 @@ export class Room {
     if (p.lampOn && p.derived.lamp) {
       const lampItem = p.inventory.find((i) => i.id === 'lamp');
       if (lampItem && (lampItem.durability ?? 0) > 0) {
-        // Full charge lasts 14 game hours in clear weather. A storm costs 50% more.
+        // Clear-weather battery life is in game hours. A storm costs 50% more.
         const before = lampItem.durability ?? 100;
-        damageItem(lampItem, dt * (100 * 24 / (14 * ctx.dayLen)) * (ctx.storm > 0.5 ? 1.5 : 1));
+        damageItem(lampItem, dt * (100 * 24 / ((ctx.mode.lampHours ?? 14) * ctx.dayLen)) * (ctx.storm > 0.5 ? 1.5 : 1));
         if (before > 20 && lampItem.durability <= 20)
           this._emit(p.id, { t: 'notice', kind: 'gear', text: '头灯耐久仅剩 20%，请节省照明或进帐维修。' });
         if (lampItem.durability <= 0) { p.lampOn = false; this._emit(p.id, { t: 'notice', kind: 'gear', text: '头灯彻底损坏，无法点亮！' }); recompute(p); }
@@ -550,7 +550,7 @@ export class Room {
     }
     if (ctx.moving) {
       const wear = (ctx.sprinting ? 0.0026 : 0.0007) * (ctx.slope > 0.35 ? 1.5 : 1);
-      p.shoeDurability = Math.max(10, (p.shoeDurability ?? 100) - wear * dt * 10);
+      p.shoeDurability = Math.max(10, (p.shoeDurability ?? 100) - wear * dt * 10 * (ctx.mode.shoeWear ?? 1));
     }
     const hz = applyHazards(this, p, dt, ctx);
     if (hz.notices.length) this.pushNotices(p, hz.notices);
@@ -608,7 +608,7 @@ export class Room {
     for (const t of [...this.tents.values()]) {
       const w = this.weatherAt(t);
       const label = terrainLabel(t, w).label;
-      const wear = wearPerSecond(t.tentId, w.intensity, label, w) * dt;
+      const wear = wearPerSecond(t.tentId, w.intensity, label, w, this.mode) * dt;
       if (wear > 0) {
         t.durability = Math.max(0, t.durability - wear);
         const item = this.players.get(t.ownerId)?.inventory.find((i) => i.uid === t.uid);
@@ -733,7 +733,7 @@ export class Room {
       this.knockDown(p, 'fall');
       return;
     }
-    if (k === 'collect') return '已取消自动补领，请在营地手记中显式领取应急干粮';
+    if (k === 'collect' || k === 'claimSupply') return '营地没有食物补给';
     if (k === 'return') {
       if (this.mode === 'roam') {
         if (m.downId) return '本次送回请求已过期';
@@ -865,7 +865,6 @@ export class Room {
       recompute(p); this.addDecision(p, 'pickup', '拾回 ' + ITEMS[d.item.id].name); this.sync(p); return;
     }
     if (k === 'transfer') return this.transfer(p, m, out);
-    if (k === 'claimSupply') return this.claimSupply(p, m, out);
     if (k === 'previewCamp') { out.preview = evaluateCamp(p, this, { x: Number.isFinite(m.x) ? m.x : p.x, z: Number.isFinite(m.z) ? m.z : p.z }); return; }
     if (k === 'buildTent') return this.buildTent(p, m, out);
     if (k === 'assistBuild') return this.assistBuild(p, m);
@@ -878,7 +877,7 @@ export class Room {
       return;
     }
     if (k === 'wake') { if (p.task?.kind !== 'sleep') return '当前不在睡眠'; this.cancelTask(p, 'manual'); return; }
-    if (['cook', 'melt', 'dry', 'treat', 'repair', 'sleep'].includes(k)) return this.startTask(p, k, m, out);
+    if (STOVE_TASKS.includes(k) || ['treat', 'repair', 'sleep'].includes(k)) return this.startTask(p, k, m, out);
     if (k === 'grantStove') return this.grantStove(p, m);
     if (k === 'revokeStove') return this.grantStove(p, m, false);
     if (k === 'struggle') return this.struggle(p);
@@ -939,7 +938,7 @@ export class Room {
     p.carryingId = null; p.carriedBy = null; p.assistingId = null; p.assistingRun = null; p.assisted = false;
     p.helpUntilSim = 0; p.helpText = ''; p.helpCallId = null; p.helpKind = 'wait'; p.tempBeacon = null;
     p.journal = { clues: [], reported: [], memorialized: [] };
-    p.waterUsed = {}; p.claims = {}; p.decisions = []; p.rescueLog = []; p.hazardFlags = freshHazardFlags();
+    p.waterUsed = {}; p.decisions = []; p.rescueLog = []; p.hazardFlags = freshHazardFlags();
     p.altitudeEvents = []; p.track = []; p.connected = true; p.offlineRemainSec = null;
     p.shoeDurability = 100; p.lampOn = false; p.lastFallSim = -Infinity;
     p.motion = null; p.hazardEffects = null; p.stoveAccess = [];
@@ -966,7 +965,7 @@ export class Room {
     p.team = null; p.invite = null; p.meeting = null;
     p.activity = 'shopping'; p.mv = 0; p.needs = freshBody().needs; p.injuries = []; p.warmUntilSim = 0; p.protectionUntilSim = 0;
     p.progress = freshProgress(); p.stats = freshStats(); p.journal = { clues: [], reported: [], memorialized: [] };
-    p.waterUsed = {}; p.claims = {}; p.decisions = []; p.rescueLog = []; p.hazardFlags = freshHazardFlags(); p.track = [];
+    p.waterUsed = {}; p.decisions = []; p.rescueLog = []; p.hazardFlags = freshHazardFlags(); p.track = [];
     p.altitudeEvents = []; p.altitude = freshBody().altitude; p.warnedTent = false;
     const spawn = routePointByDist(8); p.x = spawn.x; p.y = heightAt(spawn.x, spawn.z); p.z = spawn.z; p.ry = START_YAW;
     recompute(p);
@@ -991,23 +990,6 @@ export class Room {
     out.water = { source: src.id, addedHalf: added, massBefore: before, massAfter: totalMass(p.inventory) };
     this.addDecision(p, 'water', `在${src.name}补足 ${added} 次饮水`);
     this.broadcast({ t: 'event', kind: 'useItem', id: p.id, name: p.name, action: 'fillWater' });
-    this.sync(p);
-    return;
-  }
-  claimSupply(p, m, out) {
-    const i = m.campIndex;
-    const point = campSupplyList(this.mode).find(c => c.campIndex === i);
-    if (!point || !withinReach(p, point)) return '请靠近正规营地补给点';
-    if (p.task || p.tentId) return '请先结束动作并走到补给点';
-    const cap = point.qty;
-    const used = p.claims[i] || 0;
-    if (used >= cap) return '本局此处应急物资已领完';
-    if (totalMass(p.inventory) + 200 > 25000) return '背包已达负重上限';
-    addStack(p.inventory, 'food', 1, p.id, (pre) => this.nextUid(pre));
-    p.claims[i] = used + 1;
-    recompute(p);
-    out.got = 1; out.supply = { camp: point.campName, remaining: cap - p.claims[i] };
-    this.addDecision(p, 'supply', `在${point.campName}查看并领取应急干粮 ×1`);
     this.sync(p);
     return;
   }
@@ -1326,7 +1308,7 @@ export class Room {
     return this.canUseStove(p, owner) && !this.stoveBusy(owner.id) ? owner : null;
   }
   stoveUser(ownerId) {
-    return [...this.players.values()].find((q) => q.task && q.task.params?.stoveOwnerId === ownerId && ['cook', 'melt', 'dry'].includes(q.task.kind)) || null;
+    return [...this.players.values()].find((q) => q.task && q.task.params?.stoveOwnerId === ownerId && STOVE_TASKS.includes(q.task.kind)) || null;
   }
   stoveBusy(ownerId) {
     return !!this.stoveUser(ownerId);
@@ -1399,10 +1381,11 @@ export class Room {
       if (!p.derived.bottles || capacity < 2) return '需要至少 1 整单位（2 个半份）的水瓶空余容量';
       if (totalMass(p.inventory) + 1000 > 25000) return '已达负重上限，无法再装水';
       params.stoveOwnerId = stoveOwner.id;
-    } else if (kind === 'dry') {
+    } else if (kind === 'dry' || kind === 'warm') {
       const stoveOwner = this.stoveOwnerFor(p, m);
       if (!stoveOwner) return '需要可用的炉具与授权（同帐且未被占用）';
       if (fuelOf(stoveOwner.inventory) < 1) return '燃气不足（需要 1 格）';
+      if (kind === 'warm' && p.needs.temp >= 37) return '体温已恢复，无需取暖';
       params.stoveOwnerId = stoveOwner.id;
     } else if (kind === 'treat') {
       const target = m.targetId && m.targetId !== p.id ? this.players.get(m.targetId) : p;
@@ -1430,7 +1413,7 @@ export class Room {
     p.task = { kind, durationSec: duration, remainingSec: duration, startedSim: this.simSec, params };
     p.activity = kind === 'sleep' ? 'sleeping' : 'busy';
     p.activitySince = this.simSec;
-    this.addDecision(p, 'task', `开始${({ cook: '煮食', melt: '融雪', dry: '烘干', treat: '治疗', repair: '维修', sleep: '睡眠' })[kind]}（${duration} 模拟秒）`);
+    this.addDecision(p, 'task', `开始${({ cook: '煮食', warm: '取暖', melt: '融雪', dry: '烘干', treat: '治疗', repair: '维修', sleep: '睡眠' })[kind]}（${duration} 模拟秒）`);
     out.preview = taskPreview(kind, p, params);
     this.broadcast({ t: 'event', kind: 'taskStart', id: p.id, name: p.name, task: kind, targetId: params.beneficiaryId || params.targetId || null });
     this.sync(p);
@@ -1455,7 +1438,7 @@ export class Room {
     p.task = null;
     const sim = this.simSec;
     try {
-      if (['cook', 'melt', 'dry'].includes(task.kind) &&
+      if (STOVE_TASKS.includes(task.kind) &&
           !this.canUseStove(p, this.players.get(task.params.stoveOwnerId))) {
         throw new Error('炉主已离开或授权已失效');
       }
@@ -1516,13 +1499,24 @@ export class Room {
         this.addDecision(p, 'melt', '融雪得到 1 单位水（2 个半份），耗 1 格气');
         this.broadcast({ t: 'event', kind: 'melt', id: p.id, name: p.name });
         if (owner !== p) this.sync(owner);
-      } else if (task.kind === 'dry') {
+      } else if (task.kind === 'dry' || task.kind === 'warm') {
         const owner = this.players.get(task.params.stoveOwnerId);
-        if (!owner || !this.inTent(p) || owner.tentId !== p.tentId || !this.inTent(owner)) throw new Error('炉具或帐篷已失效');
+        const warming = task.kind === 'warm';
+        if (warming && p.needs.temp >= 37) throw new Error('体温已恢复，无需取暖');
         if (!consumeFuel(owner.inventory, 1)) throw new Error('燃气不足');
-        p.needs.wet = Math.max(0, p.needs.wet - 0.45); p.stats.dry++; p.activity = this.inTent(p) ? 'inside' : 'idle';
-        this.addDecision(p, 'dry', '炉火烘干，湿冷下降');
-        this.broadcast({ t: 'event', kind: 'dry', id: p.id, name: p.name });
+        if (warming) {
+          p.needs.temp = Math.min(37, p.needs.temp + WARM_GAIN);
+          p.needs.tempStage = tempStageOf(p.needs.temp);
+          const text = `取暖完成，体温 ${p.needs.temp.toFixed(1)}°C，耗 1 格气`;
+          this.addDecision(p, 'warm', text);
+          this._emit(p.id, { t: 'notice', kind: 'task', text });
+        } else {
+          p.needs.wet = Math.max(0, p.needs.wet - 0.45);
+          p.stats.dry++;
+          this.addDecision(p, 'dry', '炉火烘干，湿冷下降');
+        }
+        p.activity = 'inside';
+        this.broadcast({ t: 'event', kind: task.kind, id: p.id, name: p.name });
         recompute(owner); if (owner !== p) this.sync(owner);
       } else if (task.kind === 'treat') {
         const target = this.players.get(task.params.targetId);
@@ -2316,7 +2310,8 @@ export class Room {
     room.entries = rs.entries || [];
     room.lastWall = now;
     const p = { shoeDurability: 100, lampOn: false, nextJumpSim: 0, noRecoveryUntil: 0, sprintRest: false, lock: false, ...ps, mode: rs.mode };
-    p.waterUsed ??= {}; p.claims ??= {};
+    p.waterUsed ??= {};
+    delete p.claims; // 旧档已领的干粮在背包里，废弃的领取记录不再参与结算。
     p.lastFallSim ??= -Infinity;
     p.lastMoveSim ??= -Infinity;
     p.body = { needs: p.needs, injuries: p.injuries, altitude: p.altitude };

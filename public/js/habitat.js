@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ALL_LANDMARKS, routePointByDist } from '/shared/mountain.js';
 import { heightAt } from '/shared/height.js';
-import { WATER_SOURCES, campSupplyList, STORY_NODES } from '/shared/sites.js';
+import { WATER_SOURCES, STORY_NODES } from '/shared/sites.js';
 import { project } from '/shared/progress.js';
 
 // Interpolate between observations along the local divide. The last three
@@ -117,7 +117,7 @@ for (const wp of ALL_LANDMARKS) {
   if (space[wp.id]) reserve(wp,space[wp.id],bareGround[wp.id]);
   if (wp.id === 'village') for (let s=12; s<=35; s+=10) reserve(routePointByDist(s),10,6.5);
 }
-const utilities = [...WATER_SOURCES,...campSupplyList('roam'),...campSupplyList('trek'),
+const utilities = [...WATER_SOURCES,
   ...STORY_NODES.filter(n => n.kind.startsWith('figure'))];
 for (const point of utilities) reserve(point, 1.07,.77);
 export function reserved(x, z, width = 0, ground = false) {

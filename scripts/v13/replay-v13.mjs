@@ -3,10 +3,10 @@
 import {steer, walker} from '../v14/input-step.mjs';
 import {Room} from '../../public/shared/room.js';
 import {MODES, PRESET_BY_ID, ROAM_PRESET, LIMIT_G} from '../../public/shared/catalog.js';
-import {routePointByDist, branches, byId, ALT_SCALE, worldYToAlt} from '../../public/shared/mountain.js';
+import {routePointByDist, branches, ALT_SCALE, worldYToAlt} from '../../public/shared/mountain.js';
 import {distance, project, canFinish, goal} from '../../public/shared/progress.js';
 import {evaluateCamp} from '../../public/shared/camp.js';
-import {WATER_SOURCES, campSupplyList, waterView} from '../../public/shared/sites.js';
+import {WATER_SOURCES, waterView} from '../../public/shared/sites.js';
 
 export function presetCart(pack) {
   if (pack === 'roam') return ROAM_PRESET.cart;
@@ -16,7 +16,7 @@ export function presetCart(pack) {
 
 export function runEpisode({
   mode='trek', pack='balanced', strategy='managed', seed=263, startHour=MODES[mode].startTod*24,
-  id=0, cart=null, maxSimSec=10800, alternate=false, verbose=false, sample=null, onAction=null,
+  id=0, cart=null, maxSimSec=mode==='trek'?21600:10800, alternate=false, verbose=false, sample=null, onAction=null,
 }={}) {
   const room=new Room(mode,()=>{},10000,seed,{offline:false});
   const def=MODES[mode], managed=strategy==='managed', dt=.25;
@@ -25,9 +25,9 @@ export function runEpisode({
   room.simSec=(Math.abs(shift)<1e-8 ? 0 : (shift+1)%1)*def.dayLen;
   room.lastDay=room.dayAt();
   const p=room.join({id:1,name:'回放者',color:'#e54f29'},room.lastWall);
-  const failCounts={}, milestones={}, supplied=campSupplyList(mode);
+  const failCounts={}, milestones={};
   let req=0, camps=0, meals=0, foodEaten=0, waterDrunk=0, refills=0, repairs=0;
-  let minTemp=37, lastS=0, stuck=0, posFail=null, packed=-Infinity, pitched=-Infinity;
+  let movingSec=0, minTemp=37, lastS=0, stuck=0, posFail=null, packed=-Infinity, pitched=-Infinity;
   const log=(...line)=>{if (verbose) console.log(Math.round(p.activitySec), (project(p).s*ALT_SCALE/1000).toFixed(2),p.needs.temp.toFixed(2),Math.round(p.needs.energy),'E',p.derived.fuelUnits,'gas',...line)};
   const act=(action,extra={})=>{
     const r=room.action(p,{action,runId:p.runId,requestId:++req,...extra},room.lastWall);
@@ -50,13 +50,6 @@ export function runEpisode({
     if(n.hydration<58 && p.derived.waterServings && act('drink')) waterDrunk++;
     if(!p.tentId && n.satiety<50 && p.derived.food && act('eat')) foodEaten++;
     if (p.tentId) return;
-    for(const cs of supplied) {
-      const point = cs.x === undefined ? byId[cs.campId] : cs;
-      if ((p.claims[cs.campIndex]||0)>=cs.qty || distance(point,p)>16 || p.massG+200>LIMIT_G) continue;
-      if (distance(point,p) <= .85) act('claimSupply',{campIndex:cs.campIndex});
-      else approach = point;
-      return;
-    }
     if (p.derived.bottles*2 <= p.derived.waterServings || p.massG+500>LIMIT_G) return;
     for (const w of WATER_SOURCES) {
       if (distance(p,w)>16) continue;
@@ -150,7 +143,9 @@ export function runEpisode({
   sample?.(p,room,0);
   while(!p.outcome && !posFail && room.simSec-p.startedSim<maxSimSec) {
     const before=room.simSec;
+    const distanceBefore=p.stats.distanceUnits;
     decide();
+    if(p.stats.distanceUnits>distanceBefore) movingSec+=dt;
     if(!p.outcome) room.tick(room.lastWall+dt*1000);
     sample?.(p,room,room.simSec-before);
     minTemp=Math.min(minTemp,p.needs.temp);
@@ -160,7 +155,7 @@ export function runEpisode({
     id,mode,pack,strategy,seed,startHour:+startHour.toFixed(4),
     result:p.outcome||'timeout',reason:r.reason||p.outcome||'timeout',
     time:Math.round(p.activitySec),cycles:+(p.activitySec/def.dayLen).toFixed(2),milestones,
-    routeStage:p.progress.stage,passed:p.progress.passed,alternatives:p.progress.alternatives,
+    movingSec,routeStage:p.progress.stage,passed:p.progress.passed,alternatives:p.progress.alternatives,
     km:+(project(p).s*ALT_SCALE/1000).toFixed(2),walkedKm:+(p.stats.distanceUnits*ALT_SCALE/1000).toFixed(2),
     visited:p.progress.visited.length,minTemp:+minTemp.toFixed(2),endTemp:+p.needs.temp.toFixed(2),
     health:Math.round(p.needs.health), hydration:Math.round(p.needs.hydration),satiety:Math.round(p.needs.satiety),energy:Math.round(p.needs.energy),

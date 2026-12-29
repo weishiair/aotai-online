@@ -45,6 +45,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.bin': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -480,10 +481,38 @@ const httpServer = http.createServer((req, res) => {
     if (file !== publicRoot && !file.startsWith(publicRoot + path.sep)) return res.writeHead(403).end('403');
     fs.stat(file, (err, stat) => {
       if (err || !stat.isFile()) return res.writeHead(404).end('404');
-      res.writeHead(200, {
+      const headers = {
         'Content-Type': mime[path.extname(file)] || 'application/octet-stream',
         'Cache-Control': 'no-store',
-      });
+        'Accept-Ranges': 'bytes',
+      };
+      const range = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+      const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+      if (match && (match[1] !== '' || match[2] !== '')) {
+        let start;
+        let end;
+        if (match[1] === '') {
+          start = Math.max(0, stat.size - Number(match[2]));
+          end = stat.size - 1;
+        } else {
+          start = Number(match[1]);
+          end = match[2] === '' ? stat.size - 1 : Number(match[2]);
+        }
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= stat.size) {
+          res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+          return res.end();
+        }
+        end = Math.min(end, stat.size - 1);
+        res.writeHead(206, {
+          ...headers,
+          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+          'Content-Length': end - start + 1,
+        });
+        if (req.method === 'HEAD') return res.end();
+        return fs.createReadStream(file, { start, end }).pipe(res);
+      }
+      res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+      if (req.method === 'HEAD') return res.end();
       fs.createReadStream(file).pipe(res);
     });
   } catch {

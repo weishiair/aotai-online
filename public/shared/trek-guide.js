@@ -16,15 +16,15 @@ export const PREP_MODE_GUIDES = {
     title: '沉浸穿越行前提示',
     bullets: [
       '默认关闭小地图与罗盘指向，随时按 M 看大地图（图内可直接开关导航辅助）。',
-      '2900 营地、西塬、放羊寺各备 1 份应急干粮，走到补给箱旁按 F 或在手记领取。',
+      '口粮全程自备。暴风雪和强雷雨会加快食水消耗，记得给避风和下山留足余量。',
       '变天预警先按 C 预览背风扎营；入夜按 H 开头灯，陡坡碎石按 V 切稳步。',
     ],
   },
   extreme: {
-    badge: '无导航 · 无营地补给',
+    badge: '默认无导航 · 严格负重限制',
     title: '极境挑战行前提示',
     bullets: [
-      '预算 ¥3,000 且营地无应急干粮，出发前务必核对保暖、食水与燃气余量。',
+      '预算 ¥3,000，口粮全程自备。出发前核对保暖装备、饮水与燃气余量。',
       '默认关闭导航辅助；总重超 20 kg 无法加速和跨越，陡坡失衡风险更高。',
     ],
   },
@@ -43,11 +43,11 @@ export function formatActionableWarning(warning, { touch = false, inTent = false
   if (key === 'temp') {
     if (label.includes('重度')) {
       return inTent
-        ? '重度失温 · 立即煮热食或睡眠回温'
+        ? '重度失温 · 立即取暖或煮热食，湿衣尽快烘干'
         : touch ? '重度失温 · 立即点「扎营」找背风处避险' : '重度失温 · 立即按 C 找背风处扎营或进帐煮热食';
     }
     return inTent
-      ? '体温下降 · 帐内可煮热食或烘干潮湿衣物'
+      ? '体温偏低 · 可用炉具取暖、煮热食或烘干湿衣'
       : touch ? '体温下降 · 留意保暖，必要时点「扎营」' : '体温下降 · 必要时按 C 扎营或进帐煮热食';
   }
   if (key === 'health') return '健康危急 · 及时补给、回温并处理伤势';
@@ -103,8 +103,8 @@ const ONBOARD_STEPS = [
   },
   {
     id: 'camp',
-    desktop: '引导 3/4 · 遇变天或夜色按 C 预览背风营地；按 J 查手记、下一站与应急干粮',
-    touch: '引导 3/4 · 遇变天点「扎营」先看选址评估；点「手记」查下一站与应急干粮',
+    desktop: '引导 3/4 · 遇变天或夜色按 C 预览背风营地；按 J 查手记、下一站与水源',
+    touch: '引导 3/4 · 遇变天点「扎营」先看选址评估；点「手记」查下一站与水源',
   },
   {
     id: 'survival',
@@ -210,16 +210,6 @@ export class TrekGuide {
           ? pick('夜色降临 · 按 H 打开头灯照亮脚下', '夜色降临 · 点底栏「头灯」照亮脚下')
           : pick('夜色降临 · 未携头灯，建议按 C 找背风处扎营过夜', '夜色降临 · 未携头灯，建议点「扎营」过夜');
         this._showTip('night_lamp', msg, 10);
-      } else if (ctx.nearSupplyCamp && !this.seen.has(`supply:${ctx.nearSupplyCamp}`)) {
-        this.seen.add(`supply:${ctx.nearSupplyCamp}`);
-        this._showTip(
-          `supply:${ctx.nearSupplyCamp}`,
-          pick(
-            `已到「${ctx.nearSupplyCamp}」· 有应急干粮，按 J 在手记概要领取`,
-            `已到「${ctx.nearSupplyCamp}」· 有应急干粮，点「手记」领取`,
-          ),
-          11,
-        );
       } else if (!ctx.steady && (Math.abs(ctx.slope || 0) >= 0.24 || (ctx.danger || 0) > 0.14) && (ctx.activitySec || 0) > 15 && !this.seen.has('steep_steady')) {
         this.seen.add('steep_steady');
         this._showTip(

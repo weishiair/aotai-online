@@ -51,6 +51,7 @@ function runStep(name, cmd, args, envExtra = {}) {
 if (targets.has('rules')) {
   fs.mkdirSync(path.join(ROOT, 'docs/tests/v14'), {recursive:true});
   runStep('rules:frame-limit', NODE, ['scripts/v14/test-frame-limit.mjs']);
+  runStep('rules:music', NODE, ['scripts/v14/test-music.mjs']);
   runStep('rules:budget', NODE, ['scripts/v13/test-render-budget.mjs']);
   runStep('rules:route', NODE, ['scripts/v14/test-route.mjs']);
   runStep('rules:encounters', NODE, ['scripts/test-encounters.mjs']);

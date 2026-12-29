@@ -20,10 +20,53 @@ try {
 
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.getElementById('joinStatus')?.textContent?.includes('山脉已就绪'), { timeout: 25000 });
+
+  // 主界面配乐开关、持久化与首次手势解锁
+  const musicBtn = await page.$('#musicBtn');
+  if (musicBtn) {
+    const before = await page.getAttribute('#musicBtn', 'aria-pressed');
+    await page.click('#musicBtn');
+    const off = await page.getAttribute('#musicBtn', 'aria-pressed');
+    const offState = await page.evaluate(() => ({
+      enabled: window.__aotaiMusic?.enabled,
+      stored: localStorage.getItem('aotai-v14-music-enabled'),
+      master: window.__aotaiMusic?.debugState?.masterGain,
+    }));
+    await page.click('#musicBtn');
+    await page.waitForTimeout(400);
+    const on = await page.getAttribute('#musicBtn', 'aria-pressed');
+    const onState = await page.evaluate(async () => {
+      const m = window.__aotaiMusic;
+      await m?.resume?.();
+      return {
+        enabled: m?.enabled,
+        mode: m?.mode,
+        stored: localStorage.getItem('aotai-v14-music-enabled'),
+        context: m?.debugState?.contextState,
+        scheduled: m?.debugState?.scheduled,
+      };
+    });
+    assert.equal(onState.enabled, true);
+    assert.equal(onState.mode, 'menu');
+    assert.ok(onState.scheduled > 0, '主界面原创进行曲应开始排程');
+    log(`PASS music-toggle: ${before} -> ${off} -> ${on} ${JSON.stringify({ offState, onState })}`);
+  } else {
+    log('FAIL music-toggle: #musicBtn missing');
+    errors.push('music button missing');
+  }
+
   await page.selectOption('#mode', 'trek');
   await page.click('#offlineBtn');
   await page.waitForFunction(() => document.getElementById('hud') && !document.getElementById('hud').hidden, { timeout: 10000 });
   await page.waitForTimeout(800);
+  const fieldMusic = await page.evaluate(() => {
+    const d = window.__aotaiMusic?.debugState;
+    return d ? {
+      mode: d.mode, context: d.contextState, fieldGain: d.field?.gain, scheduled: d.scheduled,
+    } : null;
+  });
+  assert.equal(fieldMusic?.mode, 'field');
+  log(`PASS music-field: ${JSON.stringify(fieldMusic)}`);
 
   // 桌面端在暂停菜单切换声音。
   await page.keyboard.press('Escape');
@@ -31,6 +74,17 @@ try {
   assert.equal(await page.getAttribute('#muteBtn', 'aria-pressed'), 'true');
   await page.click('#pauseMuteBtn');
   assert.equal(await page.getAttribute('#muteBtn', 'aria-pressed'), 'false');
+  const pauseMusicBtn = await page.$('#pauseMusicBtn');
+  if (pauseMusicBtn) {
+    const t0 = await page.textContent('#pauseMusicBtn');
+    await pauseMusicBtn.click();
+    const t1 = await page.textContent('#pauseMusicBtn');
+    const enabled1 = await page.evaluate(() => window.__aotaiMusic?.enabled);
+    await pauseMusicBtn.click();
+    const t2 = await page.textContent('#pauseMusicBtn');
+    const enabled2 = await page.evaluate(() => window.__aotaiMusic?.enabled);
+    log(`PASS pause-music-toggle: ${t0} -> ${t1} (${enabled1}) -> ${t2} (${enabled2})`);
+  }
   await page.click('[data-pause="resume"]');
   log('PASS mute-toggle: true -> false');
 

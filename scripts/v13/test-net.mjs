@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAP_VERSION, LIMIT_X, LIMIT_Z, routePointByDist } from '../../public/shared/mountain.js';
+import { MAP_VERSION, LIMIT_X, LIMIT_Z, routePointByDist, byId } from '../../public/shared/mountain.js';
 import { heightAt, initHeightField } from '../../public/shared/height.js';
 import {
   MODES, ITEMS, PROTOCOL, RULES_VERSION, BASE_MASS_G, PRESET_BY_ID,
@@ -636,7 +636,7 @@ try {
   // ============ 1. 入房拒绝：旧协议 / 错图 / 未知模式 ============
   await runGroup('1. 入房拒绝：旧 protocol 1 / 错误地图 / 未知模式', async () => {
     const stale = await new Client('旧补给规则', url).open();
-    const mismatch = await stale.join({rulesVersion:'1.4.2'});
+    const mismatch = await stale.join({rulesVersion:'1.4.6'});
     check('JOIN-RULES','旧规则在创建玩家前拒绝',mismatch.code==='upgrade_required');
     // 1.1 旧 protocol 1
     const old1 = await new Client('旧协议1', url).open();
@@ -1562,38 +1562,41 @@ try {
     check('RESTART-03', '重启后同一 socket 可开始全新局（init.resumed=false、shopping、空库存、新 id）', reJoin.t === 'init' && reJoin.resumed === false && reJoin.state.stage === 'shopping' && reJoin.state.runId === null && reJoin.state.inventory.length === 0 && reJoin.id !== oldId, reJoin.t === 'init' ? `新 id=${reJoin.id}（旧 id=${oldId}）` : `t=${reJoin.t}`);
     if (reJoin.t === 'init') { roomIds.roam.push(reJoin.id); tokens[reJoin.id] = re.token; }
     const {res:purchase}=await buyCart(re,{water:2},'roam');
-    const camp=purchase.state.campSupplies[0];
+    const camp=byId.camp2900;
     const source=purchase.state.waterSources.find(w=>!w.dry && w.kind==='spring');
     const runId=purchase.state.runId;
     let pos=purchase.state;
     async function walkTo(target) {
-      const count=Math.ceil(Math.hypot(target.x-pos.x,target.z-pos.z)/1.7);
+      const intervalMs=90;
+      const step=MODES.roam.pace*intervalMs/1000;
+      const count=Math.ceil(Math.hypot(target.x-pos.x,target.z-pos.z)/step);
       for(let i=1;i<=count;i++){
-        await sleep(90);
+        await sleep(intervalMs);
         const x=pos.x+(target.x-pos.x)*i/count,z=pos.z+(target.z-pos.z)*i/count;
         re.sendRaw({t:'pos',runId,x,z,y:heightAt(x,z),mv:1});
       }
       pos=target;
     }
+    await walkTo(camp);
+    const claim = await re.action('claimSupply', {campIndex:camp.index});
+    check('FOOD-WS','到达 2900 营地后旧领粮请求被拒绝',
+      !claim.ok && !claim.state.campSupplies?.length && claim.state.derived.food===0);
     await re.action('drink');
-    for(const [action,point,args,oldRange] of [
-      ['claimSupply',camp,{campIndex:camp.campIndex},42],['fillWater',source,{sourceId:source.id},38],
-    ]){
-      await walkTo({x:point.x+oldRange,z:point.z});
-      const far=await re.action(action,args);
-      assert.equal(far.ok,false);
-      assert.ok(Math.abs(far.state.x-(point.x+oldRange))<.02);
-      await walkTo(point);
-      const near=await re.action(action,args);
-      assert.equal(near.ok,true,near.reason);
-      const retry=await re.action(action,args,{requestId:near.requestId});
-      assert.equal(retry.state.massG,near.state.massG);
-    }
+    const args = {sourceId:source.id};
+    await walkTo({x:source.x+38,z:source.z});
+    const far = await re.action('fillWater',args);
+    assert.equal(far.ok,false);
+    assert.ok(Math.abs(far.state.x-(source.x+38))<.02);
+    await walkTo(source);
+    const near = await re.action('fillWater',args);
+    assert.equal(near.ok,true,near.reason);
+    const retry = await re.action('fillWater',args,{requestId:near.requestId});
+    assert.equal(retry.state.massG,near.state.massG);
     const reconnect=await new Client('补给后重连',url2).open();
     reconnect.sendRaw({t:'resume',protocol:PROTOCOL,rulesVersion:RULES_VERSION,map:MAP_VERSION,mode:'roam',token:re.token});
     const resumed=await reconnect.waitFor(m=>m.t==='init');
-    check('SUPPLY-WS','真实连接拒绝远取，近身领取后重试及断线续局保留个人余量',
-      resumed.resumed && resumed.state.claims[camp.campIndex]===1 && resumed.state.waterUsed[source.id]===1);
+    check('SUPPLY-WS','真实连接拒绝远取，近身取水后重试及断线续局保留个人余量',
+      resumed.resumed && resumed.state.derived.food===0 && resumed.state.waterUsed[source.id]===1);
     const newOut = serverState.stdout;
     const leakNew = Object.entries(tokens).filter(([pid, tok]) => Number(pid) !== reJoin.id && newOut.includes(tok)).map(([pid]) => '#' + pid);
     check('RESTART-04', '重启后的新服务日志同样不含任何旧/新凭据', leakNew.length === 0, leakNew.length ? `泄漏玩家 ${leakNew.join(',')}` : `扫描 ${newOut.length} 字节 stdout`);

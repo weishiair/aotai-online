@@ -6,6 +6,7 @@ import { consume, drinkHalf } from './inventory.js';
 export const tempStageOf = (t) => (t >= 35.5 ? 0 : t >= 33.5 ? 1 : t >= 31 ? 2 : 3);
 export const STAGE_LABEL = ['正常', '轻度失温', '中度失温 · 快保暖', '重度失温 · 危险'];
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export const SOAKED_WETNESS = 0.5;
 const smoothstep = (t) => {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
@@ -218,8 +219,8 @@ export function heatRate(p, ctx) {
   const inside = !!ctx.inTent;
   const moving = !!ctx.moving && !inside && !['down','trapped','evacuating'].includes(p.activity);
   const sprinting = moving && !!ctx.sprinting;
-  // 体温：按秒热量净值标定（典型：暴露暴风夜无衣 -0.04°C/s ≈ -2.4°C/分钟；普通帐+普通睡袋风暴夜约 0 平衡；
-  // 高山帐+羽绒睡袋在风暴夜睡眠可 +0.012°C/s ≈ +0.7°C/分钟）。遮风、衣物、睡袋、睡眠与热食独立贡献。
+  const tentId = ctx.tentType || d.tentId;
+  const trekTent = inside && mode.id === 'trek';
   const storm = clamp(ctx.storm || 0, 0, 1);
   const altCold = clamp(((ctx.alt ?? 0) - 3100) / 900, 0, 1);
   const wetPenalty = n.wet * 0.022;
@@ -232,7 +233,9 @@ export function heatRate(p, ctx) {
     const windLoad = clamp((wind.speed-2)/14, 0, 1.35);
     coldLoadPerMin = (chill*.81 + windLoad*(.26+chill*.42) + storm*.89) * (mode.cold || 1);
   }
-  coldLoadPerMin *= inside ? 0.22 : ctx.shelter === 'lee' ? 0.5 : ctx.shelter === 'camp' ? 0.42 : 1;
+  // 沉浸模式的帐篷只降低散热，衣物潮湿时仍可能失温。预览和同帐访客都用实际帐型。
+  if (trekTent) coldLoadPerMin *= tentId === 'alpineTent' ? 0.55 : 0.7;
+  else coldLoadPerMin *= inside ? 0.22 : ctx.shelter === 'lee' ? 0.5 : ctx.shelter === 'camp' ? 0.42 : 1;
   if (ctx.exposed && storm > 0.5) coldLoadPerMin *= 1.12; // 山脊暴露风道
   // 装备保暖（每分钟 °C 抵消）
   let insulPerMin = (d.insulation - 0.5) * 1.15 + (d.windproof || 0) * storm * 0.45;
@@ -240,21 +243,41 @@ export function heatRate(p, ctx) {
   if (d.down) insulPerMin += 0.42;
   if (d.shell) insulPerMin += 0.12;
   insulPerMin *= (1 - n.wet * 0.55);
-  const bagPerMin = sleeping
+  let bagPerMin = sleeping
     ? (d.bagId === 'downBag' ? 1.55 : d.bagId === 'bag' ? 1.0 : 0) * (1 - n.wet * 0.6)
     : (d.bagId === 'downBag' ? 0.14 : d.bagId === 'bag' ? 0.08 : 0) * (1 - n.wet * 0.5);
-  const tentId = ctx.tentType || d.tentId;
-  const tentPerMin = inside ? (tentId === 'alpineTent' ? 1.35 : tentId === 'tent' ? 0.85 : 0) : ctx.shelter === 'lee' ? 0.25 : ctx.shelter === 'camp' ? 0.42 : 0;
+  if (trekTent && sleeping) bagPerMin *= 0.7;
+  let shelterPerMin = 0;
+  if (!inside) shelterPerMin = ctx.shelter === 'lee' ? 0.25 : ctx.shelter === 'camp' ? 0.42 : 0;
+  else if (!trekTent) shelterPerMin = tentId === 'alpineTent' ? 1.35 : tentId === 'tent' ? 0.85 : 0;
   const activityPerMin = inside ? 0 : (moving ? (sprinting ? 0.55 : 0.34) : -0.08); // 停步不动产热最少
-  const warmPerMin = warmActive ? 1.6 : 0;
-  const balancePerMin = insulPerMin + bagPerMin + tentPerMin + activityPerMin + warmPerMin - coldLoadPerMin - wetPenalty * 60 / 10;
-  let rate = balancePerMin / 60;
+  let balancePerMin = insulPerMin + bagPerMin + shelterPerMin + activityPerMin - coldLoadPerMin - wetPenalty * 60 / 10;
+  if (trekTent && balancePerMin > 0) balancePerMin *= 0.35;
+  // 湿衣持续带走热量。湿透时睡袋只能减缓散热，热食能缓解寒冷，但不会烘干衣服。
+  const soaked = mode.id === 'trek' ? smoothstep((n.wet - 0.25) / (SOAKED_WETNESS - 0.25)) : 0;
+  balancePerMin -= soaked * (Math.max(0, balancePerMin) + 0.18);
+  const warmPerMin = warmActive ? 1.6 * (1 - 0.75 * soaked) : 0;
+  let rate = (balancePerMin + warmPerMin) / 60;
   // 睡眠在低体温下仍缓慢回暖但受低温折半；极端环境强风下保温边际递减
   if (n.temp < 33.5 && rate > 0 && !warmActive) rate *= 0.65;
   if (n.temp >= 37 && rate > 0) rate = 0;
   // 极端低温仍缓慢消耗，不会永远停在 37。
   if (ctx.storm > 0.8 && ctx.exposed && !inside && !warmActive) rate = Math.min(rate, -0.00035);
-  return rate;
+  return rate < 0 ? rate * (mode.exposure ?? 1) : rate;
+}
+
+// 仅在实际降水时增加食水需求。预警里的降水类型是预报。
+function stormEffort(p, ctx, inside, sleeping) {
+  const wx = ctx.weather;
+  if (!wx?.on) return 0;
+  // 旧存档的天气只记录降水强度，沿用强度判定。
+  const wind = Number.isFinite(wx.wind?.gust) ? smoothstep((wx.wind.gust - 10) / 10) : 1;
+  const heavy = smoothstep(((wx.intensity ?? 0) - .55) / .35);
+  const severity = Math.max(heavy * Math.max(wind, wx.thunder ?? 0), wx.blowing ?? 0);
+  let shelter = ctx.sheltered ? .65 : 1;
+  if (inside) shelter = sleeping ? .35 : .55;
+  const warm = p.warmUntilSim > ctx.simSec ? .75 : 1;
+  return severity * shelter * warm;
 }
 
 // 固定步长积分。ctx 由权威房间计算：天气、昼夜、遮蔽、帐篷、移动与海拔。
@@ -276,8 +299,15 @@ export function stepNeeds(p, dt, ctx) {
   // 食水：按模拟时长积分，休息/睡眠仍消耗。
   const grade = moving ? Math.min(.65, Math.max(0, ctx.groundSlope || 0)) : 0;
   const load = moving ? Math.max(0, ((p.massG ?? d.massG ?? 12000) - 12000) / 13000) : 0;
-  let ds = ((p.mode === 'roam' ? 56 : 65) / day) * actMul * (1 + .16*load + .10*grade);
-  let dh = ((p.mode === 'roam' ? 76 : 90) / day) * actMul * (1 + .20*load + .25*grade);
+  const food = p.mode === 'roam' ? 56 : 65;
+  const water = p.mode === 'roam' ? 76 : 90;
+  let ds = (moving ? mode.walkingFood ?? food : food) / day * actMul * (1 + .16*load + .10*grade);
+  let dh = (moving ? mode.walkingWater ?? water : water) / day * actMul * (1 + .20*load + .25*grade);
+  if (mode.stormFood) {
+    const effort = stormEffort(p, ctx, inside, sleeping);
+    ds += mode.stormFood * effort / day;
+    dh += mode.stormWater * effort / day;
+  }
   if (n.temp < 33.5) { ds *= 0.8; dh *= 0.9; }
   n.satiety = clamp(n.satiety - ds * dt, 0, 100);
   n.hydration = clamp(n.hydration - dh * dt, 0, 100);
@@ -301,12 +331,14 @@ export function stepNeeds(p, dt, ctx) {
   n.energy = clamp(n.energy - de * dt, 0, 100);
 
   // 湿冷：冲锋衣减缓雨雪浸湿，帐篷内缓慢干燥，避雨可降低淋湿速度。
-  if (inside) n.wet = Math.max(0, n.wet - dt * 0.00022);
-  else if (ctx.storm > 0.05 && (!ctx.weather || ctx.weather.on)) {
+  if (inside) {
+    const humid = mode.id === 'trek' && (ctx.weather?.on || ctx.weather?.humidity > 90);
+    n.wet = Math.max(0, n.wet - dt * (humid ? 0.00005 : 0.00022));
+  } else if (ctx.storm > 0.05 && (!ctx.weather || ctx.weather.on)) {
     const liquid = ctx.weather?.precip?.liquid ?? 0;
     const intensity = ctx.weather?.wind ? Math.min(1, ctx.weather.rainRate / 9) : ctx.storm;
     const gain = (0.00155 + 0.0026 * liquid) * intensity * (1 - d.wetResistance * 0.82) * (ctx.shelter === 'lee' ? 0.72 : 1);
-    n.wet = clamp(n.wet + gain * dt, 0, 1);
+    n.wet = clamp(n.wet + gain * dt * (mode.exposure ?? 1), 0, 1);
   } else {
     const drying = ctx.weather?.wind ? clamp((100-ctx.weather.humidity)/42 + ctx.weather.wind.speed*.035, .2, 1.7) : 1;
     n.wet = Math.max(0, n.wet - dt * (ctx.night ? 0.00018 : 0.00042) * drying);
@@ -380,6 +412,7 @@ export function stepNeeds(p, dt, ctx) {
         staminaRate = recover * 1.06 * (1 - smoothstep(t));
       } else staminaRate = -3 * (down - 0.19) * effort * polesMul;
     }
+    if (!sprinting && staminaRate < 0) staminaRate *= mode.slopeEffort ?? 1;
     if (carrying) staminaRate -= 0.9;
   }
   // 跨越、腾空与落地缓冲都不算原地休息。

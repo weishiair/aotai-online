@@ -66,7 +66,7 @@ for (const [mode, lo, hi] of [['trek', 0.20, 0.28], ['extreme', 0.20, 0.26], ['r
   const ratio = locked / normal;
   ok(ratio >= lo && ratio <= hi, `${mode} lock pace ratio ${ratio.toFixed(3)} in ${lo}..${hi}`);
   // Rest until lock clears and stamina/energy recover.
-  for (let i = 0; i < 320 && (p.lock || p.needs.energy < 45); i++) {
+  for (let i = 0; i < MODES[mode].dayLen / 3 && (p.lock || p.needs.energy < 45); i++) {
     stepNeeds(p, 0.25, { mode: MODES[mode], dayLen: MODES[mode].dayLen, simSec: 2 + i * 0.25, alt: 2400, storm: 0, moving: false, slope: 0, night: false });
   }
   ok(p.lock === false, `${mode} rest clears lock`);

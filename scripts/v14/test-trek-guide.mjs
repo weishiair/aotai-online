@@ -61,10 +61,11 @@ assert.equal(nightTip?.id, 'night_lamp');
 assert.ok(nightTip.text.includes('按 H'), 'desktop night tip mentions H');
 for (let i = 0; i < 15; i++) guide.update(1, { isNight: true, headlampOn: false, hasLamp: true });
 
-const supplyTip = guide.update(0.2, { nearSupplyCamp: '2900 营地' });
-assert.equal(supplyTip?.id, 'supply:2900 营地');
-assert.ok(supplyTip.text.includes('2900 营地') && supplyTip.text.includes('J'));
-for (let i = 0; i < 15; i++) guide.update(1, { nearSupplyCamp: '2900 营地' });
+const spring = { id: 'w-2900', name: '2900营地泉眼' };
+const waterTip = guide.update(0.2, { nearFullWater: spring });
+assert.equal(waterTip?.id, 'water_full');
+assert.ok(waterTip.text.includes(spring.name) && waterTip.text.includes('按 F 补水'));
+assert.equal(guide.update(0.2, {}), null, 'leaving the spring clears the tip');
 
 const steepTip = guide.update(0.2, { steady: false, slope: -0.28, activitySec: 25 });
 assert.equal(steepTip?.id, 'steep_steady');

@@ -106,9 +106,9 @@ try{
        }
      }
    }
-   const {WATER_SOURCES,campSupplyList,withinReach}=await import('/shared/sites.js');
-   for(const site of [...WATER_SOURCES,...campSupplyList('roam'),...campSupplyList('trek')]) {
-     const road=routePointByDist(site.s), id=site.id||site.campId;
+   const {WATER_SOURCES,withinReach}=await import('/shared/sites.js');
+   for(const site of WATER_SOURCES) {
+     const road=routePointByDist(site.s), id=site.id;
      for(const [from,to] of [[road,site],[site,road]]) {
        let prev=from;
        for(let i=1;i<=20;i++){

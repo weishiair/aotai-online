@@ -33,7 +33,7 @@ export function manual(f, now, on) {
 
 // ---------------- v1.3 模式统一时钟 ----------------
 // 天气、昼夜、需求、预报和手记都读取同一模拟秒 simSec；不用系统时间推进个人局。
-import { MODES, START_TOD } from './catalog.js';
+import { MODES, START_TOD, elapsedDays } from './catalog.js';
 
 export function v13Front(seed, modeId) {
   const mode = MODES[modeId] || MODES.trek;
@@ -55,7 +55,7 @@ export function v13Front(seed, modeId) {
 // The same band falls as rain in the valley and snow on the ridge. Its
 // freezing level shifts with the time of day, air mass and intensity.
 function precipitation(f, cycle, time, p, strength) {
-  const daylight = Math.cos(2 * Math.PI * (START_TOD + time / f.dayLen - 0.58));
+  const daylight = Math.cos(2 * Math.PI * (START_TOD + elapsedDays(f, time) - 0.58));
   const snowLine = 3070 + 215 * daylight + 180 * Math.sin(f.seed + cycle * 2.3) - 155 * strength;
   const altitude = Number.isFinite(p.y) ? worldYToAlt(p.y) : p.alt ?? 2000;
   const liquid = 1 - smooth01((altitude - snowLine + 150) / 300);
@@ -106,11 +106,11 @@ export function sampleV13(f, simSec, p = { x: 0, z: 0 }) {
 }
 
 export function v13Day(frontOrMode, simSec, startTod = START_TOD) {
-  const dayLen = frontOrMode.dayLen || (MODES[frontOrMode] || MODES.trek).dayLen;
-  const totalDays = startTod + simSec / dayLen;
+  const clock = frontOrMode.dayLen ? frontOrMode : MODES[frontOrMode] || MODES.trek;
+  const totalDays = startTod + elapsedDays(clock, simSec);
   const tod = totalDays - Math.floor(totalDays);
   return {
-    timeOfDay: tod, dayNumber: Math.floor(totalDays) + 1, dayLenSec: dayLen, simSec,
+    timeOfDay: tod, dayNumber: Math.floor(totalDays) + 1, dayLenSec: clock.dayLen, simSec,
     isNight: tod < 0.23 || tod >= 0.81,
     nightMix: tod < 0.229 || tod >= 0.8125 ? 1 : tod < 0.333 ? (0.333 - tod) / 0.104 : tod >= 0.6875 ? (tod - 0.6875) / 0.125 : 0,
   };

@@ -2,7 +2,7 @@
 // The full journey test is separate (walk.mjs).
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {launch,open,start,viewAt,validate} from './browser.mjs';
+import {launch,open,start,viewAt,atCampSpring,validate} from './browser.mjs';
 const dir=process.env.OUT||'docs/tests/v14/hazards';
 fs.mkdirSync(dir,{recursive:true});
 const browser=await launch();
@@ -64,7 +64,7 @@ async function braceUnderBanner(tab, touch = false) {
   else await tab.keyboard.press('v');
 }
 async function pit(tab,touch=false){
-  await viewAt(tab,'notch',5);
+  await viewAt(tab,'notch',6.5);
   await zone(tab,'r-snowpit',-.2);
   const shot=await take(tab,touch?'pit-mobile':'pit');
   assert.match(shot.hz,/附近危险.+雪坑/);
@@ -75,7 +75,7 @@ async function pit(tab,touch=false){
     await session.send('Input.dispatchTouchEvent',{type:'touchStart',
       touchPoints:[{x:b.x+b.width/2,y:b.y+b.height*.06,id:1}]});
   } else await tab.keyboard.down('w');
-  await tab.waitForFunction(()=>game.run.pit,null,{timeout:4200});
+  await tab.waitForFunction(()=>game.run.pit,null,{timeout:8000});
   if(touch)await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   else await tab.keyboard.up('w');
   const active=await take(tab,touch?'pit-mobile-help':'pit-help');
@@ -93,7 +93,8 @@ try {
  const page=await open(browser,{width:1360,height:800});
  page.setDefaultTimeout(8000);
  await start(page,{wait:650});
- await viewAt(page,'scree',-21);
+ // 从落石带外侧出发，确保减速通过石海时能在 7 秒有效期内步入危险区。
+ await viewAt(page,'scree',-13.5);
  await page.waitForFunction(()=>document.getElementById('mountainTime').textContent.includes(' 10:'));
  await zone(page,'r-rockfall',4);
  await page.waitForFunction(()=>document.getElementById('hazardBanner').textContent.includes('前兆预警'));
@@ -127,7 +128,7 @@ try {
  // Isolate wind from independent ridge fog. The hazard plan still uses the room seed.
  await page.evaluate(async()=>{
    const {v13Front}=await import('/shared/weather.js');
-   game.room.front=v13Front(3,game.room.mode);
+   game.room.front=v13Front(1,game.room.mode);
  });
  await viewAt(page,'plane',290);
  await zone(page,'r-crosswind',-.3);
@@ -156,15 +157,7 @@ try {
  await pit(page);
  await viewAt(page,'camp2900',-20);
  await zone(page,null,0);
- await page.evaluate(async ()=>{
-   const {waterView,WATER_BY_ID}=await import('/shared/sites.js');
-   const {player:p,room:r}=game;
-   const spring=WATER_BY_ID['w-2900'];
-   while(waterView(spring,r.seed).dry)r.seed++;
-   const y=game.world.collision.surface(spring.x,spring.z);
-   Object.assign(p,{x:spring.x,z:spring.z,y});game.state.pos.set(spring.x,y,spring.z);
-   game.action('drink');
- });
+ await atCampSpring(page);
  const ws=await take(page,'spring');
  assert.equal(ws.act,'fillWater');
  const water=await page.evaluate(()=>game.run.derived.waterServings);
@@ -187,9 +180,9 @@ try {
  assert.match(await page.innerText('#mountainTime'),/^第2天 00:/);
  await take(page,'midnight');
  await page.keyboard.press('j');
- await page.click('[data-jact="claim"]');
- await page.waitForFunction(()=>game.run.claims[2]===1);
- await page.waitForFunction(()=>document.querySelector('#journal .dialog-feedback')?.innerText.includes('已领取'));
+ assert.equal(await page.locator('[data-jact="claim"]').count(),0);
+ await page.click('[data-jact="water"]');
+ await page.waitForFunction(()=>document.querySelector('#journal .dialog-feedback')?.innerText.includes('最近水源'));
  await page.click('[data-jact="forecast"]');
  await take(page,'journal',300);
  await page.click('#journalClose');

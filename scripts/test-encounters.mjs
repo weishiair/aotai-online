@@ -37,7 +37,7 @@ const now = r.wallNow();
 for (const [p, sign] of [[a, -1], [b, 1]]) {
   assert.ok(r.pos(p, { ...view(8, sign), runId: p.runId }, now));
 }
-const first = point(8 + MODES.trek.pace * 7);
+const first = point(8 + Math.max(26, MODES.trek.pace * 7));
 assert.ok(concealed(a, first, now));
 assert.ok(!concealed(b, first, now));
 assert.ok(!concealed(a, point(10), now));
@@ -52,7 +52,8 @@ const story = r.legacy.story;
 assert.ok(story?.kind === 'npc' && story.walking && story.origin > first.s);
 for (const p of [a, b]) assert.ok(concealed(p, story, r.wallNow()));
 const next = walkingPoint({ ...story, start: 0 }, story.walkSec * 1000);
-r.advance(Math.ceil(story.walkSec));
+// Room.advance 每次最多处理 50 秒，慢速行者可能需要跨过多个窗口。
+for (let i = 0; i < Math.ceil(story.walkSec); i++) r.advance(1);
 assert.equal(r.legacy.story, story);
 assert.ok(distance(story, next) < 0.001 && !story.walking && story.s < story.origin);
 console.log('PASS both views, close exclusion, stale and invalid views, shared motion', story.origin, story.s);
@@ -91,7 +92,7 @@ console.log('PASS unseen approach and camera reset on disconnect');
 const night = new Room('trek', () => {}, 0, 124);
 const hiker = depart(night, 1);
 night.legacy.npcDoneRuns.add(hiker.runId);
-night.simSec = 630;
+night.simSec = night.front.dayLen * 14 / 24;
 night.advance(.25);
 const lamp = night.legacy.story;
 assert.ok(lamp.kind === 'light' && !lamp.walking && distance(hiker, lamp) > AI_RANGE);
@@ -237,7 +238,7 @@ function standBy(p, h) {
   room.advance(0.25);
   assert.equal(lead.food, stock - 1);
   assert.equal(tail.action, 'eat');
-  room.advance(14);
+  room.advance(19);
   assert.ok(['pitch', 'sleep'].includes(du.action));
   assert.equal(photographer.action, 'shelter');
   room.advance(21);

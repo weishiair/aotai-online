@@ -2051,8 +2051,7 @@ export class MapView {
       g.restore();
       const major = mid || target;
       const baseName = wp.alias && scale > .46 ? `${wp.name}（${wp.alias}）` : wp.name;
-      const supply = ctx?.campSupplies?.find(c => c.campIndex === wp.index);
-      const caption = baseName + (supply && scale>.46 ? ' · 干粮 '+supply.remaining+' 份' : '') + (scale>.46 && major ? '  '+WAYPOINTS[wp.index].alt+' m' : '');
+      const caption = baseName + (scale>.46 && major ? '  '+WAYPOINTS[wp.index].alt+' m' : '');
       const side = ['lake','highGate','divide','shelter','mingxing','forest','brook','summit','camp2900'].includes(wp.id) && scale<.44;
       const rightSide = ['camp2900','highGate','shelter','mingxing'].includes(wp.id);
       const sign = rightSide ? 1 : -1;

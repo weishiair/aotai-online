@@ -6,6 +6,7 @@ import { GLTFLoader } from '/vendor/GLTFLoader.js';
 import { makeOutfit, getHikerModelPart, onHikerModelReady, isHikerModelReady } from './outfit.js';
 import { preloadFpViewmodel, isFpViewmodelReady, onFpViewmodelReady, cloneFpPart, createSupplyHand } from './fp-assets.js';
 import { makeTextSprite } from './sprites.js';
+import { STOVE_TASKS } from '/shared/camp.js';
 
 const GLB_URL = '/art/tent-interior.glb';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -446,7 +447,8 @@ export function createTentInterior(renderer) {
     wave:   1.10,
   };
   let fpAction = null;       // { kind, elapsed, duration }
-  let fpTaskMode = null;     // 'cook' | 'treat' | 'repair' | 'sleep' | null
+  let warmReach = 0;
+  let fpTaskMode = null;     // 'cook' | 'warm' | 'treat' | 'repair' | 'sleep' | null
 
   function playAction(kind) {
     if (!kind || !FP_DURATIONS[kind]) return false;
@@ -457,17 +459,78 @@ export function createTentInterior(renderer) {
 
   function buildFallbackForearm(color, side) {
     const grp = new THREE.Group();
-    const sleeveMat = new THREE.MeshStandardMaterial({ color, roughness: 0.65 });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color, roughness: 0.93 });
     const cuffMat = new THREE.MeshStandardMaterial({ color: 0x1c2430, roughness: 0.78 });
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.088, 0.28, 14), sleeveMat);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.049, 0.28, 14), sleeveMat);
     sleeve.position.y = -0.14;
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.074, 0.06, 14), cuffMat);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.046, 0.06, 14), cuffMat);
     cuff.position.y = -0.29;
     const glove = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.11, 0.095), cuffMat);
     glove.position.set(0, -0.37, 0.01);
     grp.add(sleeve, cuff, glove);
     grp.name = side > 0 ? 'FP_Fallback_L' : 'FP_Fallback_R';
     return grp;
+  }
+
+  // 只加工帐内副本，室外仍共用 GLB 的原始几何和材质。
+  const tentArmGeometry = new WeakMap();
+  const tentSleeves = new WeakMap();
+  const openGloves = [];
+  function fitTentArm(source, side) {
+    const geometry = source.clone();
+    const pos = geometry.attributes.position;
+    const open = pos.clone();
+    let hasFingers = false;
+    for (let i = 0; i < pos.count; i++) {
+      // 前臂沿 -Y 延伸，袖口和表带随袖管一起收窄，到掌根恢复原宽。
+      const length = -pos.getY(i);
+      const x = pos.getX(i), z = pos.getZ(i);
+      const taper = 0.72 + 0.28 * THREE.MathUtils.smoothstep(length, 0.326, 0.355);
+      pos.setXYZ(i, x * taper, -length, z * taper);
+      open.copyAt(i, pos, i);
+      if (length <= 0.41) continue;
+      // 以指根为轴松开握持，沿掌宽微微分指。
+      const bend = THREE.MathUtils.smoothstep(length, 0.41, 0.455);
+      const angle = 0.57 * bend;
+      const along = length - 0.41;
+      const back = side * x;
+      open.setXYZ(i, side * (back * Math.cos(angle) + along * Math.sin(angle)),
+        -0.41 - along * Math.cos(angle) + back * Math.sin(angle), z + (z - 0.007) * bend * 0.36);
+      hasFingers = true;
+    }
+    if (hasFingers) {
+      geometry.setAttribute('position', open);
+      geometry.computeVertexNormals();
+      geometry.morphAttributes.normal = [geometry.attributes.normal.clone()];
+      geometry.morphAttributes.position = [open];
+      geometry.setAttribute('position', pos);
+    }
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+
+  function prepareTentArm(arm, side) {
+    arm.rotation.y = Math.PI;
+    arm.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      const source = mesh.geometry;
+      if (!tentArmGeometry.has(source)) tentArmGeometry.set(source, fitTentArm(source, side));
+      mesh.geometry = tentArmGeometry.get(source);
+      if (mesh.geometry.morphAttributes.position) {
+        mesh.updateMorphTargets();
+        openGloves.push(mesh);
+      }
+      const material = mesh.material;
+      if (material.name !== 'Mat_Shell_Tint') return;
+      if (!tentSleeves.has(material)) {
+        const fabric = material.clone();
+        fabric.roughness = 0.93;
+        fabric.metalness = 0;
+        tentSleeves.set(material, fabric);
+      }
+      mesh.material = tentSleeves.get(material);
+    });
   }
 
   let supplyHand;
@@ -486,14 +549,14 @@ export function createTentInterior(renderer) {
     if (mapHand) attachMapHands(mapHand);
     fpMeshL.clear();
     clearMeshes(fpMeshR, fpPropsR);
+    openGloves.length = 0;
 
     // 优先使用专供近景的 /art/fp-viewmodel.glb（带袖口褶皱、左腕海拔表、三节分指防风手套）
     const hiL = cloneFpPart('FP_Forearm_L', color);
     const hiR = cloneFpPart('FP_Forearm_R', color);
     if (hiL && hiR) {
-      // Ry(180°) 使掌心与弯曲指尖朝向中线内扣，左腕海拔表与拇指朝上对准视线
-      hiL.rotation.y = Math.PI;
-      hiR.rotation.y = Math.PI;
+      prepareTentArm(hiL, 1);
+      prepareTentArm(hiR, -1);
       fpMeshL.add(hiL);
       fpMeshR.add(hiR);
       fpBuiltBlender = true;
@@ -641,11 +704,12 @@ export function createTentInterior(renderer) {
     if (!fpAction && fpTaskMode && sm < 0.5) {
       if (fpTaskMode === 'cook') {
         const warm = reduced ? 0 : Math.sin(time * 2.8);
-        L.x = -0.18; L.y = -0.175 + warm * 0.008; L.z = -0.17; L.rx = 1.48; L.ry = -0.24; L.rz = -0.22;
-        R.x =  0.17; R.y = -0.165 - warm * 0.006; R.z = -0.19; R.rx = 1.54; R.ry =  0.24; R.rz =  0.18;
+        const spread = Math.min(0.21, 0.11 + camera.aspect * 0.09);
+        L.x = -spread; L.y = -0.19 + warm * 0.005; L.z = -0.20; L.rx = 1.88; L.ry = -0.17; L.rz = 0.26;
+        R.x = spread; R.y = -0.18 - warm * 0.004; R.z = -0.21; R.rx = 1.99; R.ry = 0.10; R.rz = -0.30;
         fpProps.mug.visible = true;
-        fpProps.mug.position.set(-0.02, -0.05, 0.05);
-        fpProps.mug.rotation.set(-1.50, 0, 0);
+        fpProps.mug.position.set(-0.14, -0.06, -0.074);
+        fpProps.mug.rotation.set(-1.98, 0, 0);
       } else if (fpTaskMode === 'treat') {
         const w = reduced ? 0 : Math.sin(time * 5.2);
         L.x = -0.14; L.y = -0.165; L.z = -0.19; L.rx = 1.50; L.ry = -0.34; L.rz = -0.30;
@@ -689,18 +753,21 @@ export function createTentInterior(renderer) {
           // 右手举高山打火机伸向门厅炉头，明黄火苗清晰跃动在掌前上方
           const reach = smoothstep(0.0, 0.24, u) * (1 - smoothstep(0.76, 1.0, u));
           const spark = smoothstep(0.24, 0.74, u);
-          R.x = THREE.MathUtils.lerp(R.x, 0.15, reach);
-          R.y = THREE.MathUtils.lerp(R.y, -0.14, reach);
+          R.x = THREE.MathUtils.lerp(R.x, Math.min(0.205, 0.117 + camera.aspect * 0.075), reach);
+          R.y = THREE.MathUtils.lerp(R.y, -0.164, reach);
           R.z = THREE.MathUtils.lerp(R.z, -0.22, reach);
-          R.rx = THREE.MathUtils.lerp(R.rx, 1.56, reach);
-          R.ry = THREE.MathUtils.lerp(R.ry, 0.24, reach);
+          R.rx = THREE.MathUtils.lerp(R.rx, 2.10, reach);
+          R.rz = THREE.MathUtils.lerp(R.rz, -0.42, reach);
           fpProps.lighter.visible = reach > 0.18;
-          fpProps.lighter.position.set(-0.04, -0.08, 0.06);
+          fpProps.lighter.position.set(-0.065, -0.065, -0.077);
           fpProps.lighter.scale.setScalar(1.35);
-          fpProps.lighter.rotation.set(-1.55, 0.1, -0.08);
+          fpProps.lighter.rotation.set(-2.10, 0.1, -0.08);
           if (fpProps.lighterFlame) {
             fpProps.lighterFlame.visible = spark > 0.1;
-            fpProps.lighterFlame.scale.setScalar(1.15 + 0.35 * Math.sin(time * 42));
+            const flicker = reduced ? 0 : 0.14 * Math.sin(time * 32);
+            fpProps.lighterFlame.scale.y = 1 + flicker;
+            // GLB 火苗原点在机身中心，缩放时让焰根紧贴喷口。
+            if (fpPropsHighDetail) fpProps.lighterFlame.position.y = -0.05 * flicker;
           }
         } else if (supplyHand && (kind === 'drink' || kind === 'eat')) {
           R.y -= .18 * smoothstep(0,.10,Math.min(u,1-u));
@@ -809,9 +876,33 @@ export function createTentInterior(renderer) {
       }
     }
 
+    // 打火机放下后再伸手，结束时沿原路径收回。持物动作优先使用原握姿。
+    const warming = fpTaskMode === 'warm' && !fpAction && sm < 0.5;
+    warmReach = clamp(warmReach + dt * (warming ? 1.7 : -2.4), 0, 1);
+    const reach = smoothstep(0, 1, warmReach);
+    const turn = reduced ? 0 : Math.sin(time * 1.55);
+    const roll = reduced ? 0 : Math.sin(time * 1.55 - 0.9);
+    const width = Math.min(1, camera.aspect / 0.84);
+    const zoom = Math.tan(camera.fov * Math.PI / 360) / 0.65;
+    const size = (0.35 + 0.65 * width) * Math.min(1, zoom);
+    if (reach > 0) {
+      const spread = (0.188 + 0.022 * smoothstep(0.85, 1.5, camera.aspect)) * size;
+      const pose = (arm, side) => {
+        const lift = side * (0.005 + 0.011 * turn);
+        arm.x = THREE.MathUtils.lerp(arm.x, side * spread, reach);
+        arm.y = THREE.MathUtils.lerp(arm.y, (-0.169 + lift) * size, reach);
+        arm.z = THREE.MathUtils.lerp(arm.z, -0.35 + (0.14 + lift) * size, reach);
+        arm.rx = THREE.MathUtils.lerp(arm.rx, 2.31 + 0.025 * breath, reach);
+        arm.ry *= 1 - reach;
+        arm.rz = THREE.MathUtils.lerp(arm.rz, -side * 0.5 + 0.035 * roll, reach);
+      };
+      pose(L, -1);
+      pose(R, 1);
+    }
+    for (const mesh of openGloves) mesh.morphTargetInfluences[0] = reach * (0.9 + 0.08 * turn);
     const holdingProp = !!(fpAction || fpTaskMode);
     fpRig.position.set(0, holdingProp ? downLook * 0.024 : 0, holdingProp ? downLook * 0.022 : 0);
-    const s = 0.48;
+    const s = 0.48 * THREE.MathUtils.lerp(1, size, reach);
     setVisible('Topo_Map', !mapPose.visible);
     fpArmL.scale.setScalar(s);
     fpArmR.scale.setScalar(s);
@@ -819,6 +910,10 @@ export function createTentInterior(renderer) {
     fpArmL.rotation.set(L.rx + swayPitch * 0.14, L.ry + swayYaw * 0.20, L.rz);
     fpArmR.position.set(R.x + swayYaw * 0.036, R.y + swayPitch * 0.028, R.z);
     fpArmR.rotation.set(R.rx + swayPitch * 0.14, R.ry + swayYaw * 0.20, R.rz);
+    if (reach > 0) {
+      fpArmL.rotateY((-1.73 + 0.23 * roll) * reach);
+      fpArmR.rotateY((1.53 + 0.27 * roll) * reach);
+    }
   }
 
   function disposeMateTag() {
@@ -1147,13 +1242,13 @@ export function createTentInterior(renderer) {
     const hasMate = !!mateInfo || (t.occupants?.length || 0) > 1;
     setVisible('Interact_Mate_Slot', hasMate);
     if (hasMate && mateInfo) {
-      const taskTextMap = { sleep: '休眠中', cook: '煮食中', melt: '融雪中', dry: '烘干中', treat: '包扎中', repair: '维修中' };
+      const taskTextMap = { sleep: '休眠中', cook: '煮食中', warm: '取暖中', melt: '融雪中', dry: '烘干中', treat: '包扎中', repair: '维修中' };
       const statusTag = mateInfo.taskKind ? taskTextMap[mateInfo.taskKind] || '' : mateInfo.injured ? '受伤' : mateInfo.shiver ? '发抖' : '同帐';
       const label = statusTag ? `${mateInfo.name} · ${statusTag}` : mateInfo.name;
       mateState = {
         present: true,
         sleeping: mateInfo.taskKind === 'sleep',
-        cooking: ['cook', 'melt', 'dry'].includes(mateInfo.taskKind),
+        cooking: STOVE_TASKS.includes(mateInfo.taskKind),
         shiver: !!mateInfo.shiver,
         injured: !!mateInfo.injured,
         lampOn: !!mateInfo.lampOn,
@@ -1174,7 +1269,7 @@ export function createTentInterior(renderer) {
     const tk = run.task?.kind || null;
     fpTaskMode = (tk === 'cook' || tk === 'melt' || tk === 'dry')
       ? 'cook'
-      : (tk === 'treat' || tk === 'repair' || tk === 'sleep')
+      : (tk === 'warm' || tk === 'treat' || tk === 'repair' || tk === 'sleep')
         ? tk
         : null;
 
@@ -1188,7 +1283,7 @@ export function createTentInterior(renderer) {
 
     const activeTask = (...kinds) => kinds.includes(tk) ||
       (t.occupantDetails || []).some(o => kinds.includes(o.taskKind));
-    const anyCooking = activeTask('cook', 'melt', 'dry');
+    const anyCooking = activeTask(...STOVE_TASKS);
     setVisible('Prop_Flame', hasStove && anyCooking);
 
     // 压缩食品袋堆（1~3 袋随余粮变化）
@@ -1429,6 +1524,7 @@ export function createTentInterior(renderer) {
       targetFov = clamp(targetFov + (deltaY > 0 ? 3.5 : -3.5), 42, 76);
     },
     resetView(withEnter = false) {
+      warmReach = 0;
       targetYaw = restYaw;
       targetPitch = restPitch;
       yaw = targetYaw;

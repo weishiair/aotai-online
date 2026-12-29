@@ -40,7 +40,9 @@ try {
  assert.ok(await tab.isVisible('#mapOverlay'),'first Esc only cancels pending mark');
  assert.equal(await tab.evaluate(()=>!!game.mapView._pendingMark),false);
  await key('Escape');assert.equal(await tab.isVisible('#mapOverlay'),false);
- await viewAt(tab,'camp2900',0);await tab.waitForSelector('#rescueBar[data-kind=claimSupply]');
+ await viewAt(tab,'camp2900',0);
+ await tab.evaluate(()=>game.action('drop',{uid:game.player.inventory.find(i=>i.id==='food').uid,qty:1}));
+ await tab.waitForSelector('#rescueBar[data-kind=pickup]');
  await key('p');await tab.waitForSelector('#rescueBar',{state:'hidden'});
  await key('Escape');await tab.waitForSelector('#rescueBar');
  console.log('PASS 4 dialogs, map zoom/Escape and scenic mode');

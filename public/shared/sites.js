@@ -1,5 +1,5 @@
-// 虚构水源、营地应急物资和场景锚点。只读路线投影，不依赖渲染画质。
-import { byId as L, byScenicId, WAYPOINTS, headingAt, routePointByDist, RIDGE_START, RIDGE_END, ROUTE_LENGTH, ALT_SCALE, worldYToAlt } from './mountain.js';
+// 虚构水源和场景锚点。只读路线投影，不依赖渲染画质。
+import { byId as L, byScenicId, headingAt, routePointByDist, RIDGE_START, RIDGE_END, ROUTE_LENGTH, ALT_SCALE, worldYToAlt } from './mountain.js';
 import { camps, distance, project, fork, marks } from './progress.js';
 import { heightAt } from './height.js';
 import { MODES, LIMIT_G } from './catalog.js';
@@ -84,15 +84,6 @@ export function waterOffer(view, gear) {
 export function nearestWaterSources(p, seed, used = {}, max = 4) {
   return WATER_SOURCES.map((w) => ({ ...waterView(w, seed, used[w.id] || 0), distanceM: Math.round(distance(w, p) * ALT_SCALE) }))
     .sort((a, b) => distance(a, p) - distance(b, p)).slice(0, max);
-}
-
-export function campSupplyCapacity(modeId, campIndex) {
-  return (MODES[modeId]?.campSupplies || {})[WAYPOINTS[campIndex]?.id] || 0;
-}
-const SUPPLY_KEEPERS = new Set(['camp2900','shelter']);
-export function campSupplyList(modeId) {
-  const mode = MODES[modeId] || MODES.trek;
-  return Object.entries(mode.campSupplies || {}).map(([id, qty]) => ({ ...besideTrail(L[id].s, .75), campIndex: L[id].index, campId: id, campName: L[id].name, keeper: SUPPLY_KEEPERS.has(id), qty, item: 'food' }));
 }
 
 // 场景叙事锚点：固定 s 与侧向偏移；避开营地中心，便于落脚与绕行。

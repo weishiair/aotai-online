@@ -1327,7 +1327,8 @@ dialog::backdrop {
 .tent-target-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: rgba(223, 233, 242, 0.8); }
 .tent-target-row label { white-space: nowrap; }
 .tent-target-row select { flex: 1; min-width: 160px; max-width: 280px; height: 36px !important; }
-.tent-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.tent-actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.tent-actions [data-tent-action="pack"] { grid-column: span 2; }
 .tent-action {
   display: flex;
   flex-direction: column;
@@ -1826,7 +1827,7 @@ body:not(.touch-mode) .touch-help, body.touch-mode .mouse-help { display: none !
   .tent-stat { flex: 0 1 auto; min-width: 72px; padding: 4px 6px; }
   .tent-stat span { font-size: 8.5px; }
   .tent-stat b { font-size: 11px; }
-  .tent-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .tent-actions { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
   .tent-action { min-height: 48px; padding: 3px 2px; font-size: 10px; gap: 1px; }
   .tent-action .icon { width: 15px; height: 15px; }
   .tent-action small { display: none; }

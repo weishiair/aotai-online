@@ -19,6 +19,9 @@ __pycache__/
 /runtime/
 /ziliao/
 
+# 本地外部配乐文件（不随开源仓库分发）
+/public/audio/menu-theme.mp3
+
 # 旧版原始测试日志含本机路径和局域网地址
 /docs/tests/*.txt
 /docs/tests/v13/**/*.txt

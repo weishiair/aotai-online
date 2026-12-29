@@ -14,7 +14,8 @@ try {
   tab.on('request',r=>urls.push(new URL(r.url()).pathname));
   await start(tab,{name:'报告匿名测试',wait:800,online:!mobile});
   await tab.waitForTimeout(1280);
-  if(mobile)await tab.tap('#btnGuideMobile');else await tab.click('#guideBtn');
+  if (mobile) await tab.tap('#btnGuideMobile');
+  else await tab.keyboard.press('Shift+Slash');
   await tab.waitForFunction(()=>document.getElementById('performanceSummary').innerText.includes('P95'));
   await tab.waitForTimeout(380);
   await tab.screenshot({path:dir+'/'+w+'.jpg',quality:90});
@@ -47,7 +48,8 @@ try {
   assert.equal(paused.renderSize[0],Math.floor(w*.75));
   await tab.click('#guideClose');
   await tab.waitForTimeout(1150);
-  if(mobile) await tab.tap('#btnGuideMobile');else await tab.click('#guideBtn');
+  if (mobile) await tab.tap('#btnGuideMobile');
+  else await tab.keyboard.press('Shift+Slash');
   const again=await getReport('recent');
   assert.ok(again.last30s.frames>prev.last30s.frames);
   assert.ok(again.last30s.settings.length>=2);

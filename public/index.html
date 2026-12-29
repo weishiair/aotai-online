@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a0c0e">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
-<title>鳌太线 v1.4.1 · 归途</title>
+<title>鳌太线 v5.0 · 归途</title>
 <style>
   /* Keep the retry control reachable even if a stylesheet fails. */
   #boot { position: fixed; inset: 0; z-index: 210; background: #0a0c0e; color: #f2f5f7; }
@@ -46,6 +46,9 @@
       <a id="classicLink" href="/classic/index.html" class="topbar-btn" title="离线续玩 v1.3 旧档，按到湖条件结算">经典旧档</a>
       <button id="fieldGuide" type="button" class="topbar-btn" title="穿越指南">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg><span>穿越指南</span>
+      </button>
+      <button id="musicBtn" type="button" class="topbar-btn" aria-pressed="true" title="主界面配乐《铁脊》" aria-label="配乐开关">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg><span>配乐</span>
       </button>
       <label class="quality-label" for="quality">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h8m4 0h6M3 12h2m4 0h12M3 18h11m4 0h3"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>
@@ -91,8 +94,8 @@
         <label class="field" for="mode">
           <span>旅程模式</span>
           <select id="mode">
-            <option value="roam">风景漫游 · 约 8–12 分</option>
-            <option value="trek" selected>沉浸穿越 · 约 35–65 分</option>
+            <option value="roam">风景漫游 · 约 20 分</option>
+            <option value="trek" selected>沉浸穿越 · 约 2–3 小时</option>
             <option value="extreme">极境挑战 · 约 60–90 分</option>
           </select>
         </label>
@@ -107,8 +110,8 @@
 
         <div class="gear-entry-card" aria-label="行囊整备入口">
           <div class="gear-entry-info">
-            <span class="gear-entry-label">当前行囊</span>
-            <strong id="titlePackSummary">均衡自给 · 13.85 kg · 余 ¥815</strong>
+            <span id="titlePackLabel" class="gear-entry-label">当前行囊</span>
+            <strong id="titlePackSummary">均衡自给 · 13.45 kg · 余 ¥893</strong>
           </div>
           <div class="gear-entry-btns">
             <button id="openGearBtn" type="button" class="gear-open-btn">整备行囊</button>
@@ -303,7 +306,7 @@
 
   <footer class="join-footer">
     <span>仅供虚拟体验 · 严禁非法穿越真实鳌太线</span>
-    <span>v1.4 · 归途</span>
+    <span>v5.0 · 归途</span>
   </footer>
 </section>
 
@@ -563,7 +566,7 @@
       </div>
       <div class="needs-meta">
         <span id="wetText"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8S5.5 9.5 5.5 14a6.5 6.5 0 0 0 13 0C18.5 9.5 12 2.8 12 2.8Z"/></svg>干燥</span>
-        <span id="weightText"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l2 13H4L6 7Zm3 0V5a3 3 0 0 1 6 0v2"/></svg>13.85 kg · 标准</span>
+        <span id="weightText"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l2 13H4L6 7Zm3 0V5a3 3 0 0 1 6 0v2"/></svg>13.45 kg · 标准</span>
         <span id="needsAlertInline" class="needs-alert-inline" hidden></span>
       </div>
       <div class="needs-details" id="needsDetails">
@@ -670,6 +673,7 @@
         <div class="pause-row"><span>极简液位界面</span><button type="button" id="pauseHudBtn" data-pause="hud">开启</button></div>
         <div class="pause-row"><span>航点浮标文字 (L)</span><button type="button" id="pauseLabelBtn" data-pause="label">关闭</button></div>
         <div class="pause-row"><span>风雪环境音效</span><button type="button" id="pauseMuteBtn" data-pause="mute">开启</button></div>
+        <div class="pause-row"><span>山行配乐</span><button type="button" id="pauseMusicBtn" data-pause="music">开启</button></div>
         <div class="pause-row" id="pauseFlyRow" hidden><span>飞天地形巡览 (O)</span><button type="button" data-pause="fly">进入</button></div>
       </div>
       <div class="pause-danger-row">
@@ -869,6 +873,7 @@
       <button type="button" class="tent-action" data-tent-action="sleep2"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5ZM15 4h3l-3 3h3"/></svg><span>睡 2 小时</span><small>恢复 · 耗食水</small></button>
       <button type="button" class="tent-action" data-tent-action="sleep4"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5ZM13 4h4l-4 4h4"/></svg><span>睡 4 小时</span><small>长休 · 耗食水</small></button>
       <button type="button" class="tent-action" data-tent-action="cook"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20c-1 8-19 8-20 0ZM7 22h10M8 3c-3 2 2 3 0 6M13 2c-3 2 2 3 0 6M18 3c-3 2 2 3 0 6"/></svg><span>煮食</span><small>炉具 + 1 气 + 1 食</small></button>
+      <button type="button" class="tent-action" data-tent-action="warm"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 6-7 8-7 13a7 7 0 0 0 14 0c0-3-1-5-3-7l-1 3c0-4-1-7-3-9ZM12 13c0 2-3 3-3 6a3 3 0 0 0 6 0c0-2-1-4-3-6Z"/></svg><span>烤火取暖</span><small>30 秒 · 1 格气 · 最高 +1.5°C</small></button>
       <button type="button" class="tent-action" data-tent-action="melt"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8S5.5 9.5 5.5 14a6.5 6.5 0 0 0 13 0C18.5 9.5 12 2.8 12 2.8ZM4 20h16"/></svg><span>融雪</span><small>炉具 + 1 气 + 雪源</small></button>
       <button type="button" class="tent-action" data-tent-action="dry"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8c3-3 5 3 8 0s5 3 8 0M4 13c3-3 5 3 8 0s5 3 8 0M4 18c3-3 5 3 8 0s5 3 8 0"/></svg><span>烘干</span><small>炉具 + 1 气</small></button>
       <button type="button" class="tent-action" data-tent-action="treat"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3Z"/></svg><span>治疗</span><small>急救包 ×1</small></button>
@@ -876,7 +881,7 @@
       <button type="button" class="tent-action" data-tent-action="leave"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6M9 12h11m-4-4 4 4-4 4"/></svg><span>离帐</span><small>离开帐内</small></button>
       <button type="button" class="tent-action" data-tent-action="pack"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4V7Zm4 0V4h8v3M8 11h8m-8 4h5"/></svg><span>收帐</span><small>收回背包</small></button>
     </div>
-    <div id="campTaskPreview" class="camp-task-preview">睡眠按钮会预估醒来时的耐久。睡眠中仍会消耗食物和水分。</div>
+    <div id="campTaskPreview" class="camp-task-preview">睡眠中仍消耗食水。取暖提高体温，烘干降低湿冷。</div>
     <div class="tent-task-row">
       <div id="tentTaskStatus" role="status" aria-live="polite">当前没有进行中的帐内任务。</div>
       <button id="tentTaskCancel" type="button" class="btn-ghost btn-small">取消任务</button>
@@ -914,7 +919,6 @@
       <div id="steps">
         <h3 class="journal-h">扎营与路况</h3>
         <div id="campActions" class="journal-action-row">
-          <button type="button" data-jact="claim">领取营地应急干粮</button>
           <button type="button" data-jact="water">查水源 · 近身补水</button>
           <button type="button" data-jact="forecast">天气预报</button>
           <button type="button" data-jact="wait">招呼等我</button>
@@ -929,6 +933,7 @@
           <h3 class="journal-h">帐内快捷行动</h3>
           <div class="journal-action-row" role="group" aria-label="帐内快捷行动">
             <button type="button" data-tent-action="cook">煮食</button>
+            <button type="button" data-tent-action="warm">烤火取暖</button>
             <button type="button" data-tent-action="melt">融雪</button>
             <button type="button" data-tent-action="dry">烘干</button>
             <button type="button" data-tent-action="treat">治疗</button>
@@ -1019,7 +1024,7 @@
       </label>
       <label class="check-row journal-check" for="trekGuideToggle">
         <input type="checkbox" id="trekGuideToggle" checked>
-        <span class="check-text"><b>沉浸情境引导</b><small>在沉浸穿越中显示开局微引导及首次入夜、变天、营地补给等轻提示。</small></span>
+        <span class="check-text"><b>沉浸情境引导</b><small>在沉浸穿越中显示开局微引导及首次入夜、变天、靠近水源等轻提示。</small></span>
       </label>
       <label class="field" for="note"><span>玛尼堆留言</span>
         <select id="note" aria-label="玛尼堆留言">
@@ -1121,11 +1126,11 @@
   </div>
 </div>
 
-<!-- ══════════════════════════ 秦岭穿越指南 v1.4 ══════════════════════════ -->
+<!-- ══════════════════════════ 秦岭穿越指南 v5.0 ══════════════════════════ -->
 <div id="guideModal" class="modal-backdrop" hidden>
   <div class="modal-card panel guide-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
     <div class="modal-head">
-      <h3 id="guideTitle">秦岭穿越指南 · v1.4</h3>
+      <h3 id="guideTitle">秦岭穿越指南 · v5.0</h3>
       <button id="guideClose" type="button" class="modal-close" aria-label="关闭">✕</button>
     </div>
     <section class="graphics">
@@ -1181,11 +1186,11 @@
       <b>辨路</b>　漫游保留明显路迹。沉浸和极境没有连续土路，沿途仅有零星布条、石堆和岔口路旗。红色路旗标记主线，蓝旗标记白石支路和林侧绕道。白石支路较短、背风，沉浸和极境模式下碎石会拖慢步速。归途短坡较快，碎石上注意停步、稳步和落石预警。开启导航辅助后，罗盘指向下一个路弯，数字是到目标地标的剩余主线距离。转回头不会丢掉已盖的章。<br>
       <b>加速和跨越</b>　沉浸和极境按住 Shift 短时加速，空格每按一次跨越一次。石海和陡坡会限制加速，稳步和搀扶时不能跑跳。超过 20 公斤无法加速，极境下也不能跨越。体力不足时停步休息。漫游可以按住空格连续跳跃。<br>
       <b>沿途风险</b>　红带内可能被落石击中，预警时退到带外。遇深雪先切稳步，陷入雪坑可连续按 F 或点按挣脱，也可以让已系绳的同伴拉出。林下暗冰会影响制动。在有空水瓶的情况下，靠近泉眼可按 F 补水。雪源需要炉具和燃气。<br>
-      <b>采购与负重</b>　三种模式预算不同。出发前在采购页配齐帐篷、睡袋、食水、头灯与炉具等物资；同类耐用品互斥，消耗品可叠加。余款出发后封存，总重影响步速与消耗，超过 25 kg 不能新增携行。预设清单只作起点，仍需按自己的计划核对。<br>
+      <b>采购与负重</b>　三种模式都要自备口粮。出发前在采购页配齐帐篷、睡袋、食水、头灯与炉具等物资；同类耐用品互斥，消耗品可叠加。余款出发后封存，总重影响步速与消耗，超过 25 kg 不能新增携行。预设清单只作起点，仍需按自己的计划核对。<br>
         <b>山中天气</b>　在手记查看月份、风向、气温和沿途预报。高山夏季也可能降雪或遇到雷雨、冰雹。雨停后石面仍会湿滑，低温时可能结冰。留意山雾和地吹雪，扎营前查看背风条件。<br>
-      <b>山中时间</b>　新房间从第 1 天 06:20 开始，联机共用房间时钟。漫游每 10 分钟、沉浸与极境每 18 分钟过一个游戏日。山中时间按小时和分钟显示，行程用时按分钟和秒显示。看图、查手记和打开指南时，山中时间照常推进。离线独行切到后台时暂停。<br>
+      <b>山中时间</b>　新房间从第 1 天 06:20 开始，联机共用房间时钟。一个游戏日，漫游为 20 分钟，沉浸为 48 分钟，极境为 18 分钟。沉浸穿越在开阔路段自动提速，靠近地标、碎石带或爬坡时收步。山中时间按小时和分钟显示，行程用时按分钟和秒显示。看图、查手记和打开指南时，山中时间照常推进。离线独行切到后台时暂停。<br>
       <b>六项需求</b>　健康、体力、饱腹、水分、精力与体温相互牵动。留意 HUD 的数值、图标与提醒，不要只凭颜色判断。进食、喝水、休息、扎营与正确处理伤势各有作用；湿冷、高反与旧伤不会因一次睡眠自动消失。<br>
-      <b>营地与帐内</b>　按 C 或点扎营查看选址评估。正规营地、林间空地与背风处更稳妥，暴露山脊、碎石、陡坡与水面有风险或禁搭。预览给出帐温趋势、预计损耗与最近候选。帐内可睡眠、煮食、融雪、烘干、治疗、维修、离帐与收帐；未执行完的任务不扣未发生的消耗，移动、强风、破损或缺水会中断。<br>
+      <b>营地与帐内</b>　按 C 或点扎营查看选址评估。旧营地、林间空地与背风处更稳妥，暴露山脊、碎石、陡坡与水面有风险或禁搭。预览给出帐温趋势、预计损耗与最近候选。帐内可睡眠、取暖、煮食、融雪、烘干、治疗、维修、离帐与收帐；未执行完的任务不扣未发生的消耗，移动、强风、破损或缺水会中断。<br>
       <b>联机与合作</b>　进入同一服务、同一模式的好友可同行。手记里可邀请组队、搀扶、背负、赠食、邀请同帐、系协作绳与授权共用炉具。地图可标集合点、水源和危险，单人标记仅自己可见，组队后新标记全队可见，同类标记会移动，2 分钟后清除。倒地、求救、施救、通信器撤离与主动下撤各有条件，请先看提示再确认。<br>
       <b>地图与导航</b>　桌面按 M、手机点地图按钮可打开完整地图，缩放、拖动并点名单定位；打开地图会清除移动输入。沉浸穿越和极境挑战默认关闭导航辅助，但仍可手动看图确认同伴方位与求救。队友距离为水平直线游戏米。顶部里程按主线进度计算，绕行的实际距离单独记入结算。<br>
       <b>故事与内容提示</b>　走近沿途纪念石按 F 或点「调查」，在全图或手记的「叙事」页回读山难纪事和太白山前史，查看出处。收录进度保存在当前浏览器。纪念点由游戏设置，场景中的遇难者和遗物为虚构，调查没有物资奖励。出发前可开启“简化遇难者表现”，以覆盖物或纪念石替代人物，文字线索仍可回看。如感到不适，请休息或停止游玩。<br>

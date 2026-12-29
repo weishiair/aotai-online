@@ -31,22 +31,22 @@
       "id": "light",
       "name": "轻装通信",
       "mode": "trek",
-      "cart": {"tent":1,"downBag":1,"shell":1,"lamp":1,"sat":1,"kit":1,"food":6,"water":2},
-      "expected": {"totalYuan":4118,"balanceYuan":882,"massG":9900}
+      "cart": {"tent":1,"downBag":1,"shell":1,"lamp":1,"sat":1,"kit":1,"food":5,"water":2},
+      "expected": {"totalYuan":4079,"balanceYuan":921,"massG":9700}
     },
     {
       "id": "balanced",
       "name": "均衡自给",
       "mode": "trek",
-      "cart": {"tent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":8,"water":3,"poles":1,"stove":1,"fuel":2,"repair":1,"grip":1},
-      "expected": {"totalYuan":4185,"balanceYuan":815,"massG":13850}
+      "cart": {"tent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":6,"water":3,"poles":1,"stove":1,"fuel":2,"repair":1,"grip":1},
+      "expected": {"totalYuan":4107,"balanceYuan":893,"massG":13450}
     },
     {
       "id": "heavy",
       "name": "重装抗风",
       "mode": "trek",
-      "cart": {"alpineTent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":10,"water":5,"stove":1,"fuel":2,"repair":1,"grip":1},
-      "expected": {"totalYuan":4994,"balanceYuan":6,"massG":16050}
+      "cart": {"alpineTent":1,"downBag":1,"shell":1,"down":1,"lamp":1,"kit":1,"food":7,"water":5,"stove":1,"fuel":2,"repair":1,"grip":1},
+      "expected": {"totalYuan":4877,"balanceYuan":123,"massG":15450}
     },
     {
       "id": "extreme",

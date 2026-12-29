@@ -18,7 +18,8 @@ export async function open(browser,{width=1440,height=900,quality='2',url='/',mo
       window.game = { state, world, scene, camera, renderer, mapView, remotes, localActor, action, net, shop, setPanorama,
         get run(){ return run }, get room(){ return solo }, get player(){ return soloPlayer },
         get hiker(){ return self }, get card(){return cardApi},
-        get motion(){return localActor}, get sound(){return audioSys}, get diagnostics(){return diagnostics}, accept, maybeSaveNow, snapshot };
+        get motion(){return localActor}, get sound(){return audioSys}, get music(){return music},
+        get diagnostics(){return diagnostics}, accept, maybeSaveNow, snapshot };
     `;
     await route.fulfill({response,body});
   });
@@ -67,4 +68,19 @@ export async function viewAt(tab,waypoint,offset=-20,{hour=10,yaw=null,panorama=
     game.setPanorama(opts.panorama);
     return {s,x:p.x,z:p.z,y:p.y,ry:p.ry};
   },{waypoint,offset,hour,yaw,panorama,pitch});
+}
+
+// Put the hiker beside a flowing spring with space for one refill.
+export async function atCampSpring(tab) {
+  await tab.evaluate(async () => {
+    const { waterView, WATER_BY_ID } = await import('/shared/sites.js');
+    const { player, room, world, state } = game;
+    const spring = WATER_BY_ID['w-2900'];
+    while (waterView(spring, room.seed).dry) room.seed++;
+    const y = world.collision.surface(spring.x, spring.z);
+    Object.assign(player, { x: spring.x, z: spring.z, y });
+    state.pos.set(spring.x, y, spring.z);
+    game.action('drink');
+  });
+  await tab.waitForSelector('#rescueBar[data-kind="fillWater"]');
 }

@@ -546,8 +546,9 @@ export function initWorld(container, foothills) {
     else camera.layers.enable(1);
   }
 
-  function update(dt, focus, feet, localAir) {
+  function update(dt, focus, feet, localAir, hiker) {
     terrain.userData.focus(feet);
+    terrain.userData.updateSoles(hiker);
     grass.update(feet,focus,presets[quality].density,weather.mode);
     for (const site of districts)
       site.visible = site.userData.center.distanceToSquared(focus) < (site.userData.drawRadius * presets[quality].range) ** 2;

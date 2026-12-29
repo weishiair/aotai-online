@@ -29,7 +29,7 @@ try {
     });
     for(const limit of [30,60,90,0]){
       if(limit!==30){
-        await tab.click('#guideBtn');
+        await tab.keyboard.press('Shift+Slash');
         await tab.selectOption('#frameLimit',String(limit));
         assert.equal(await tab.inputValue('#shopFrameLimit'),String(limit));
         await tab.click('#guideClose');
@@ -59,7 +59,7 @@ try {
       if (online) assert.ok(sample.sent >= 6.5*sample.seconds && sample.sent <= sample.seconds/.115+1);
       validate();
     }
-    await tab.click('#guideBtn');
+    await tab.keyboard.press('Shift+Slash');
     await tab.selectOption('#frameLimit','60');
     await tab.screenshot({path:dir+'/guide.jpg',quality:92});
     await tab.close();

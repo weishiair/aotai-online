@@ -6,6 +6,10 @@
 
 本次源码授权不涵盖 `public/art/` 下的美术与地形资源、`docs/` 中的截图和游戏剧情原文。如需单独使用或随修改版分发这些内容，请核对相应授权或替换为有权使用的素材。剧情触发、状态更新和界面展示等程序逻辑仍适用 GPL 第 3 版。
 
+## 配乐
+
+`public/js/music-v14.js` 中的主界面进行曲《铁脊》与山行环境配乐《山脊呼吸》为本项目原创程序化合成，不含第三方录音、采样或既有旋律，适用本项目的 GPL-3.0-only 许可。
+
 ## Three.js
 
 `public/vendor/three.module.js`、`public/vendor/GLTFLoader.js` 与 `public/vendor/BufferGeometryUtils.js` 来自 [Three.js r160](https://github.com/mrdoob/three.js/tree/r160)，版权所有 © 2010–2023 Three.js 作者。分发时请保留随附的 [MIT 许可全文及版权声明](public/vendor/three.LICENSE.txt)。

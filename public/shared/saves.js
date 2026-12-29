@@ -43,7 +43,16 @@ export function wrapSave(payload) {
 }
 // 1.4.2 将必经门控精简为核心里程碑，旧 1.4.0/1.4.1 同地图离线档先按旧门控防篡改校验，再平滑迁移；协议 4 兼容协议 3 离线存档。
 const LEGACY_RULES_14 = new Set(['1.4.0', '1.4.1']);
-const compatibleRules = version => version === RULES_VERSION || version === '1.4.5' || version === '1.4.4' || version === '1.4.3' || version === '1.4.2' || LEGACY_RULES_14.has(version);
+const compatibleRules = version => version === RULES_VERSION || ['1.4.2', '1.4.3', '1.4.4', '1.4.5', '1.4.6', '1.4.7', '1.4.8', '1.4.9', '1.4.10', '1.4.11'].includes(version) || LEGACY_RULES_14.has(version);
+// 曾经从 18 分钟转到 24 分钟的旧局，仍要按当时各段时钟核对里程碑。
+const DAY_LENGTHS = { roam: [600, MODES.roam.dayLen], trek: [1080, 1440, MODES.trek.dayLen], extreme: [MODES.extreme.dayLen] };
+function validClock(clock, lengths, until) {
+  const i = lengths.indexOf(clock.dayLen);
+  if (i < 0) return false;
+  const prev = clock.previousClock;
+  return prev == null || (Number.isFinite(prev.until) && prev.until >= 0 && prev.until <= until &&
+    validClock(prev, lengths.slice(0, i), prev.until));
+}
 const compatibleProtocol = protocol => protocol === PROTOCOL || (PROTOCOL === 4 && protocol === 3);
 export function parseSave(input, { mode = null } = {}) {
   let obj;
@@ -69,9 +78,14 @@ export function parseSave(input, { mode = null } = {}) {
     Math.abs(o.x)<=LIMIT_X+margin && Math.abs(o.z)<=LIMIT_Z+margin;
   const rs=p.room;
   if (!Object.hasOwn(MODES,rs.mode) || rs.mode!==pl.mode || !rs.front ||
-      rs.front.dayLen!==MODES[rs.mode].dayLen ||
       ![rs.tents,rs.marks,rs.drops,rs.hazardPlan,pl.injuries].every(Array.isArray))
     throw new SaveError('房间信息不完整', 'shape');
+  const dayLen = MODES[rs.mode].dayLen;
+  const oldDayLen = rs.front.dayLen;
+  const migrateClock = oldDayLen !== dayLen;
+  if ((migrateClock && obj.rulesVersion === RULES_VERSION) ||
+      !validClock(rs.front, DAY_LENGTHS[rs.mode], rs.simSec))
+    throw new SaveError('存档昼夜长度无效', 'shape');
   if (rs.hikers != null) {
     const seen = new Set();
     if (!Array.isArray(rs.hikers) || rs.hikers.length>8) throw new SaveError('行者名册无效','shape');
@@ -131,7 +145,7 @@ export function parseSave(input, { mode = null } = {}) {
     // Stored stamps round seconds to 1 ms. Accept either side of a minute
     // boundary when an imported sample was rounded onto that boundary.
     const sameClock=sec=>{
-      const expected=stamp(v13Day(rs.mode,Math.max(0,sec)));
+      const expected=stamp(v13Day(rs.front,Math.max(0,sec)));
       return t.minute===expected.minute && t.day===expected.day;
     };
     if(!sameClock(t.simSec) && !sameClock(t.simSec-.0005) && !sameClock(t.simSec+.0005))fail();
@@ -166,18 +180,24 @@ export function parseSave(input, { mode = null } = {}) {
     register(d.item);
     ids.add(d.id);
   }
+  if (!isLegacyGates && !migrateClock) return p;
+  const player = { ...pl };
+  const room = { ...rs };
   if (isLegacyGates) {
     const currentGates = new Set(GATES);
     const passed = g.passed.filter((id) => currentGates.has(id));
-    return {
-      ...p,
-      player: {
-        ...pl,
-        progress: { ...g, passed, stage: home ? 'home' : stageOf(passed) },
-      },
-    };
+    player.progress = { ...g, passed, stage: home ? 'home' : stageOf(passed) };
   }
-  return obj.payload;
+  if (migrateClock) {
+    room.front = { ...rs.front, dayLen, previousClock: { dayLen: oldDayLen, until: rs.simSec, previousClock: rs.front.previousClock ?? null } };
+    // 睡眠按山中小时结算。保留已睡时间，只换算剩余小时，其他动作按秒继续。
+    if (pl.task?.kind === 'sleep') {
+      const remainingSec = pl.task.remainingSec * dayLen / oldDayLen;
+      const durationSec = pl.task.durationSec - pl.task.remainingSec + remainingSec;
+      player.task = { ...pl.task, durationSec, remainingSec };
+    }
+  }
+  return { ...p, room, player };
 }
 // Keep a well-formed save from another version intact. If only the
 // version field is corrupt its checksum fails and backup recovery still works.

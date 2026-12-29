@@ -104,7 +104,6 @@ log(`B. 永远扎营不动（2400s）: 饱腹 ${foreverCamp.needs.satiety.toFixe
 
 const sprintAll = runNeed(PRESET_BY_ID.balanced.cart, { moving: true, sprinting: true, storm: 0 }, 900);
 log(`D. 全程疾跑（900s）: 饱腹 ${sprintAll.needs.satiety.toFixed(1)}, 水分 ${sprintAll.needs.hydration.toFixed(1)}, 体力 ${sprintAll.needs.stamina.toFixed(1)}, lock=${sprintAll.lock}`);
-log(`E. 营地应急干粮: trek 仅 2 处各 1 份，extreme 0 份，无法靠营地白拿通关。`);
 
 fs.mkdirSync(new URL('../../docs/tests/v14/regression/', import.meta.url), { recursive: true });
 fs.writeFileSync(new URL('../../docs/tests/v14/regression/controls.txt', import.meta.url), lines.join('\n') + '\n');

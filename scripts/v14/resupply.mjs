@@ -97,9 +97,9 @@ for(const startHour of [6+1/3,18]) for(const strategy of ['managed','ignore']) f
     }
     const actions=[];
     function onAction(p,room,action,args,receipt) {
-      if(!['eat','drink','melt','cook','fillWater','claimSupply','sleep','buildTent'].includes(action))return;
-      actions.push({to:legs[i].to,sec:round(p.activitySec),action,target:args.sourceId??args.campIndex,
-        added:receipt.water?.addedHalf??receipt.got,reason:receipt.reason??undefined});
+      if(!['eat','drink','melt','cook','fillWater','sleep','buildTent'].includes(action))return;
+      actions.push({to:legs[i].to,sec:round(p.activitySec),action,target:args.sourceId,
+        added:receipt.water?.addedHalf,reason:receipt.reason??undefined});
     }
     const result=runEpisode({seed,mode:['extreme','roam'].includes(pack)?pack:'trek',pack,sample,onAction,strategy,startHour,alternate});
     delete result.computeMs;

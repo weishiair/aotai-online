@@ -1593,9 +1593,12 @@ a:focus-visible {
   #shopSummary {
     display: none !important;
   }
+  #shopPanels[data-active-tab="bag"] {
+    grid-template: "summary" auto "bag" auto / minmax(0, 1fr);
+  }
   #shopPanels[data-active-tab="bag"] > #shopSummary {
     display: grid !important;
-    grid-column: 1 / -1;
+    grid-area: summary;
   }
 }
 

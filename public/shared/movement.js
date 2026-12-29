@@ -1,5 +1,5 @@
 import { MOBILITY, canRush, roughFooting } from './mobility.js';
-import { DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, LIMIT_X, LIMIT_Z, branchPaceFactor } from './mountain.js';
+import { WAYPOINTS, ALT_SCALE, DESCENT_START, DESCENT_END, RIDGE_START, RIDGE_END, LIMIT_X, LIMIT_Z, branchPaceFactor } from './mountain.js';
 import { project } from './progress.js';
 import { modes } from './supplies.js';
 
@@ -28,6 +28,7 @@ export const footing = () => ({
   sprinting: false,
   lastSlope: 0,
   speed: 0,
+  trailFactor: null,
   tumbling: false,
   tumbleVx: 0,
   tumbleVz: 0,
@@ -48,6 +49,16 @@ export function slopeFactor(slope, mode = 'roam') {
       : Math.max(0.64, 1 + Math.min(0.06, -slope * 0.3) + Math.min(0, slope + 0.35) * 0.48);
   return Math.max(mode === 'roam' ? 0.65 : 0.48, 1 - Math.max(0, slope - 0.08) * 0.65);
 }
+// 只平滑地形倍率，松键、稳步、受伤和跌倒仍立即生效。
+export function trekTerrainFactor(trail, grade, slope, rough) {
+  let near = Infinity;
+  for (const w of WAYPOINTS) near = Math.min(near, Math.abs(w.s - trail.s));
+  const open = rough ? 0 : clamp((near * ALT_SCALE - 40) / 40, 0, 1);
+  const steep = clamp(Math.max((grade - .28) / .14, (Math.abs(slope) - .21) / .14), 0, 1);
+  const stride = 1 - .6 * Math.min(.5, Math.abs(slope));
+  return (.4 + open * (.6 - .4 * steep)) * stride;
+}
+
 const lowSmooth = (t) => {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
@@ -310,9 +321,16 @@ export function move(a, input, dt, h, surface, storm, collision) {
   const rough = challenging && a.v13 && !trail.branch && roughFooting(trail);
   const terrainPace = slopeFactor(slope, a.mode) * branchPaceFactor(trail.branchId, a.mode) *
     (rough ? (a.mode === 'extreme' ? .82 : .89) : 1);
+  let factor = 1;
+  if (a.mode === 'trek' && a.v13) {
+    const target = trekTerrainFactor(trail, grade, slope, rough);
+    const last = a.trailFactor ?? target;
+    factor = last + (target - last) * (1 - Math.exp(-dt * (target > last ? 2.5 : 6)));
+    a.trailFactor = len && !locked ? factor : null;
+  }
   const speed = locked
     ? 0
-    : pace(a, storm) * (a.steady ? 1 : a.hazardEffects?.paceMul ?? 1) * terrainPace * Math.min(1, len) * (a.grounded ? 1 : 0.75);
+    : pace(a, storm) * (a.steady ? 1 : a.hazardEffects?.paceMul ?? 1) * terrainPace * factor * Math.min(1, len) * (a.grounded ? 1 : 0.75);
   p.x += u * speed * dt;
   p.z += v * speed * dt;
   // Predict the same crosswind response between room snapshots. Bracing

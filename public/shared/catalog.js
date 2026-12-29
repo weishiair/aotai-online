@@ -1,6 +1,6 @@
 // v1.3 生产目录：唯一价格、质量、模式与负重规则来源（纯规则，无 DOM / 存储依赖）。
 export const PROTOCOL = 4;
-export const RULES_VERSION = '1.4.6';
+export const RULES_VERSION = '5.0.0';
 export const SAVE_VERSION = 2;
 export const BASE_MASS_G = 1800;
 export const LIMIT_G = 25000;
@@ -9,31 +9,44 @@ export const LIMIT_G = 25000;
 export const START_TOD = (6 * 60 + 20) / 1440;
 export const MODES = {
   roam: {
-    id: 'roam', name: '风景漫游', budgetYuan: 10000, dayLen: 600, pace: 19.0,
-    cold: 0.72, fatigue: 0.78, stock: 2, downSec: 8, lethal: false,
+    id: 'roam', name: '风景漫游', budgetYuan: 10000, dayLen: 1200, pace: 9,
+    cold: 0.72, fatigue: 0.78, downSec: 8, lethal: false,
     weather: { clear: 0.25, warning: 22, storm: 0.06 }, startTod: START_TOD,
-    navDefault: true, campSupplies: { camp2900: 1, saddle: 2, east: 2, rest: 1 }, altitudeRisk: 0.6,
+    navDefault: true, altitudeRisk: 0.6,
   },
   trek: {
-    id: 'trek', name: '沉浸穿越', budgetYuan: 5000, dayLen: 1080, pace: 5.3,
-    cold: 1, fatigue: 1, stock: 2, downSec: 90, lethal: true,
+    id: 'trek', name: '沉浸穿越', budgetYuan: 5000, dayLen: 2880, pace: 2.76,
+    cold: .85, fatigue: .95,
+    // 长行程中按模拟秒累积的负担，与按游戏日结算的食水分开校准。
+    tentWear: .32, shoeWear: .65, exposure: .46, slopeEffort: .35, lampHours: 26,
+    // 强风雪中全天露天行进的额外饱腹与水分消耗。
+    stormFood: 210, stormWater: 75,
+    walkingFood: 79.3, walkingWater: 112.5, downSec: 90, lethal: true,
     weather: { clear: 0.66, warning: 35, storm: 0.32 }, startTod: START_TOD,
-    navDefault: false, campSupplies: { camp2900: 1, west: 1, shelter: 1 }, altitudeRisk: 1,
+    navDefault: false, altitudeRisk: .4,
   },
   extreme: {
     id: 'extreme', name: '极境挑战', budgetYuan: 3000, dayLen: 1080, pace: 3.95,
-    cold: 1.0, fatigue: 1.12, stock: 1, downSec: 60, lethal: true,
+    cold: 1.0, fatigue: 1.12, downSec: 60, lethal: true,
     weather: { clear: 0.60, warning: 34, storm: 0.36 }, startTod: START_TOD,
-    navDefault: false, campSupplies: {}, altitudeRisk: 1.25,
+    navDefault: false, altitudeRisk: 1.25,
   },
 };
+
+// 旧档在续玩时切换昼夜长度，既往里程碑和按秒倒计时仍使用原始模拟秒。
+export function elapsedDays(clock, simSec) {
+  const previous = clock.previousClock;
+  if (!previous) return simSec / clock.dayLen;
+  const oldSec = Math.min(simSec, previous.until);
+  return elapsedDays(previous, oldSec) + (simSec - oldSec) / clock.dayLen;
+}
 
 // 商品表（唯一生产副本）。slot 相同的耐用品互斥；layer 可叠穿。
 export const ITEMS = {
   tent: {
     id: 'tent', name: '普通帐篷', priceYuan: 399, massG: 2500, kind: 'tent',
     slot: 'tent', durable: true, maxQty: 1, capacity: 2,
-    desc: '双人挡风。暴露强风约每 30 秒损耗 15 点耐久。', warn: '风雪暴露时损耗较快',
+    desc: '双人挡风。暴露在强风中耐久损耗加快。', warn: '风雪暴露时损耗较快',
   },
   alpineTent: {
     id: 'alpineTent', name: '高山帐篷', priceYuan: 1299, massG: 2800, kind: 'tent',
@@ -62,7 +75,7 @@ export const ITEMS = {
   },
   stove: {
     id: 'stove', name: '炉具', priceYuan: 299, massG: 600, kind: 'stove',
-    slot: 'stove', durable: false, maxQty: 1, desc: '煮食、融雪与烘干需要燃气。', warn: '',
+    slot: 'stove', durable: false, maxQty: 1, desc: '取暖、煮食、融雪与烘干都需要燃气。', warn: '',
   },
   fuel: {
     id: 'fuel', name: '燃气罐', priceYuan: 59, massG: 300, kind: 'fuel',
@@ -109,9 +122,9 @@ export const ITEMS = {
 
 export const ITEM_ORDER = Object.keys(ITEMS);
 export const PRESETS = [
-  { id: 'light', name: '轻装通信', mode: 'trek', cart: { tent: 1, downBag: 1, shell: 1, lamp: 1, sat: 1, kit: 1, food: 6, water: 2 } },
-  { id: 'balanced', name: '均衡自给', mode: 'trek', cart: { tent: 1, downBag: 1, shell: 1, down: 1, lamp: 1, kit: 1, food: 8, water: 3, poles: 1, stove: 1, fuel: 2, repair: 1, grip: 1 } },
-  { id: 'heavy', name: '重装抗风', mode: 'trek', cart: { alpineTent: 1, downBag: 1, shell: 1, down: 1, lamp: 1, kit: 1, food: 10, water: 5, stove: 1, fuel: 2, repair: 1, grip: 1 } },
+  { id: 'light', name: '轻装通信', mode: 'trek', cart: { tent: 1, downBag: 1, shell: 1, lamp: 1, sat: 1, kit: 1, food: 5, water: 2 } },
+  { id: 'balanced', name: '均衡自给', mode: 'trek', cart: { tent: 1, downBag: 1, shell: 1, down: 1, lamp: 1, kit: 1, food: 6, water: 3, poles: 1, stove: 1, fuel: 2, repair: 1, grip: 1 } },
+  { id: 'heavy', name: '重装抗风', mode: 'trek', cart: { alpineTent: 1, downBag: 1, shell: 1, down: 1, lamp: 1, kit: 1, food: 7, water: 5, stove: 1, fuel: 2, repair: 1, grip: 1 } },
   { id: 'extreme', name: '极境入门', mode: 'extreme', cart: { tent: 1, bag: 1, shell: 1, lamp: 1, kit: 1, food: 8, water: 3, stove: 1, fuel: 2, repair: 1, poles: 1 } },
   { id: 'teamA', name: '双人甲·搭帐', mode: 'trek', cart: { alpineTent: 1, downBag: 1, shell: 1, down: 1, lamp: 1, kit: 1, food: 7, water: 3, rope: 1, repair: 1, poles: 1 } },
   { id: 'teamB', name: '双人乙·炊事', mode: 'trek', cart: { downBag: 1, shell: 1, down: 1, lamp: 1, kit: 1, food: 8, water: 3, stove: 1, fuel: 3, sat: 1 } },

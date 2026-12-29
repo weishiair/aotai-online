@@ -17,10 +17,10 @@ import {terrainWind} from '../../public/shared/climate.js';
 import {rockLane,lanePoint,nearHazard,inHazard,pitRadius} from '../../public/shared/hazard-shape.js';
 import {applyHazards} from '../../public/shared/hazards.js';
 import {crossingStep, canRush} from '../../public/shared/mobility.js';
-import {footing, move} from '../../public/shared/movement.js';
+import {footing, move, trekTerrainFactor} from '../../public/shared/movement.js';
 import {heatRate, restrictions, stepNeeds} from '../../public/shared/needs.js';
-import {tentForecast,terrainLabel,isLakeWater,evaluateCamp} from '../../public/shared/camp.js';
-import {waterView,WATER_BY_ID,SUPPLY_REACH,campSupplyList,ENV_TRACES} from '../../public/shared/sites.js';
+import {trekTravelCost,tentForecast,terrainLabel,isLakeWater,evaluateCamp} from '../../public/shared/camp.js';
+import {waterView,WATER_BY_ID,SUPPLY_REACH,ENV_TRACES} from '../../public/shared/sites.js';
 import {SaveStore,wrapSave,parseSave,saveKey,backupKey,fnv1a} from '../../public/shared/saves.js';
 
 const heightData=fs.readFileSync('public/shared/pass-v14.bin');
@@ -111,6 +111,61 @@ test('accepted ground displacement sets food and water cost in both room modes',
     assert.deepEqual([up[0], down[0], idle[0]], [grade, -grade, 0]);
     for (const i of [1, 2]) assert.ok(up[i] > down[i] && down[i] > idle[i]);
   }
+});
+test('trek storm cost follows actual exposure, shelter and hot meals', () => {
+  const storm = {
+    on:true, intensity:.9, wind:{speed:16, gust:20}, temperature:-5, humidity:94,
+    rainRate:9, precip:{liquid:0}, blowing:1, thunder:0,
+  };
+  function spent(weather, {mode='trek', shelter='exposed', sleeping=false, warm=false, seconds=60}={}) {
+    const room = new Room(mode, () => {}, 10000, 263, {offline:true});
+    const p = add(room, mode === 'extreme' ? 'extreme' : 'balanced');
+    if (warm) p.warmUntilSim = seconds;
+    const ctx = {
+      mode:MODES[mode], weather, storm:weather.intensity, alt:3000, moving:true, sleeping,
+      shelter, sheltered:shelter !== 'exposed', exposed:shelter === 'exposed', inTent:shelter === 'tent',
+    };
+    for (let simSec = 0; simSec < seconds; simSec += .25) stepNeeds(p, .25, {...ctx, simSec});
+    return [100 - p.needs.satiety, 100 - p.needs.hydration];
+  }
+  const clear = {...storm, on:false, intensity:0, blowing:0};
+  const base = spent(clear);
+  assert.deepEqual(spent({...storm, on:false}), base);
+  assert.deepEqual(spent({...storm, intensity:.35, blowing:0}), base);
+  for (const mode of ['roam', 'extreme']) assert.deepEqual(spent(storm, {mode}), spent(clear, {mode}));
+
+  const exposed = spent(storm);
+  const sustained = spent(storm, {seconds:120});
+  const sheltered = spent(storm, {shelter:'lee'});
+  const warm = spent(storm, {warm:true});
+  const tent = spent(storm, {shelter:'tent'});
+  const sleep = spent(storm, {shelter:'tent', sleeping:true});
+  const calmSleep = spent(clear, {shelter:'tent', sleeping:true});
+  const thunder = spent({...storm, blowing:0, thunder:.8, wind:{speed:6, gust:9}});
+  for (const i of [0, 1]) {
+    assert.ok(Math.abs(sustained[i] - 2 * exposed[i]) < 1e-8);
+    assert.ok(exposed[i] > thunder[i] && thunder[i] > base[i]);
+    assert.ok(exposed[i] > warm[i] && warm[i] > base[i]);
+    assert.ok(exposed[i] > sheltered[i] && sheltered[i] > tent[i]);
+    assert.ok(tent[i] > sleep[i] && sleep[i] > calmSleep[i]);
+  }
+});
+test('wet clothes prevent passive recovery in a tent, including during sleep', () => {
+  const p = add(newRoom());
+  const weather = {on:true, intensity:.95, wind:{speed:16, gust:22}, temperature:-12, humidity:98};
+  const ctx = {mode:MODES.trek, inTent:true, sheltered:true, tentType:'tent', storm:weather.intensity, weather};
+  p.needs.temp = 35;
+  p.needs.wet = .65;
+  const sleep = {...ctx, sleeping:true};
+  const clear = {...sleep, storm:0, weather:{...weather, on:false, temperature:8, wind:{speed:1}}};
+  assert.ok(heatRate(p, clear) < 0);
+  assert.ok(heatRate(p, ctx) < heatRate(p, sleep));
+  assert.ok(heatRate(p, sleep) < 0);
+  for (let simSec=0; simSec<120; simSec+=.25) stepNeeds(p, .25, {...sleep, simSec});
+  assert.ok(p.needs.temp < 35 && p.needs.wet > .6);
+  assert.ok(p.needs.satiety < 100 && p.needs.hydration < 100);
+  p.needs.wet -= .45;
+  assert.ok(heatRate(p, sleep) > 0);
 });
 test('no rush on scree, during assistance, after exhaustion or with overload',()=>{
   for(const mode of ['trek','extreme']){
@@ -301,7 +356,9 @@ test('camp preview follows the trail around the valley and accounts for pack wei
     const [nearest]=evaluateCamp({mode:'trek',derived:{tier}},null,offTrail).candidates;
     assert.equal(nearest.name,byId.shelter.name);
     assert.equal(nearest.distanceM,Math.round(units*ALT_SCALE));
-    assert.equal(nearest.seconds,Math.ceil(units/(MODES.trek.pace*tier.speedMul)));
+    const cost=trail.dist+trekTravelCost(trail.s,byId.shelter.s);
+    assert.ok(cost>units);
+    assert.equal(nearest.seconds,Math.ceil(cost/(MODES.trek.pace*tier.speedMul)));
   }
 });
 test('camp preview uses actual branch length and applies slow footing only on the branch',()=>{
@@ -324,12 +381,15 @@ test('camp preview uses actual branch length and applies slow footing only on th
       const pace=MODES[mode].pace;
       const factor=branch.id==='wind' && mode!=='roam' ? 0.75 : 1;
       assert.equal(next.distanceM,Math.round(ahead*ALT_SCALE));
-      assert.equal(next.seconds,Math.ceil(ahead/(pace*factor)));
+      const cost=mode==='trek'?trekTravelCost(pos.s,branch.end,branch):ahead/factor;
+      assert.ok(cost>=ahead/factor-1e-5);
+      assert.equal(next.seconds,Math.ceil(cost/pace));
       if(branch.id==='wind'){
         const previous=candidates.find(c=>c.name===byId.hollow.name);
         const main=branch.start-byId.hollow.s;
         assert.equal(previous.distanceM,Math.round((behind+main)*ALT_SCALE));
-        assert.equal(previous.seconds,Math.ceil((behind/factor+main)/pace));
+        const back=mode==='trek'?trekTravelCost(pos.s,branch.start,branch)+trekTravelCost(branch.start,byId.hollow.s):behind/factor+main;
+        assert.equal(previous.seconds,Math.ceil(back/pace));
       }
     }
   }
@@ -411,14 +471,15 @@ function memory(){
 }
 test('roam cycles through short fronts and keeps the full warning',()=>{
   const f=v13Front(0,'roam'), east={x:2400};
-  assert.deepEqual([f.clearSec,f.warningSec,f.stormSec,f.period],[150,22,36,208]);
-  for (const [t,phase,left] of [[0,'sunny',150],[150,'warning',22],[172,'storm',36],[208,'sunny',150]]) {
+  assert.deepEqual([f.clearSec,f.warningSec,f.stormSec,f.period],[300,22,72,394]);
+  for (const [t,phase,left] of [[0,'sunny',125],[125,'warning',22],[147,'storm',60],[207,'sunny',93],
+    [300,'warning',22],[322,'storm',72],[394,'sunny',300]]) {
     const w=sampleV13(f,t,east);
     assert.equal(w.phase,phase);
     assert.equal(w.remainSec,left);
     assert.equal(sampleV13(f,t+f.delaySec,{x:-2400}).phase,phase);
   }
-  for (const [mode,period] of [['trek',1094],['extreme',1071]]) assert.equal(v13Front(0,mode).period,period);
+  for (const [mode,period] of [['trek',2858],['extreme',1071]]) assert.equal(v13Front(0,mode).period,period);
 });
 
 test('a seed-stable shower falls as valley rain and ridge snow before the main front',()=>{
@@ -442,7 +503,7 @@ test('a seed-stable shower falls as valley rain and ridge snow before the main f
 test('May cold front warns before ridge snowfall and blowing snow',()=>{
   const front={...v13Front(1,'trek'),startDay:121};
   const ridge=t=>sampleV13(front,t,byId.ao);
-  const snow=ridge(780), warning=ridge(snow.onset-11);
+  const snow=ridge(1980), warning=ridge(snow.onset-11);
   assert.equal(warning.phase,'warning');
   assert.equal(warning.rainRate,0);
   assert.equal(warning.precip.kind,'snow');
@@ -452,11 +513,11 @@ test('May cold front warns before ridge snowfall and blowing snow',()=>{
 
 test('June lake shore thaws after dawn and keeps fresh snow after a separate shower',()=>{
   const early={...v13Front(7,'trek'),startDay:153};
-  const dawn=sampleV13(early,2140,byId.lake);
+  const dawn=sampleV13(early,5067,byId.lake);
   assert.ok(!dawn.on && dawn.lakeIce>0 && dawn.ground.snow>0 && dawn.ground.snow<.6);
-  assert.equal(sampleV13(early,2430,byId.lake).lakeIce,0);
+  assert.equal(sampleV13(early,5847,byId.lake).lakeIce,0);
   const front={...v13Front(3,'trek'),startDay:161};
-  const snow=sampleV13(front,320,byId.lake);
+  const snow=sampleV13(front,562,byId.lake);
   const after=sampleV13(front,snow.onset+snow.duration+5,byId.lake);
   assert.ok(snow.on && snow.precip.kind==='snow');
   assert.ok(!after.on && after.ground.snow>snow.ground.snow);
@@ -464,9 +525,9 @@ test('June lake shore thaws after dawn and keeps fresh snow after a separate sho
 
 test('July lake thunderstorm turns from rain to hail at night',()=>{
   const front={...v13Front(79,'trek'),startDay:197};
-  const rain=sampleV13(front,1783,byId.lake);
-  const hail=sampleV13(front,1799,byId.lake);
-  assert.ok(v13Day(front,1799).isNight);
+  const rain=sampleV13(front,4523,byId.lake);
+  const hail=sampleV13(front,4524,byId.lake);
+  assert.ok(v13Day(front,4524).isNight);
   assert.ok(rain.on && rain.precip.kind==='rain' && rain.thunder>.4);
   assert.ok(hail.on && hail.precip.kind==='hail' && hail.thunder>.8);
   assert.equal(hail.blowing,0);
@@ -479,7 +540,7 @@ test('October rain returns after a wet pause and intensifies on day three',()=>{
     const w=sampleV13(front,t,byId.taibai);
     if(w.on && w.precip.kind==='rain') totals[Math.floor(t/front.dayLen)]+=w.rainRate;
   }
-  const pause=sampleV13(front,1605,byId.taibai);
+  const pause=sampleV13(front,3219,byId.taibai);
   assert.ok(!pause.on && pause.ground.wet>.2);
   assert.ok(totals.every(value=>value>0) && totals[2]>totals[1]);
 });
@@ -487,7 +548,7 @@ test('October rain returns after a wet pause and intensifies on day three',()=>{
 test('opposite winds reverse terrain shelter and dry ridge fog never raises snow',()=>{
   const {x,z}=byId.saddle;
   assert.ok(terrainWind(x,z,1,0).shelter>terrainWind(x,z,-1,0).shelter+.4);
-  const fog=sampleV13({...v13Front(64,'trek'),startDay:171},165,byId.highGate);
+  const fog=sampleV13({...v13Front(64,'trek'),startDay:171},339,byId.highGate);
   assert.ok(!fog.on && fog.sky.label==='山雾' && fog.visibility<100);
   assert.equal(fog.ground.snow,0);
   assert.equal(fog.blowing,0);
@@ -503,6 +564,7 @@ test('weather survives out-of-order forecasts and 1.4.4 retains its snow line',(
   const restored=Room.restore(parseSave(wrapSave(save)),()=>{},20000,{offline:true});
   assert.deepEqual(restored.room.weatherAt(byId.lake),now);
   delete save.room.front.startDay;
+  Object.assign(save.room.front,{dayLen:1080,clearSec:713,stormSec:346,period:1094,delaySec:171});
   const legacy=Room.restore(parseSave(wrapLegacy(save,'1.4.4')),()=>{},20000,{offline:true});
   const old=legacy.room.weatherAt({x:-2400,alt:3753});
   assert.equal(old.precip.kind,'snow');
@@ -587,11 +649,75 @@ test('a retried report or conflicting request cannot award a second result',()=>
   assert.equal(p.progress.stage,'home');
   assert.deepEqual(p.progress.milestones.home,stamp(r.dayAt()));
 });
+test('trek slows on approach and climbs, coasts between terrain samples and stops on release',()=>{
+  const s=byId.camp2900.s;
+  const open={s:s+20}, near={s}, middle={s:s+7.5};
+  assert.equal(trekTerrainFactor(near,0,0,false),.4);
+  assert.equal(trekTerrainFactor(open,0,0,false),1);
+  assert.equal(trekTerrainFactor(open,0,0,true),.4);
+  assert.equal(trekTerrainFactor(middle,0,0,false),.7);
+  assert.ok(trekTerrainFactor(open,.4,.4,false)<trekTerrainFactor(open,.15,.15,false));
+  const room=newRoom(),p=add(room);
+  const a={...footing(),mode:'trek',v13:true,derived:p.derived,needs:p.needs,stamina:100,
+    pos:{...routePointByDist(s+20)},trailFactor:.4};
+  const step=x=>move(a,{x,z:0},.05,()=>0,()=>0,0);
+  step(1);
+  assert.ok(a.trailFactor>.4 && a.trailFactor<1 && !a.sprinting);
+  const lastX=a.pos.x;
+  step(0);
+  assert.equal(a.pos.x,lastX);
+  assert.equal(a.trailFactor,null);
+});
 test('midnight, per-mode times and decimal boundaries',()=>{
   assert.equal(formatStamp(stamp(v13Day('trek',0))),'第1天 06:20');
-  assert.equal(formatStamp(stamp(v13Day('trek',794.99))),'第1天 23:59');
-  assert.equal(formatStamp(stamp(v13Day('trek',795))),'第2天 00:00');
-  assert.equal(formatStamp(stamp(v13Day('roam',600))),'第2天 06:20');
+  assert.equal(formatStamp(stamp(v13Day('trek',2119.99))),'第1天 23:59');
+  assert.equal(formatStamp(stamp(v13Day('trek',2120))),'第2天 00:00');
+  assert.equal(formatStamp(stamp(v13Day('roam',1200))),'第2天 06:20');
+  assert.equal(formatStamp(stamp(v13Day('extreme',1080))),'第2天 06:20');
+});
+test('twice migrated clock and remaining sleep survive another save',()=>{
+  const r=newRoom(), p=add(r);
+  r.front.dayLen=1440;
+  r.front.previousClock={dayLen:1080,until:400};
+  r.simSec=1100;
+  const raw=r.exportSave(p);
+  raw.player.task={kind:'sleep',remainingSec:45,durationSec:60,params:{hours:1}};
+  const next=parseSave(wrapLegacy(raw,'1.4.8'));
+  assert.equal(next.player.task.remainingSec,90);
+  assert.equal(next.player.task.durationSec,105);
+  const roundTrip=parseSave(wrapSave(next));
+  for(const t of [100,400,700,1100]){
+    assert.deepEqual(stamp(v13Day(roundTrip.room.front,t)),stamp(v13Day(r.front,t)));
+  }
+  assert.equal(roundTrip.player.task.remainingSec,90);
+});
+test('old clocks preserve milestones and resume once at the new walking pace',()=>{
+  for(const [mode,dayLen] of [['roam',600],['trek',1080],['trek',1440]]){
+    const r=new Room(mode,()=>{},10000,263,{offline:true}), p=add(r);
+    r.front.dayLen=dayLen;
+    r.simSec=dayLen*.75;
+    arrive(r,p);
+    r.simSec+=20;
+    p.activitySec=r.simSec;
+    const old=r.exportSave(p);
+    const save=wrapLegacy(old,dayLen===1440?'1.4.8':'1.4.7');
+    const {room,player}=Room.restore(parseSave(save),()=>{},20000,{offline:true});
+    assert.deepEqual(stamp(room.dayAt()),stamp(r.dayAt()));
+    assert.deepEqual(room.weatherAt(byId.summit).ground,r.weatherAt(byId.summit).ground);
+    assert.equal(room.front.dayLen,MODES[mode].dayLen);
+    assert.equal(player.activitySec,p.activitySec);
+    assert.equal(player.derived.pace,MODES[mode].pace);
+    assert.equal(old.room.front.dayLen,dayLen);
+    room.simSec+=room.front.dayLen/24;
+    assert.equal(stamp(room.dayAt()).minute,stamp(r.dayAt()).minute+60);
+    ok(room,player,'finish');
+    const payload=parseSave(wrapSave(room.exportSave(player)));
+    assert.deepEqual(payload.player.progress.milestones.lake,p.progress.milestones.lake);
+    assert.deepEqual(payload.player.progress.milestones.home,stamp(room.dayAt()));
+    payload.room.front.previousClock.until=room.simSec+1;
+    assert.throws(()=>parseSave(wrapSave(payload)),e=>e.code==='shape');
+    assert.throws(()=>parseSave(wrapSave(old)),e=>e.code==='shape');
+  }
 });
 test('strict map and milestone checks, two terminal slots, backup recovery',()=>{
   const {store,m}=memory(),r=newRoom(),p=add(r);arrive(r,p);
@@ -701,38 +827,63 @@ test('private and team mark scopes, renew, cancel, expire, reset',()=>{
   assert.equal(r.marks.size,0);
   set('danger');ok(r,a,'resetRun',{confirm:true});assert.equal(r.marks.size,0);
 });
-test('water and rations require the accepted foothold and keep a personal ledger on reload',()=>{
-  for(const offline of [true,false]){
-    const r=new Room('trek',()=>{},10000,263,{offline}),a=add(r),b=add(r);
-    const spring=WATER_BY_ID['w-2900'],camp=campSupplyList('trek')[0];
-    for(const [name,target,args,oldReach] of [
-      ['fillWater',spring,{sourceId:spring.id},38],
-      ['claimSupply',camp,{campIndex:camp.campIndex},42],
-    ]){
-      for(const p of [a,b]) {
-        if(name==='fillWater')ok(r,p,'drink');
-        const mass=p.massG;
-        for(const offset of [oldReach,SUPPLY_REACH+.01]){
-          p.x=target.x+offset;p.z=target.z;p.y=heightAt(p.x,p.z);
-          assert.equal(action(r,p,name,args).ok,false);assert.equal(p.massG,mass);
-        }
-        p.x=target.x;p.z=target.z;p.y=heightAt(p.x,p.z)+1;
-        assert.equal(action(r,p,name,args).ok,false);assert.equal(p.massG,mass);
-        p.x=target.x+SUPPLY_REACH;p.y=heightAt(p.x,p.z);
-        const id=p.maxRequest+1,first=ok(r,p,name,args,id);
-        assert.deepEqual(ok(r,p,name,args,id),first);
-        assert.equal(p.massG-mass,name==='fillWater'?500:200);
+test('water requires the accepted foothold and keeps a personal ledger on reload',()=>{
+  for (const offline of [true,false]) {
+    const r = new Room('trek',()=>{},10000,263,{offline}), a = add(r), b = add(r);
+    const spring = WATER_BY_ID['w-2900'];
+    const args = { sourceId: spring.id };
+    for (const p of [a,b]) {
+      ok(r,p,'drink');
+      const mass = p.massG;
+      for (const offset of [38, SUPPLY_REACH + .01]) {
+        p.x = spring.x + offset;
+        p.z = spring.z;
+        p.y = heightAt(p.x,p.z);
+        assert.equal(action(r,p,'fillWater',args).ok,false);
+        assert.equal(p.massG,mass);
       }
+      p.x = spring.x;
+      p.y = heightAt(p.x,p.z) + 1;
+      assert.equal(action(r,p,'fillWater',args).ok,false);
+      assert.equal(p.massG,mass);
+      p.x = spring.x + SUPPLY_REACH;
+      p.y = heightAt(p.x,p.z);
+      const id = p.maxRequest + 1, first = ok(r,p,'fillWater',args,id);
+      assert.deepEqual(ok(r,p,'fillWater',args,id),first);
+      assert.equal(p.massG-mass,500);
     }
-    const old=r.exportSave(a);
-    old.player.waterUsed[spring.id]=6;
-    const wrapped=wrapLegacy(old,'1.4.2',offline?3:4);
-    const restored=Room.restore(parseSave(wrapped),()=>{},10000,{offline:true});
-    const state=snapshot(restored.player,restored.room);
+    const old = r.exportSave(a);
+    old.player.waterUsed[spring.id] = 6;
+    const wrapped = wrapLegacy(old,'1.4.2',offline?3:4);
+    const restored = Room.restore(parseSave(wrapped),()=>{},10000,{offline:true});
+    const state = snapshot(restored.player,restored.room);
     assert.equal(state.waterSources.find(w=>w.id===spring.id).remainingHalf,0);
-    assert.equal(state.campSupplies.find(c=>c.campId===camp.campId).remaining,0);
     assert.deepEqual(state.progress.passed,a.progress.passed);
   }
+});
+test('a 1.4.9 trek save retains the original eight rations and receipt', () => {
+  const room = newRoom();
+  const p = room.join({id:1, name:'行者'}, room.lastWall);
+  ok(room, p, 'submitPurchase', {cart:{...PRESET_BY_ID.balanced.cart, food:8}});
+  p.receipt.presetId = 'balanced';
+  const payload = parseSave(wrapLegacy(room.exportSave(p), '1.4.9'));
+  const {player} = Room.restore(payload, () => {}, 10000, {offline:true});
+  assert.equal(player.derived.food, 8);
+  assert.equal(player.massG, 13850);
+  assert.deepEqual(player.receipt, p.receipt);
+});
+test('a 1.4.6 save keeps packed food but cannot claim more at camp',()=>{
+  const room = newRoom(), player = add(room);
+  const {x,z,index} = byId.camp2900;
+  Object.assign(player, {x,z,y:heightAt(x,z)});
+  const old = room.exportSave(player);
+  old.player.claims = { [index]: 1 };
+  const payload = parseSave(wrapLegacy(old, '1.4.6'));
+  const restored = Room.restore(payload,()=>{},10000,{offline:true});
+  const result = action(restored.room,restored.player,'claimSupply',{campIndex:index});
+  assert.equal(result.ok,false);
+  assert.deepEqual(restored.player.inventory,player.inventory);
+  assert.equal(restored.room.exportSave(restored.player).player.claims,undefined);
 });
 test('snow refill with one free serving does not duplicate water, pit and rope rescue',()=>{
   const {r,a,b}=pair(),src=WATER_BY_ID['w-snow'];

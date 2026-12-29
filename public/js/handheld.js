@@ -7,6 +7,7 @@ import { project, distance, camps, goal, STAGES } from '/shared/progress.js';
 import { nearestCampCandidates } from '/shared/camp.js';
 import { nearestWaterSources } from '/shared/sites.js';
 import { reliefTile } from './atlas.js';
+import { MODES } from '/shared/catalog.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -199,7 +200,7 @@ export function createHandheldGps({ onOpenFullMap = null, onOffRouteAlert = null
     }
 
     // 4. 决策底栏：最近营地、前方水源、总进度
-    const pace = (run.derived?.pace || 5.3) * (run.derived?.tier?.speedMul ?? 1);
+    const pace = (run.derived?.pace || MODES[mode]?.pace || MODES.trek.pace) * (run.derived?.tier?.speedMul ?? 1);
     const campList = nearestCampCandidates({ x: pos.x, z: pos.z, mode }, pace, mode);
     const nextCamp = campList[0];
     if (nextCamp) {

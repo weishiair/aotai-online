@@ -85,6 +85,7 @@ const MIME = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
   '.txt': 'text/plain; charset=utf-8',
 };
 const server = http.createServer((req, res) => {
@@ -126,14 +127,46 @@ const server = http.createServer((req, res) => {
         'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
         'Cache-Control': 'no-cache',
         'ETag': etag,
+        'Accept-Ranges': 'bytes',
       };
       if ((req.method === 'GET' || req.method === 'HEAD') && req.headers['if-none-match'] === etag) {
         res.writeHead(304, headers);
         res.end();
         return;
       }
+      // 支持 Range 分片请求以兼容音频跳转与断点续传。
+      const range = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (match && (match[1] !== '' || match[2] !== '')) {
+          const size = data.length;
+          let start;
+          let end;
+          if (match[1] === '') {
+            start = Math.max(0, size - Number(match[2]));
+            end = size - 1;
+          } else {
+            start = Number(match[1]);
+            end = match[2] === '' ? size - 1 : Number(match[2]);
+          }
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= size) {
+            res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
+            res.end();
+            return;
+          }
+          end = Math.min(end, size - 1);
+          const chunk = data.subarray(start, end + 1);
+          res.writeHead(206, {
+            ...headers,
+            'Content-Range': `bytes ${start}-${end}/${size}`,
+            'Content-Length': chunk.length,
+          });
+          res.end(req.method === 'HEAD' ? undefined : chunk);
+          return;
+        }
+      }
       res.writeHead(200, { ...headers, 'Content-Length': data.length });
-      res.end(data);
+      res.end(req.method === 'HEAD' ? undefined : data);
     });
   } catch {
     res.writeHead(400);
@@ -361,7 +394,7 @@ function createRoomV13(mode) {
         return;
       }
       if (msg.map !== MAP_VERSION) {
-        sendJSON(conn, { t: 'err', code: 'map_mismatch', msg: '地图版本不匹配，请用 v1.4 启动或离线独行' });
+        sendJSON(conn, { t: 'err', code: 'map_mismatch', msg: '地图版本不匹配，请用 v5.0 启动或离线独行' });
         return;
       }
       const name = cleanName(msg.name), color = COLORS[colorCursor++ % COLORS.length];
@@ -620,7 +653,7 @@ server.once('listening', () => {
   const { port } = server.address();
   process.send?.({ type: 'listening', port });
   console.log('======================================================');
-  console.log('  鳌太线 · 秦岭高海拔联机穿越  v1.4.1');
+  console.log('  鳌太线 · 秦岭高海拔联机穿越  v5.0');
   console.log('  虚构山行 · 昼夜星河 · 白毛风预警 · 敬畏自然');
   console.log('======================================================');
   console.log(`  本机访问   http://localhost:${port}`);

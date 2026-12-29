@@ -13,6 +13,7 @@ try {
       await page.evaluate(async () => {
         const {recompute} = await import('/shared/catalog.js');
         const {routePointByDist} = await import('/shared/mountain.js');
+        const {manualV13, v13Front} = await import('/shared/weather.js');
         const {player:p, room:r, state, world} = game;
         const w = game.run.waterSources.find(w => w.id === 'w-tower');
         p.waterUsed[w.id] = w.capacityHalf - 1;
@@ -24,6 +25,8 @@ try {
         const bottles = p.inventory.filter(item => item.id === 'water');
         p.inventory = p.inventory.filter(item => item.id !== 'water');
         Object.assign(p,{x,y,z,ry:yaw});
+        // The weather banner has priority over tips. Set clear weather at the spring itself.
+        r.front = manualV13(v13Front(3, r.mode), r.simSec, false, p);
         const sync = () => {recompute(p); game.accept(game.snapshot(p,r),{initial:true})};
         sync();
         state.pos.set(x,y,z);

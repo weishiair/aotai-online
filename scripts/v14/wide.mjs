@@ -22,6 +22,15 @@ for (const [mode,pack,count] of [['extreme','extreme',36],['trek','balanced',20]
 }
 fs.writeFileSync(dir+'/wide-72.json',JSON.stringify({summary,rows},null,2)+'\n');
 assert.equal(rows.length,72);
+// 同一套均衡装，天气较缓时能带少量余粮到站，连续遭遇强风雪时会在途中挨饿。
+const balanced = rows.filter(r => r.pack === 'balanced');
+const mild = balanced.find(r => r.seed === 303121);
+assert.ok(mild.result === 'home' && mild.foodLeft > 0 && mild.foodLeft <= 2, JSON.stringify(mild));
+for (const seed of [278853, 321322]) {
+  const storm = balanced.find(r => r.seed === seed);
+  assert.equal(storm.foodLeft, 0, JSON.stringify(storm));
+  assert.equal(storm.satiety, 0, JSON.stringify(storm));
+}
 for(const r of rows){
   assert.ok(!r.posFail&&!r.failCounts,JSON.stringify(r));
   assert.ok(['home','evacuated','lost','died'].includes(r.result),JSON.stringify(r));

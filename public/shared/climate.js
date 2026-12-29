@@ -1,6 +1,6 @@
 // Qinling weather. Time is the Room clock, distances are scene units (8 m).
 // Weather can be sampled out of order by a forecast, sleep or a remote viewer.
-import { START_TOD } from './catalog.js';
+import { START_TOD, elapsedDays } from './catalog.js';
 import { heightAt } from './height.js';
 import { ALT_SCALE, ALT_BASE, byId, worldYToAlt } from './mountain.js';
 import { smooth01 } from './util.js';
@@ -48,7 +48,7 @@ export function travelTime(f, x = 0, z = 0) {
 // duration, breaks, dry spells and clusters of rain in the autumn wet season.
 function windows(f, cycle) {
   const start = cycle * f.period;
-  const day = mod(f.startDay + start / f.dayLen, 365);
+  const day = mod(f.startDay + elapsedDays(f, start), 365);
   const pattern = (f.seed + 37 * cycle) >>> 0;
   const wet = day >= 91 && day < 305;
   const autumn = day >= 244 && day < 305 && noise(f.seed, Math.floor(cycle / 3) + 61) < 0.65;
@@ -83,6 +83,9 @@ function periodAt(f, local) {
     f.stormSec,
     f.warningSec,
     f.dayLen,
+    f.previousClock?.dayLen,
+    f.previousClock?.until,
+    f.previousClock?.previousClock?.until,
     cycle,
   ].join('/');
   if (periods.has(key)) return periods.get(key);
@@ -95,8 +98,7 @@ function periodAt(f, local) {
 }
 const periods = new Map();
 
-function conditions(f, time, x, z, alt) {
-  const days = START_TOD + time / f.dayLen;
+function conditions(f, days, x, z, alt) {
   const date = mod(f.startDay + days, 365);
   const season = (mod(date - 15, 365) * 4) / 365;
   const i = Math.floor(season),
@@ -154,19 +156,23 @@ function surface(f, list, local, time, x, z, alt, climate, temperature, shade, r
   let snow = pack,
     loose = 0,
     wet = 0;
-  const interval = f.dayLen / 8;
+  // 积雪和融化按山中日数累计，跨旧档续玩时也按降水发生时的时钟换算。
+  const interval = 1 / 8;
   const solarPhase = TAU * (climate.days - 0.565);
   for (const event of list) {
-    const elapsed = local - event.start - f.warningSec;
-    if (elapsed <= 0) break;
-    const duration = Math.min(event.duration, elapsed);
+    const elapsedSec = local - event.start - f.warningSec;
+    if (elapsedSec <= 0) break;
+    const onset = time - elapsedSec;
+    const startDay = elapsedDays(f, onset);
+    const elapsed = elapsedDays(f, time) - startDay;
+    const duration = elapsedDays(f, onset + Math.min(event.duration, elapsedSec)) - startDay;
     for (let start = 0; start < duration; start += interval) {
       const span = Math.min(interval, duration - start);
-      const age = (elapsed - start - span / 2) / f.dayLen;
-      const past = conditions(f, time - age * f.dayLen, x, z, alt);
+      const age = elapsed - start - span / 2;
+      const past = conditions(f, climate.days - age, x, z, alt);
       const pastTemp = past.mean + 2 * past.diurnal - shade * 0.75 + airMass(event, past.summer);
       const rain = waterFraction(pastTemp, 95);
-      const amount = (span / f.dayLen) * (event.shower ? 3.1 : 4.6);
+      const amount = span * (event.shower ? 3.1 : 4.6);
       // Accumulated daylight since the fall is monotone, even across sunset.
       const insolation = age + (Math.sin(solarPhase) - Math.sin(solarPhase - TAU * age)) / TAU;
       const melt = Math.max(0, past.mean + 1.5) * (age + insolation * (1 - shade * 0.75));
@@ -190,7 +196,7 @@ function surface(f, list, local, time, x, z, alt, climate, temperature, shade, r
 // Horizontal displacement of the cloud deck. Its derivative has the same
 // bearing as the local wind. Only its translation is accelerated for play.
 export function cloudDrift(front, time) {
-  const days = START_TOD + time / front.dayLen;
+  const days = START_TOD + elapsedDays(front, time);
   const lateral = (-0.88 * Math.cos(days * 1.12 + front.seed)) / 1.12 + (0.43 * Math.sin(days * 3.7)) / 3.7;
   return { x: front.direction * time * 2.1, z: front.dayLen * 2.1 * lateral };
 }
@@ -207,7 +213,7 @@ export function sampleClimate(f, time, p, forecast = true) {
   const phase = on ? 'storm' : until <= 0 ? 'warning' : 'sunny';
   const left = on ? event.duration - elapsed : until > 0 ? until : -elapsed;
   const approach = ramp(48, 0, until) * (on ? ramp(0, 18, left) : 1);
-  const climate = conditions(f, time, x, z, alt);
+  const climate = conditions(f, START_TOD + elapsedDays(f, time), x, z, alt);
   const { days, summer, mean, diurnal, date } = climate;
   const lateral = 0.88 * Math.sin(days * 1.12 + f.seed) + 0.43 * Math.cos(days * 3.7);
   const magnitude = Math.sqrt(1 + lateral * lateral);

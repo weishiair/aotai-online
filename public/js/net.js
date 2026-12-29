@@ -102,7 +102,7 @@ export class Net {
       if(msg.t==='init') {
         if (this.joined) return;
         if(!msg.state || msg.protocol!==PROTOCOL || msg.map!==MAP_VERSION || msg.rulesVersion!==RULES_VERSION) {
-          this._stop({code:'map_mismatch',msg:'连接的服务版本不兼容，请打开 v1.4 服务端显示的网址。'});
+          this._stop({code:'map_mismatch',msg:'连接的服务版本不兼容，请打开 v5.0 服务端显示的网址。'});
           return;
         }
         this.joined=true; this.retryCount=0;
