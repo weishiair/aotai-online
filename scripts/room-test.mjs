@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const port = Number(process.argv[2] || 19187);
 const child = spawn(process.execPath, ['server/server.js'], {
-  env: { ...process.env, PORT: String(port) },
+  env: { ...process.env, MEMORIAL_DB: ':memory:', PORT: String(port) },
   stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
 });
 process.on('exit', () => child.kill());

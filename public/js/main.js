@@ -30,7 +30,7 @@ import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
 import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, matchPresetId, validateCart } from '/shared/catalog.js';
-import { distance, goal, bearingTarget, mileage, stationOutcome, camps, project, STAGES, formatStamp } from '/shared/progress.js';
+import { distance, goal, bearingTarget, mileage, stationOutcome, camps, project, STAGES, formatStamp, nearestWaypoint } from '/shared/progress.js';
 import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
 import { tempStageOf, restrictions, effectiveCap, SOAKED_WETNESS } from '/shared/needs.js';
@@ -107,7 +107,12 @@ const dropModels = new Map();
 const memorialLayer = new THREE.Group();
 memorialLayer.name = 'v13-memorials';
 scene.add(memorialLayer);
-let memorialKey = '';
+let memorials = [];
+let personalMemorials = [];
+let memorialStorageKey = '';
+let memorialSignature = '';
+let selectedMemorial = null;
+const memorialModels = new Map();
 const supplyModels = resupplyView(scene);
 const trailSigns = trailEffects(scene);
 
@@ -258,7 +263,7 @@ function defaultMinimalHudFor(mode) { return mode !== 'roam'; }
 function isOutdoorFirstPerson() {
   return !!(
     state.firstPerson && state.joined && !state.insideTent && !state.spectating && !fly.active &&
-    !state.downed && !run?.down && !run?.evac && !run?.carryingId &&
+    state.outcome !== 'died' && !state.downed && !run?.down && !run?.evac && !run?.carryingId &&
     !localActor.tumbling && !(localActor.fallLeft > 0)
   );
 }
@@ -670,6 +675,7 @@ function freshStateFromSnapshot(s) {
   scenery.reset();
   markers = []; world.syncPlayerCairns([]); scenery.signs([]);
   if (s && s.runId) state.runId = s.runId;
+  loadPersonalMemorials();
   state.yaw = state.ry = s.ry ?? START_YAW;
   $('stationPrompt').hidden = true;
   accept(s, { initial: true });
@@ -698,7 +704,7 @@ function accept(s, { initial = false } = {}) {
   // Drops, tents and memorials change on authoritative packets only.
   if (s.allTents) syncTentLayer(s.allTents);
   if (s.allDrops) syncDropLayer(s.allDrops);
-  if (s.memorials) renderMemorials(s.memorials);
+  if (s.memorials) renderMemorials(s.memorials, s);
   syncDerivedToLocal();
   updateCoopQuickBar(s);
   if (s.progress?.visited) {
@@ -748,7 +754,7 @@ function accept(s, { initial = false } = {}) {
   state.camping = inTentByState;
   state.tentId = s.tentId || null;
   ui.setCamp(inTentByState);
-  if (self) self.body.visible = !inTentByState && !state.downed;
+  if (self) self.body.visible = !inTentByState;
 
   if (isSelfSnapshot) {
     const isDown = s.stage === 'down' || !!s.down;
@@ -815,6 +821,9 @@ function enterDownVisual(s) {
   state.building = 0; setPanorama(false); resetMotionLocal();
   mapView?.close();
   ui.closeModals(); $('campDialog')?.close?.(); $('journal')?.close?.();
+  setSelfFirstPersonBody(false);
+  self.root.position.copy(state.pos);
+  self.root.rotation.y = s.ry ?? state.ry;
   setDowned(self, true, state.downCause === 'fall' ? 'fall' : 'cold');
   moment(`倒地：${state.downCause}`);
   maybeSaveNow('倒地');
@@ -1104,6 +1113,7 @@ function handleResetToShop(snapState) {
 }
 
 function freshResetUi() {
+  if (state.outcome === 'died') { state.dist = 3.4; state.pitch = .21; }
   finishArrival();
   arrival?.reset();
   updateSelfTalk(null);
@@ -1434,35 +1444,64 @@ function syncDropLayer(allDrops = []) {
   }
   for (const [id, m] of [...dropModels]) if (!seen.has(id)) { dropLayer.remove(m); dropModels.delete(id); }
 }
-const memMat = new THREE.MeshStandardMaterial({ color: 0x9aa6ae, roughness: 0.92 });
-const memPackMat = new THREE.MeshStandardMaterial({ color: 0x6b5942, roughness: 0.9 });
-const memTentMat = new THREE.MeshStandardMaterial({ color:0x7b776e, roughness:.95 });
-const memTentGeo = new THREE.ConeGeometry(1.3,1.05,8);
-const memPackGeo = new THREE.BoxGeometry(.65,.52,.42);
-const memStoneGeo = new THREE.DodecahedronGeometry(1);
-function renderMemorials(list) {
-  if (!list?.length && !memorialKey) return;
-  const key = (list || []).map((m) => m.id + '/' + m.visible).join('|');
-  if (key === memorialKey) return;
-  memorialKey = key;
-  while (memorialLayer.children.length) memorialLayer.remove(memorialLayer.children[0]);
-  for (const m of list || []) {
-    const g = new THREE.Group();
-    const baseY = surfaceHeightAt(m.x, m.z);
-    if (m.visible === 'tent') {
-      const dome = new THREE.Mesh(memTentGeo,memTentMat);
-      dome.position.y = 0.5; dome.scale.set(1.2, 0.85, 1); g.add(dome);
-    } else {
-      const pack = new THREE.Mesh(memPackGeo,memPackMat); pack.position.set(0, 0.24, 0); pack.rotation.z = 0.28; g.add(pack);
-    }
-    for (let i = 0; i < 5; i++) {
-      const st = new THREE.Mesh(memStoneGeo,memMat);
-      st.scale.setScalar(.14 + (i%2)*.06);
-      const a = i * 1.256; st.position.set(Math.cos(a) * 1.5, 0.1, Math.sin(a) * 1.5); g.add(st);
-    }
-    g.position.set(m.x, baseY, m.z);
-    g.userData.memorialId = m.id;
-    memorialLayer.add(g);
+function loadPersonalMemorials() {
+  const server = state.offline ? 'offline' : net.ws?.url || location.host;
+  memorialStorageKey = ['aotai-memorials', MAP_VERSION, server, state.mode].join(':');
+  memorialSignature = '';
+  personalMemorials = [];
+  try {
+    const saved = JSON.parse(storage()?.getItem(memorialStorageKey) || '[]');
+    personalMemorials = saved.filter(m => m?.id && Number.isFinite(m.x) && Number.isFinite(m.z)).slice(0, 24);
+  } catch { /* 浏览器禁用存储时仍可查看本局和房间纪念点。 */ }
+}
+
+function renderMemorials(list, snapshot = run) {
+  const current = snapshot?.outcome === 'died' && list.find(m => m.runId === snapshot.runId);
+  if (current && !personalMemorials.some(m => m.id === current.id)) {
+    // 同一浏览器的其他标签页可能在本局期间结束了另一段行程。
+    loadPersonalMemorials();
+    personalMemorials = [current, ...personalMemorials.filter(m => m.id !== current.id)].slice(0, 24);
+    try { localStorage.setItem(memorialStorageKey, JSON.stringify(personalMemorials)); }
+    catch { ui.toast('本机无法保存纪念点，本局仍可查看'); }
+  }
+  const signature = list.map(m => m.id).join('|') + '/' + personalMemorials.map(m => m.id).join('|');
+  if (signature === memorialSignature) return;
+  memorialSignature = signature;
+  const mine = new Set(personalMemorials.map(m => m.id));
+  memorials = [
+    ...personalMemorials.map(m => ({...m, mine:true})),
+    ...list.filter(m => !mine.has(m.id)).reverse(),
+  ];
+  renderMemorialList();
+  for (const [id, model] of memorialModels) {
+    if (memorials.some(m => m.id === id)) continue;
+    memorialLayer.remove(model);
+    memorialModels.delete(id);
+  }
+}
+
+// 只实例化近处的行者。重叠时优先展示本机最近一次遇难。
+function updateMemorialModels(focus) {
+  if (!memorials.length && !memorialModels.size) return;
+  const nearby = [];
+  for (const m of memorials) {
+    if (distance(m, focus) > 45 || nearby.some(other => distance(m, other) < .45)) continue;
+    nearby.push(m);
+  }
+  nearby.sort((a,b) => distance(a, focus) - distance(b, focus));
+  nearby.length = Math.min(nearby.length, 6);
+  const simplified = $('simplifyVictims').checked;
+  for (const [id, model] of memorialModels) {
+    if (model.userData.simplified === simplified && nearby.some(m => m.id === id)) continue;
+    memorialLayer.remove(model);
+    memorialModels.delete(id);
+  }
+  for (const m of nearby) {
+    if (memorialModels.has(m.id)) continue;
+    const model = playerApi.memorialModel(m, world.collision.surface, simplified);
+    model.userData.simplified = simplified;
+    memorialLayer.add(model);
+    memorialModels.set(m.id, model);
   }
 }
 
@@ -1497,6 +1536,12 @@ function recordResult(savedPlayer = null) {
 function showFinishOnce() {
   if (!run?.outcome) return;
   if (!diary.end) {
+    if (run.outcome === 'died') {
+      state.dist = 1.05;
+      state.pitch = .62;
+      state.yaw = (run.ry ?? state.ry) + Math.PI;
+      boomLength = 0;
+    }
     releaseInputs();
     setPanorama(false);
     mapView.close();
@@ -1767,9 +1812,45 @@ function openArchive(id) {
   }
 }
 $('mapArchive').addEventListener('click', () => openArchive());
+function renderMemorialList() {
+  const causes = { fall: '重摔', hypothermia: '失温', health: '健康耗尽', lost: '迷路失能' };
+  const weather = { storm: '风雪', warning: '变天预警', sunny: '晴' };
+  $('mapMemorials').hidden = !memorials.length;
+  $('memorialCount').textContent = '我的 ' + personalMemorials.length + ' · 全部 ' + memorials.length;
+  $('memorialList').replaceChildren(...memorials.map(m => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.dataset.mine = String(!!m.mine);
+    row.dataset.memorial = m.id;
+    row.setAttribute('aria-pressed', String(selectedMemorial === m.id));
+    const place = m.place || nearestWaypoint(m).name;
+    row.textContent = (m.mine ? '我的' : '匿名') + ' · ' + place + '附近 · ' + worldYToAlt(heightAt(m.x, m.z)) + ' m';
+    const note = document.createElement('small');
+    const date = m.createdAt && new Date(m.createdAt).toLocaleString('zh-CN', {dateStyle:'short', timeStyle:'short'});
+    note.textContent = [date, causes[m.cause] || m.cause, m.weatherLabel || weather[m.weather], '定位 ↗'].filter(Boolean).join(' · ');
+    row.append(note);
+    row.addEventListener('click', () => locateMemorial(m));
+    return row;
+  }));
+}
+
+function locateMemorial(m) {
+  selectedMemorial = m.id;
+  tracking = null;
+  $('mapMemorials').open = true;
+  for (const row of $('memorialList').children) {
+    const selected = row.dataset.memorial === m.id;
+    row.setAttribute('aria-pressed', String(selected));
+    if (selected) row.scrollIntoView({block:'nearest'});
+  }
+  mapView.setView({ x:m.x, z:m.z, scale:Math.max(1.35, mapView.getView().scale) }, { follow:null });
+  mapView.update(mapContext());
+}
+
 const mapView = createMapView({
   autoAnimate: true,
   onReadIncident: openArchive,
+  onMemorial: locateMemorial,
   onSelectPlayer: (id, player, meta) => {
     if (meta?.source === 'close') return;
     tracking = player && player.runId ? { id: player.id, runId: player.runId, team: run?.team } : null;
@@ -1780,7 +1861,14 @@ const mapView = createMapView({
     return true;
   },
   onCancelMark: (markId) => action('cancelMark', { markId }),
-  onClose: () => { releaseInputs(); $('btnMapMobile').setAttribute('aria-pressed','false'); },
+  onClose: () => {
+    releaseInputs();
+    $('btnMapMobile').setAttribute('aria-pressed','false');
+    selectedMemorial = null;
+    $('mapMemorials').open = false;
+    $('memorialList').querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+    if (state.outcome === 'died' && !state.spectating && $('finishOverlay').hidden) returnToReport();
+  },
 });
 function mapContext() {
   const meId = state.id;
@@ -1800,7 +1888,7 @@ function mapContext() {
     players,
     teammates: run?.team ? [...remotes.entries()].filter(([id, r]) => !r.isBot && r.t.team === run.team).map(([id]) => id) : [],
     marks: run?.marks || [],
-    memorials: run?.memorials || [],
+    memorials, selectedMemorial,
     waterSources: (run?.waterSources || []).map((w) => ({ ...w, remaining: w.remainingHalf, discovered: true })),
     hazards: run?.hazards || [],
     journal: run?.journal || { clues: [], reported: [], memorialized: [] },
@@ -2623,6 +2711,13 @@ function returnToReport() {
   ui.showFinish(run,{ hasMate: !!spectateTarget() });
 }
 bindClick('returnToReport', returnToReport);
+bindClick('finishMemorial', () => {
+  const point = memorials.find(m => m.runId === run?.runId);
+  if (!point) return ui.toast('本局纪念点尚未同步');
+  $('finishOverlay').hidden = true;
+  toggleMap(true);
+  locateMemorial(point);
+});
 bindClick('finishClose', () => { $('finishOverlay').hidden = true; $('returnToReport').hidden = false; });
 bindClick('cardBtn', () => { recordResult(); cardApi?.preview?.(); });
 bindClick('spectateBtn', () => {
@@ -2813,6 +2908,7 @@ function closeAllSessions() {
   for (const m of dropModels.values()) dropLayer.remove(m);
   dropModels.clear();
   trailSigns.clear();
+  personalMemorials = [];
   renderMemorials([]);
   spectatorTime = null;
   framePrev = 0;
@@ -3611,7 +3707,7 @@ cv.addEventListener('wheel', (e) => {
     }
     return;
   }
-  if (e.deltaY < 0 && state.dist <= 1.08 && !state.spectating && !state.downed && !state.insideTent) {
+  if (e.deltaY < 0 && state.dist <= 1.08 && state.outcome !== 'died' && !state.spectating && !state.downed && !state.insideTent) {
     setFirstPerson(true, { silent: true });
     return;
   }
@@ -3947,11 +4043,13 @@ function updateCamera(dt) {
   // Follow translation directly. Filtering the camera's world position while
   // aiming at the unfiltered actor used to swing the horizon on every turn.
   campView = THREE.MathUtils.damp(campView, state.insideTent ? 1 : 0, 4, dt);
+  const viewingDeath = !watched && state.outcome === 'died';
   const radius = state.dist + campView * 1.45;
   const pitch = clamp(state.pitch + campView * .27, -.25, 1.23);
   const horizontal = radius * Math.cos(pitch);
   const vertical = radius * Math.sin(pitch);
-  const eye = target.y + HIKER_HEIGHT * .85 + campView * .34;
+  const eye = viewingDeath ? world.collision.surface(target.x, target.z) + .07
+    : target.y + HIKER_HEIGHT * .85 + campView * .34;
   const y = snap ? eye : THREE.MathUtils.damp(shoulder.y, eye, 9, dt);
   shoulder.set(target.x, clamp(y, eye - .22, eye + .28), target.z);
 
@@ -3970,11 +4068,11 @@ function updateCamera(dt) {
   const clear = shoulder.distanceTo(boomEnd);
   boomLength = snap ? clear : Math.min(clear, THREE.MathUtils.damp(boomLength, clear, 4, dt));
   camera.position.lerpVectors(shoulder, boomEnd, boomLength / Math.max(.001, clear));
-  self.root.visible = !watched && !state.spectating && !state.insideTent && boomLength > .35;
+  self.root.visible = !watched && !state.spectating && !state.insideTent && !viewingDeath && boomLength > .35;
   // A fixed optical offset keeps the player low in the frame. No lateral
   // shoulder swing, gait bob, cold shake or slope-driven automatic tilting.
   const framing = camera.aspect < .9 ? .095 : .145;
-  const rise = framing * THREE.MathUtils.smoothstep(boomLength, .9, 2.8) * (1 - campView);
+  const rise = viewingDeath ? 0 : framing * THREE.MathUtils.smoothstep(boomLength, .9, 2.8) * (1 - campView);
   camera.rotation.set(-Math.atan2(vertical + cameraLift, horizontal) + rise, state.yaw + Math.PI, 0, 'YXZ');
   camera.updateMatrixWorld();
   if (self.tag) self.tag.visible = boomLength > 14;
@@ -3983,7 +4081,8 @@ function updateCamera(dt) {
 const fpLampDir = new THREE.Vector3();
 function updateHeadlamp(dt) {
   const watched = state.spectating && remotes.get(spectatingId);
-  const on = watched ? watched.t.lampOn && !watched.t.down && !watched.t.tentId : state.headlampOn && !state.downed;
+  const on = watched ? watched.t.lampOn && !watched.t.down && !watched.t.tentId
+    : state.headlampOn && !state.downed && state.outcome !== 'died';
   if (self?.headlamp) { self.headlamp.visible = on; self.headlamp.material.emissiveIntensity = on ? 2.8 : 0; }
   const target = on ? 4 + 18 * world.dayInfo.nightMix : 0;
   headlamp.intensity += (target - headlamp.intensity) * Math.min(1, dt * 6);
@@ -4119,6 +4218,7 @@ function updateLocal(dt) {
     if (self) { self.root.visible = false; animateHiker(self, dt, 0); }
     return;
   }
+  if (state.outcome === 'died') { self.root.visible = false; return; }
   if (self && self.root.visible === false && !state.insideTent && !isOutdoorFirstPerson()) self.root.visible = true;
   // 离线权威时钟推进（关闭期间不推进，挂起标签页由 tick 上限保护；睡眠/离线用暂停说明）
   if (state.offline && solo) {
@@ -4671,6 +4771,7 @@ function tick(frameTime) {
   const watched = state.spectating && remotes.get(spectatingId);
   const focus = fly.active ? fly.ground : (watched ? watched.hiker.root.position : state.pos);
   if (watched && climate) applyWeatherState(sampleV13(climate,storySec,focus));
+  updateMemorialModels(focus);
   if (narrative) {
     try {
       const sharing = !state.spectating && legacyStory && withinReach(state.pos, legacyStory) &&

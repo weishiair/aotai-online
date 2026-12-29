@@ -759,6 +759,7 @@ export function showFinish(s, meta = {}) {
   ov.hidden = false;
   const titles = { home: '平安出山', withdraw: '主动下撤 · 平安出山', evacuated: '救援撤离', lost: '失联于风雪', died: '遇难 · 永远留在山中' };
   $('finishTitle').textContent = titles[outcome] || outcomeLabel(outcome);
+  $('finishMemorial').hidden = outcome !== 'died';
   const ratings = { home: '秦岭行者 · 敬畏群山', offRoute: '隐藏结局 · 平安归来', withdraw: '知返 · 平安', evacuated: '知返 · 平安' };
   $('finishRating').textContent = ({ home: '🏔️', offRoute: '🧭', withdraw: '🌲', evacuated: '🌲' })[outcome] || '🕯️';
   $('finishRatingLabel').textContent = r.teamStatus || ratings[outcome] || outcomeLabel(outcome);

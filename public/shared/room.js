@@ -210,6 +210,7 @@ export class Room {
     this.drops = [];
     this.marks = new Map();
     this.memorials = [];
+    this.onMemorial = opts.onMemorial;
     this.helpCalls = new Map();
     this.pendingRendezvous = [];
     this.trackStamp = -1;
@@ -364,7 +365,11 @@ export class Room {
     this.players.delete(p.id);
     this.broadcast({ t: 'leave', id: p.id, name: p.name });
     this.syncPresence(true);
-    if (!this.publicPlayers().length) { this.marks.clear(); this.memorials.length = 0; this.drops.length = 0; }
+    if (!this.publicPlayers().length) {
+      this.marks.clear();
+      if (!this.onMemorial) this.memorials.length = 0;
+      this.drops.length = 0;
+    }
   }
   publicPlayers() { return [...this.players.values()].filter((p) => p.stage !== 'expired'); }
   separate(p) {
@@ -1290,6 +1295,10 @@ export class Room {
     if (!tent || !tent.occupants.has(p.id)) return '当前不在帐篷内';
     if (p.task) this.cancelTask(p, 'left', true);
     tent.occupants.delete(p.id); p.tentId = null; p.activity = p.down ? 'down' : 'idle';
+    if (tent.ownerId == null && !tent.occupants.size) {
+      this.tents.delete(tent.id);
+      if (tent.memorialPending) this.createMemorialForTent(tent);
+    }
     this.sync(p); this.syncPresence(true);
     return;
   }
@@ -1773,39 +1782,46 @@ export class Room {
       this.entries.length = Math.min(8, this.entries.length);
       this.broadcast({ t: 'leaderboard', list: this.entries });
     }
-    if (outcome === 'died') this.createMemorial(p, meta);
+    if (outcome === 'died') this.createMemorial(p);
     this.broadcast({ t: 'event', kind: outcome === 'home' ? 'finish' : 'outcome', ...entry, id: p.id, outcome, reason: p.result.reason });
     this._emit(p.id, { t: 'finish_ok', ...entry, outcome, reason: p.result.reason, state: snapshot(p, this) });
     this.teamResult(p);
     this.syncPresence(true);
     return true;
   }
-  createMemorial(p, meta = {}) {
+  createMemorial(p) {
     if (this.memorials.some((m) => m.runId === p.runId)) return;
-    const tent = [...this.tents.values()].find((t) => t.ownerId === p.id || t.uid === p.tentId);
-    if (tent && [...tent.occupants].some((id) => id !== p.id && this.players.get(id)?.stage === 'active')) {
-      tent.memorialPending = true; tent.ownerId = null; tent.ownerName = p.name;
-      return;
+    const tent = [...this.tents.values()].find(t => t.ownerId === p.id);
+    if (tent) {
+      if (tent.occupants.size) {
+        // 同帐者仍可留在帐内，纪念点始终记录本人的实际位置。
+        tent.ownerId = null;
+        tent.ownerName = p.name;
+      } else this.tents.delete(tent.id);
     }
-    if (tent) { this.tents.delete(tent.id); }
-    this.memorials.push({
-      id: 'mem-' + p.runId, runId: p.runId, x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: heightAt(p.x, p.z),
-      anonymous: true, visible: tent ? 'tent' : 'backpack', weather: this.weatherAt(p).phase,
-      lastHelp: p.helpText || '请替我看看下一站的天气', createdAtSim: this.simSec,
-      cause: p.down?.cause || p.needs.lastCause || '失温',
+    const weather = this.weatherAt(p);
+    this.addMemorial({
+      id: 'mem-' + p.runId, runId: p.runId, x: p.x, z: p.z, y: heightAt(p.x, p.z),
+      ry: p.ry, color: p.color, loadout: brief(p, null, false).loadout,
+      anonymous: true, visible: 'backpack', weather: weather.phase,
+      weatherLabel: weather.on ? weather.precip?.label : weather.sky?.label,
+      place: nearestWaypoint(p).name, createdAt: Date.now(), createdAtSim: this.simSec,
+      cause: p.needs.lastCause || '失温',
     });
+  }
+  addMemorial(record) {
+    this.memorials.push(record);
     if (this.memorials.length > 24) this.memorials.shift();
-    this.broadcast({ t: 'memorials', list: plain(this.memorials) });
+    this.onMemorial?.(record);
+    this.broadcast({ t: 'memorials', list: this.publicMemorials() });
   }
   createMemorialForTent(tent) {
     if (this.memorials.some((m) => m.id === 'mem-' + (tent.uid || tent.id))) return;
-    this.memorials.push({
+    this.addMemorial({
       id: 'mem-' + (tent.uid || tent.id), runId: tent.uid, x: +tent.x.toFixed(2), z: +tent.z.toFixed(2), y: tent.y,
       anonymous: true, visible: 'tent', weather: this.weatherAt(tent).phase, lastHelp: '请替我看看下一站的天气',
-      createdAtSim: this.simSec, cause: '失温',
+      createdAt: Date.now(), createdAtSim: this.simSec, cause: '失温',
     });
-    if (this.memorials.length > 24) this.memorials.shift();
-    this.broadcast({ t: 'memorials', list: plain(this.memorials) });
   }
   publicMemorials() { return plain(this.memorials); }
   // ---------------- 协作 ----------------

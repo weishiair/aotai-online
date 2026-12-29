@@ -7,6 +7,7 @@
 //       默认禁止客户端手动开关暴风雪；演示/联调可 WEATHER_CTRL=1 node server/server.js
 // =====================================================================
 import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -292,6 +293,39 @@ const COLORS = [
 ];
 let colorCursor = 0;
 const rooms = new Map();
+// 按地图版本、模式读取，避免把旧坐标画在新地形上。
+const memorialFile = process.env.MEMORIAL_DB || path.join(ROOT_DIR, 'runtime', 'memorials.sqlite');
+let memorialDb;
+function openMemorials() {
+  if (memorialDb) return memorialDb;
+  if (memorialFile !== ':memory:') fs.mkdirSync(path.dirname(memorialFile), { recursive: true });
+  const db = new DatabaseSync(memorialFile, { timeout: 1000 });
+  db.exec(`CREATE TABLE IF NOT EXISTS memorials (
+    map TEXT NOT NULL, mode TEXT NOT NULL, run TEXT NOT NULL, created INTEGER NOT NULL, record TEXT NOT NULL,
+    UNIQUE(map, mode, run, created)
+  );
+  CREATE INDEX IF NOT EXISTS recent_memorials ON memorials(map, mode, created DESC)`);
+  memorialDb = db;
+  return db;
+}
+function saveMemorial(mode, record) {
+  try {
+    openMemorials().prepare('INSERT OR IGNORE INTO memorials (map, mode, run, created, record) VALUES (?, ?, ?, ?, ?)')
+      .run(MAP_VERSION, mode, record.runId, record.createdAt, JSON.stringify(record));
+  } catch (error) {
+    console.error('纪念点写入失败，本次记录仅保留在房间内', error.message);
+  }
+}
+function recentMemorials(mode) {
+  try {
+    return openMemorials().prepare(`SELECT record FROM memorials WHERE map = ? AND mode = ?
+      ORDER BY created DESC, rowid DESC LIMIT 24`).all(MAP_VERSION, mode).reverse().map(row => JSON.parse(row.record));
+  } catch (error) {
+    console.error('无法读取历史纪念点', error.message);
+    return [];
+  }
+}
+
 function getRoom(mode) {
   if (!Object.hasOwn(MODES, mode)) mode = 'roam';
   if (!rooms.has(mode)) rooms.set(mode, createRoomV13(mode));
@@ -309,8 +343,9 @@ function createRoomV13(mode) {
     },
     Date.now(),
     crypto.randomInt(100000000),
-    { bots: BOTS_ENABLED },
+    { bots: BOTS_ENABLED, onMemorial: record => saveMemorial(mode, record) },
   );
+  room.memorials = recentMemorials(mode);
   const playerCairns = [];
   let nextCairnId = 1;
   const weather = { lastManual: -Infinity, phase: '' };

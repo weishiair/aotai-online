@@ -366,6 +366,7 @@ export class MapView {
     this._pendingMark = null;
     this._localMarks = [];
     this._incidentHits = [];
+    this._memorialHits = [];
     this._localSeq = 0;
     this._pointers = new Map();
     this._drag = null;
@@ -1277,7 +1278,9 @@ export class MapView {
       const d = Math.hypot(marker.x - x, marker.y - y);
       if (d < distance) { nearest = marker; distance = d; }
     }
-    if (nearest) this.options.onReadIncident?.(nearest.id);
+    if (nearest) { this.options.onReadIncident?.(nearest.id); return; }
+    const memorial = this._memorialHits.find(p => Math.hypot(p.x-x, p.y-y) < 13);
+    if (memorial) this.options.onMemorial?.(memorial.record);
   }
 
   _markerLayout(ctx, w, h) {
@@ -1944,20 +1947,37 @@ export class MapView {
   }
 
   _paintMemorials(g, ctx, toMap, w, h, labelItems) {
+    this._memorialHits.length = 0;
     const list = Array.isArray(ctx && ctx.memorials) ? ctx.memorials : [];
+    const self = this._selfInfo(ctx);
+    const here = self && toMap(self.x, self.z);
     for (const m of list) {
       if (!m || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.z))) continue;
       const p = toMap(Number(m.x), Number(m.z));
       if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
       g.save();
-      trianglePath(g, p.x, p.y, 5.4);
-      g.fillStyle = '#d9c7ff'; g.fill();
+      const selected = m.id === ctx.selectedMemorial;
+      const color = m.mine ? '#99e8d2' : '#d9c7ff';
+      if (here && Math.hypot(p.x-here.x, p.y-here.y) < 20) {
+        g.beginPath(); g.moveTo(p.x, p.y); p.y -= 30; g.lineTo(p.x, p.y);
+        g.strokeStyle = color; g.stroke();
+      }
+      if (!selected && this._memorialHits.some(hit => Math.hypot(hit.x-p.x, hit.y-p.y) < 12)) {
+        g.restore(); continue;
+      }
+      this._memorialHits.push({ x:p.x, y:p.y, record:m });
+      if (selected) {
+        g.beginPath(); g.arc(p.x,p.y,12,0,Math.PI*2);
+        g.strokeStyle = color; g.lineWidth = 2; g.stroke();
+      }
+      trianglePath(g, p.x, p.y, selected ? 7 : 5.4);
+      g.fillStyle = color; g.fill();
       g.lineWidth = 1.3; g.strokeStyle = 'rgba(18,12,34,0.9)'; g.stroke();
       g.beginPath(); g.moveTo(p.x - 2.2, p.y + 2.2); g.lineTo(p.x + 2.2, p.y + 2.2); g.strokeStyle = 'rgba(40,26,66,0.8)'; g.lineWidth = 1; g.stroke();
       g.restore();
       labelItems.push({
-        id: `memorial:${m.id != null ? m.id : p.x + ':' + p.y}`, text: '纪念点 · 匿名', x: p.x + 9, y: p.y + 11, align: 'left', priority: 44,
-        fontSize: 10.5, fontWeight: 500, color: '#e2d4ff', kind: 'memorial', pill: false, anchor: { x: p.x, y: p.y }, leader: false,
+        id: 'memorial:' + m.id, text: m.mine ? '我的纪念点' : '纪念点 · 匿名', x: p.x + 14, y: p.y, align: 'left', priority: selected ? 101 : 44,
+        fontSize: selected ? 12 : 10.5, fontWeight: 500, color, kind: 'memorial', pill: selected, anchor: { x: p.x, y: p.y }, leader: false,
       });
     }
   }

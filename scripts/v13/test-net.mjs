@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAP_VERSION, LIMIT_X, LIMIT_Z, routePointByDist, byId } from '../../public/shared/mountain.js';
@@ -110,12 +111,13 @@ async function buyCart(client, cart, mode) {
 }
 
 // ---------------- 临时服务器（独立端口，BOTS=0，进程随脚本退出） ----------------
+const memorialDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aotai-net-'));
 const requestedPort = Number(process.env.NET_TEST_PORT || 19650 + crypto.randomInt(0, 300));
 let serverState = null;
 function startServer(port) {
   const child = spawn(process.execPath, ['server/server.js'], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), BOTS: '0', WEATHER_CTRL: '0' },
+    env: { ...process.env, MEMORIAL_DB: path.join(memorialDir, 'test.sqlite'), PORT: String(port), BOTS: '0', WEATHER_CTRL: '0' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   const state = { child, port: null, stdout: '', stderr: '', exited: false };
@@ -1385,6 +1387,7 @@ try {
     try { bOutcomeD = await trekB.waitFor((m) => m.t === 'event' && m.kind === 'outcome' && m.id === trekD.id, { from: bBeforeDeath, timeout: 2500, label: '乙收到丁 outcome' }); } catch {}
     check('END-08', '遇难者丁收到 finish_ok(died)，同房收到 outcome(died) 广播', trekD.seen((m) => m.t === 'finish_ok' && m.outcome === 'died', dDeathMark).length === 1 && bOutcomeD?.outcome === 'died' && /放弃等待救援/.test(bOutcomeD.reason || ''), `乙 outcome=${bOutcomeD?.outcome} reason=${bOutcomeD?.reason}`);
     const memEntry = bMem?.list?.find((m) => m.runId === ctx.runD);
+    ctx.memorial = memEntry;
     check('END-09', '遇难只生成一个绑定局号的纪念点（id=mem-<runId>、匿名、背包可见、原因=重摔）', bMem?.list?.length === 1 && !!memEntry && memEntry.id === 'mem-' + ctx.runD && memEntry.anonymous === true && memEntry.visible === 'backpack' && memEntry.cause === 'fall', memEntry ? `id=${memEntry.id} visible=${memEntry.visible} cause=${memEntry.cause}` : `memorials=${brief(bMem?.list)}`);
     check('END-10', '纪念点广播不含姓名/库存/回执/恢复凭据', !!memEntry && !('name' in memEntry) && !('inventory' in memEntry) && !('resumeToken' in memEntry) && !('receipt' in memEntry) && !deepFindKeys(memEntry, FORBIDDEN_KEYS).length && !JSON.stringify(bMem.list).includes(trekD.token), `keys=${memEntry ? Object.keys(memEntry).join(',') : '无'}`);
     const deadAct = await trekD.action('eat', {});
@@ -1561,6 +1564,13 @@ try {
     const reJoin = await re.join({ mode: 'roam', name: '重启后新局' });
     check('RESTART-03', '重启后同一 socket 可开始全新局（init.resumed=false、shopping、空库存、新 id）', reJoin.t === 'init' && reJoin.resumed === false && reJoin.state.stage === 'shopping' && reJoin.state.runId === null && reJoin.state.inventory.length === 0 && reJoin.id !== oldId, reJoin.t === 'init' ? `新 id=${reJoin.id}（旧 id=${oldId}）` : `t=${reJoin.t}`);
     if (reJoin.t === 'init') { roomIds.roam.push(reJoin.id); tokens[reJoin.id] = re.token; }
+    const observer = await new Client('重启后查看纪念点', url2).open();
+    const restored = await observer.join({ mode: 'trek', name: '故地重游' });
+    const point = restored.memorials?.find(m => m.runId === ctx.runD);
+    check('RESTART-MEM', '重启后新玩家可见原遇难坐标、朝向和时间', !!point && !!ctx.memorial &&
+      Number.isFinite(point.createdAt) && point.ry === ctx.memorial.ry && point.x === ctx.memorial.x &&
+      point.z === ctx.memorial.z && point.createdAt === ctx.memorial.createdAt && !point.name);
+    observer.close();
     const {res:purchase}=await buyCart(re,{water:2},'roam');
     const camp=byId.camp2900;
     const source=purchase.state.waterSources.find(w=>!w.dry && w.kind==='spring');
@@ -1610,6 +1620,7 @@ try {
   for (const r of allRaw) { try { r.destroy(); } catch {} }
   await sleep(150);
   try { await stopServer(serverState); } catch {}
+  fs.rmSync(memorialDir, { recursive: true, force: true });
   await sleep(150);
 }
 

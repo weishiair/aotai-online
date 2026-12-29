@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildTrailTent } from './fabric.js';
 import { isHikerModelReady, makeOutfit } from './outfit.js';
-import { BALANCE_WARNING, FALL_SECONDS } from '/shared/movement.js';
+import { BALANCE_WARNING } from '/shared/movement.js';
 import { gaitSpan, stanceFraction, trekStance, gaitRate, gaitPhaseRate, gaitLegProfile, gaitGroundLimit } from '/shared/gait.js';
 import { updateRagdoll, resetRagdoll } from './ragdoll.js';
 import { groundY } from './relief.js';
@@ -91,8 +91,7 @@ export function setDowned(hiker, on, cause = 'cold') {
     hiker.body.visible = true;
     clearHikerItemAction(hiker);
     if (hiker.ragdoll?.active) resetRagdoll(hiker);
-    for (const arm of hiker.arms) arm.stick.visible = false;
-    fallPose(hiker, 1.15);
+    restOnSlope(hiker);
     if (hiker.bubble) hiker.bubble.sprite.position.y = BUBBLE_Y_DOWNED;
     if (!hiker.downedMarker) {
       const marker = makeTextSprite({
@@ -225,36 +224,108 @@ function reachMouth(hiker, arm, pose) {
   }
 }
 
-// Rotate around the hips and align the resting pose to the rendered slope.
-function fallPose(hiker, elapsed) {
-  const { root, body, legs, arms, upper } = hiker;
-  const smooth = THREE.MathUtils.smoothstep;
-  const down = smooth(elapsed, 0, .42) * (1 - smooth(elapsed, 1.5, FALL_SECONDS));
-  const tuck = hiker.reducedMotion ? 0 : smooth(elapsed, .1, .34) * (1 - smooth(elapsed, .68, .9));
-  const roll = hiker.reducedMotion ? 0 : 2 * Math.PI * smooth(elapsed, .18, .86);
-  const dx = Math.sin(root.rotation.y) * .65, dz = Math.cos(root.rotation.y) * .65;
-  const { x, z } = root.position;
-  const pitch = Math.atan(((hiker.surface || groundY)(x-dx,z-dz)-(hiker.surface || groundY)(x+dx,z+dz))/1.3);
-  const angle = down * (Math.PI/2 + pitch) + roll;
-  const hip = 1.035*body.scale.y;
-  body.rotation.x = angle;
-  body.position.set(0, hip * (1-down) + down*HUMAN_SCALE*(.43 + Math.abs(pitch)*.24 + tuck*.28) - hip*Math.cos(angle), -hip*Math.sin(angle));
-  upper.rotation.set(.09 + tuck*.88, 0, 0);
+// 求救与遇难共用同一侧卧姿势，髋部落在记录的位置。
+function restOnSlope(hiker) {
+  const { body, upper, arms, legs, headGroup, bag } = hiker;
+  body.rotation.set(.03, 0, 1.49);
+  body.position.set(0, -1.035 * body.scale.y, 0).applyQuaternion(body.quaternion);
+  upper.rotation.set(.26, -.08, .08);
   upper.position.y = 1.035;
-  for (const leg of legs) {
-    leg.hip.rotation.set(-.21 - tuck*1.7 - down*(.08 + leg.side*.12),0,leg.side*.2*down);
-    leg.knee.rotation.x = .38 + tuck*1.58 + down*.32;
-    leg.ankle.rotation.set(-.22, 0, 0);
+  headGroup.rotation.set(.28, -.24, .44);
+  bag.rotation.set(0,0,0);
+  for (const { hip, knee, ankle, side } of legs) {
+    hip.rotation.set(side > 0 ? -1.05 : -.48, 0, side > 0 ? .06 : -.018);
+    knee.rotation.set(side > 0 ? 1.42 : .84, 0, 0);
+    ankle.rotation.set(-.12, side*.1, 0);
   }
-  for (const arm of arms) {
-    arm.stick.visible = false;
-    arm.shoulder.rotation.set(-.13 - down*1.14 - tuck*.4,0,arm.side*(.24 + down*.49));
-    arm.elbow.rotation.x = -.85 - tuck*.6;
+  for (const { shoulder, elbow, stick, side } of arms) {
+    stick.visible = false;
+    shoulder.rotation.set(side > 0 ? -.78 : -1.47, -side*.19, side > 0 ? -.43 : .34);
+    elbow.rotation.set(side > 0 ? -1.14 : -.87, 0, -side*.2);
   }
   hiker.landing = hiker.flight = hiker.drive = 0;
   hiker.wasAirborne = false;
   hiker.prone = true;
+  return alignToGround(hiker);
 }
+
+function alignToGround({root, body, surface = groundY}) {
+  const { x, y, z } = root.position;
+  const sin = Math.sin(root.rotation.y), cos = Math.cos(root.rotation.y);
+  function grade(dx, dz) {
+    return clamp((surface(x+dx, z+dz) - surface(x-dx, z-dz)) / (2*Math.hypot(dx,dz)), -2, 2);
+  }
+  const normal = new THREE.Vector3(-grade(cos*.18, -sin*.18), 1, -grade(sin*.09, cos*.09)).normalize();
+  const tilt = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0), normal);
+  body.position.applyQuaternion(tilt);
+  body.quaternion.premultiply(tilt);
+
+  // 每件可见网格只在最靠近坡面的顶点查一次岩面，忽略收起的登山杖。
+  root.updateWorldMatrix(true, true);
+  const worldNormal = normal.applyQuaternion(root.quaternion);
+  const vertex = new THREE.Vector3(), contact = new THREE.Vector3();
+  let lift = -Infinity;
+  body.traverseVisible(mesh => {
+    if (!mesh.isMesh) return;
+    const positions = mesh.geometry.attributes.position;
+    let lowest = Infinity;
+    for (let i = 0; i < positions.count; i++) {
+      vertex.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
+      const height = vertex.dot(worldNormal);
+      if (height < lowest) { lowest = height; contact.copy(vertex); }
+    }
+    if (Number.isFinite(lowest)) {
+      const ground = Math.min(surface(contact.x, contact.z), y + .24);
+      lift = Math.max(lift, ground - contact.y);
+    }
+  });
+  if (Number.isFinite(lift)) body.position.y += lift - .009;
+  return tilt;
+}
+
+// 低画质没有方向光阴影。用共用的径向渐变在接触面补一层柔和的遮蔽。
+const shadeDisc = new THREE.CircleGeometry(1, 32);
+const shadeColors = new Float32Array(shadeDisc.attributes.position.count * 4);
+shadeColors[3] = .36;
+shadeDisc.setAttribute('color', new THREE.BufferAttribute(shadeColors, 4));
+const shadeMaterial = new THREE.MeshBasicMaterial({
+  vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+});
+
+export function memorialModel(record, surface, simplified) {
+  const outfit = makeOutfit(record.color || '#765448', record.loadout || 'balanced');
+  const root = new THREE.Group();
+  root.position.set(record.x, surface(record.x, record.z), record.z);
+  root.rotation.y = record.ry || 0;
+  root.userData.memorialId = record.id;
+  const { body, bag, headlamp } = outfit;
+  if (simplified) {
+    body.clear();
+    body.add(bag);
+  }
+  body.scale.setScalar(HIKER_HEIGHT / 2.268);
+  root.add(body);
+  headlamp.removeFromParent();
+  headlamp.material.dispose();
+  const shade = new THREE.Mesh(shadeDisc, shadeMaterial);
+  shade.scale.set(simplified ? .13 : .28, simplified ? .12 : .16, 1);
+  shade.position.y = .004;
+  root.add(shade);
+  const settle = () => {
+    if (simplified) {
+      bag.position.set(0,0,0);
+      body.rotation.set(Math.PI/2, 0, -.2);
+      body.position.set(0,0,0);
+    }
+    const tilt = simplified ? alignToGround({root, body, surface}) : restOnSlope({ ...outfit, root, surface });
+    shade.quaternion.copy(tilt);
+    shade.rotateX(-Math.PI/2);
+  };
+  settle();
+  if (!outfit._upgraded) outfit.onUpgrade(settle);
+  return root;
+}
+
 function resetPose(hiker) {
   hiker.body.rotation.set(0, 0, 0);
   hiker.body.position.set(0,0,0);

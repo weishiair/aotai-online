@@ -128,7 +128,7 @@
 
         <label class="check-row" for="simplifyVictims">
           <input type="checkbox" id="simplifyVictims">
-          <span class="check-text"><b>简化遇难者表现</b><small>以覆盖物或纪念石替代人物，保留文字线索</small></span>
+          <span class="check-text"><b>简化遇难者表现</b><small>用背包、覆盖物或纪念石代替人物，保留文字线索</small></span>
         </label>
       </div>
       <div class="itinerary-chart">
@@ -732,6 +732,10 @@
           <button id="mapArchive" type="button" aria-haspopup="dialog">
             <span aria-hidden="true">◆</span> 山难纪事 <span id="mapArchiveCount"></span><span aria-hidden="true">›</span>
           </button>
+          <details id="mapMemorials" hidden>
+            <summary>遇难纪念点 <span id="memorialCount"></span></summary>
+            <div id="memorialList" aria-label="点击纪念点定位"></div>
+          </details>
         </section>
         <section class="map-section">
           <div class="map-section-head"><h3>同行名单</h3><span class="map-badge">点击定位</span></div>
@@ -1106,6 +1110,7 @@
       <button id="spectateBtn" type="button" class="btn-ghost">观战队友</button>
     </div>
     <div class="finish-btns finish-secondary-btns">
+      <button id="finishMemorial" type="button" hidden>查看纪念点</button>
       <button id="cardBtn" type="button">纪念卡</button>
       <button id="finishClose" type="button">留步观山</button>
     </div>
