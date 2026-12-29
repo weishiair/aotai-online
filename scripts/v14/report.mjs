@@ -1,7 +1,7 @@
 // Browser fixtures for the end of a run. The independent walk.mjs is the complete input-based run.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {launch,open,start,validate} from './browser.mjs';
+import {launch,open,start,validate,viewAt} from './browser.mjs';
 const out=process.env.OUT||'docs/tests/v14/report';
 fs.mkdirSync(out,{recursive:true});
 const browser=await launch();
@@ -10,7 +10,30 @@ try {
    const tab=await open(browser,{mobile,width:mobile?390:1440,height:mobile?844:900,quality:'1'});
    const take=async name=>tab.screenshot({path:out+'/'+(mobile?'phone-':'desktop-')+name+'.jpg',quality:90});
    tab.setDefaultTimeout(9000);
+   await start(tab,{wait:350});
+   await viewAt(tab,'exit',-9);
+   await tab.waitForSelector('#stationPrompt');
+   await take('off-route-station');
+   assert.match(await tab.innerText('#reportHome'),/隐藏结局/);
+   const report = () => mobile ? tab.tap('#reportHome') : tab.keyboard.press('f');
+   tab.once('dialog',d=>d.dismiss());
+   await report();
+   assert.equal(await tab.evaluate(()=>game.run.outcome),null);
    tab.on('dialog',d=>d.accept());
+   await report();
+   await tab.waitForSelector('#finishOverlay');
+   assert.equal(await tab.innerText('#finishTitle'),'另辟蹊径');
+   assert.equal(await tab.locator('#tripSeals .done').count(),1);
+   assert.equal(await tab.evaluate(()=>game.room.entries.length),0);
+   await take('off-route');
+   if (mobile) await tab.tap('#finishAgain'); else await tab.click('#finishAgain');
+   await tab.waitForSelector('#reviewSave');
+   assert.equal(await tab.evaluate(()=>game.run),null);
+   assert.deepEqual(await tab.evaluate(()=>['save','backup'].map(slot=>
+     JSON.parse(localStorage.getItem('aotai-v14-'+slot+':trek')).payload.player.outcome)),['offRoute','offRoute']);
+   await tab.click('#reviewSave');
+   await tab.waitForSelector('#keepsake[open]');
+   await tab.click('#keepsake .modal-close');
    await start(tab,{wait:350});
    await tab.evaluate(async()=>{
      const {WAYPOINTS,byId,ROUTE_SAMPLES,headingAt,routePointByDist}=await import('/shared/mountain.js');
@@ -39,7 +62,7 @@ try {
    await tab.click('#continueBtn');
    await tab.waitForSelector('#stationPrompt');
    assert.equal(await tab.evaluate(()=>game.run.outcome),null);
-   if(mobile) await tab.tap('#reportHome');else await tab.keyboard.press('f');
+   await report();
    await tab.waitForSelector('#finishOverlay');
    await tab.waitForTimeout(350);
    assert.equal(await tab.innerText('#finishTitle'),'平安出山');
@@ -72,7 +95,7 @@ try {
    assert.equal(await tab.evaluate(()=>!!game.run),false);
    assert.equal(await tab.evaluate(()=>document.body.scrollWidth>innerWidth+1),false);
    validate();
-   console.log('PASS',mobile?'mobile':'desktop','station reload, explicit finish, report, PNG download, read-only review');
+   console.log('PASS',mobile?'mobile':'desktop','off-route cancel, confirm, exit, station reload, explicit finish, report, PNG download, read-only review');
    await tab.close();
  }
 }finally{await browser.close()}

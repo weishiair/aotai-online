@@ -1,7 +1,7 @@
 // 鳌太线 v1.4 权威规则核心。浏览器离线与服务器联机共用同一 Room。
 import { START_YAW, headingAt, byId, WAYPOINTS as W, routePointByDist, LIMIT_X, LIMIT_Z, ALT_SCALE, worldYToAlt, RIDGE_START, RIDGE_END } from './mountain.js';
 import { heightAt, BRIDGE, LAKE_WATER_Y, lakeShoreDistance } from './height.js';
-import { freshProgress, stamp, goal, canFinish, visit, distance, nearestWaypoint, camps, project } from './progress.js';
+import { freshProgress, stamp, goal, canFinish, stationOutcome, visit, distance, nearestWaypoint, camps, project } from './progress.js';
 import {
   MODES, ITEMS, PROTOCOL, RULES_VERSION, validateCart, matchPresetId, derive, recompute, massTier, hasWorking, itemMass,
 } from './catalog.js';
@@ -709,7 +709,7 @@ export class Room {
       out.reset = true;
       return;
     }
-    if (k === 'finish' && p.outcome === 'home') { out.alreadyFinished = true; return; }
+    if (k === 'finish' && (p.outcome === 'home' || p.outcome === 'offRoute')) { out.alreadyFinished = true; return; }
     if (p.stage === 'ended') return '本局已结算，可重开或观战';
     if (p.evac) return '正在等待救援撤离';
     if (p.down) {
@@ -890,13 +890,21 @@ export class Room {
       return;
     }
     if (k === 'finish') {
-      if (!canFinish(p.progress, p)) { out.target = goal(p.progress, p).name; out.retryMs = 1000; return '尚未完成主线顺序，不能计入穿越'; }
+      const outcome = stationOutcome(p.progress, p);
+      if (!outcome || (outcome === 'offRoute' && m.confirmOffRoute !== true)) {
+        out.target = goal(p.progress).name;
+        out.retryMs = 1000;
+        if (!outcome) return '请走到山脚值守站再报平安';
+        return '主线里程碑未集齐，请确认是否结束个人行程';
+      }
       if (p.stage !== 'active' || p.task || p.tentId || p.carryingId || p.carriedBy ||
           p.hazardFlags?.pit || p.activity === 'trapped' || p.motion?.sliding || p.needs.health <= 0)
         return '请先结束当前动作、离开帐篷或安置同伴，再进站报平安';
-      p.progress.stage = 'home';
-      p.progress.milestones.home = stamp(this.dayAt());
-      this.resolveOutcome(p, 'home', { reason: '已在山脚值守站报平安' });
+      if (outcome === 'home') {
+        p.progress.stage = 'home';
+        p.progress.milestones.home = stamp(this.dayAt());
+      }
+      this.resolveOutcome(p, outcome, { reason: outcome === 'home' ? '已在山脚值守站报平安' : '另辟蹊径 · 在山脚值守站报平安' });
       return;
     }
     if (k === 'investigate' || k === 'reportClue' || k === 'leaveMemorial') return this.narrativeAction(p, k, m, out);
@@ -1716,12 +1724,12 @@ export class Room {
     if (!p.team) return;
     const mate = [...this.players.values()].find((q) => q !== p && q.team === p.team);
     if (!mate?.outcome || p.result?.teamStatus) return;
-    const safeSet = new Set(['home', 'withdraw', 'evacuated']);
+    const safeSet = new Set(['home', 'offRoute', 'withdraw', 'evacuated']);
     const bothSafe = safeSet.has(p.outcome) && safeSet.has(mate.outcome);
     let status = '未全员平安';
     if (p.outcome === 'home' && mate.outcome === 'home') status = '全员穿越';
     else if (bothSafe) status = '全员平安';
-    else if ((p.outcome === 'home') !== (mate.outcome === 'home')) status = '独自抵达';
+    else if ([p.outcome, mate.outcome].some(o => o === 'home' || o === 'offRoute')) status = '独自抵达';
     for (const m of [p, mate]) {
       const other = m === p ? mate : p;
       m.result = m.result || {};
@@ -1748,14 +1756,15 @@ export class Room {
     p.result = {
       outcome, reason: meta.reason || outcomeLabel(outcome), seconds, simSec: +nowSim.toFixed(2),
       milestones: plain(p.progress.milestones),
-      cause: p.needs.lastCause || '', visited: p.progress.visited.length,
+      ...(outcome === 'offRoute' ? { reportedAt: stamp(this.dayAt()) } : {}),
+      cause: p.needs.lastCause || '', visited: outcome === 'offRoute' ? p.progress.seen.length : p.progress.visited.length,
       decisions: plain(p.decisions.slice(-12)), stats: plain(p.stats), rescueLog: plain(p.rescueLog),
       needs: plain(p.needs), partnerOutcome: null, teamStatus: null,
       massG: p.massG, receipt: plain(p.receipt), place: { x: +p.x.toFixed(1), z: +p.z.toFixed(1), name: nearestWaypoint(p).name },
     };
     this.addDecision(p, 'outcome', `${outcomeLabel(outcome)}（${seconds} 秒）`);
     const entry = {
-      name: p.name, seconds, visited: p.progress.visited.length, loadout: p.receipt?.presetId || '自选', mode: this.mode,
+      name: p.name, seconds, visited: p.result.visited, loadout: p.receipt?.presetId || '自选', mode: this.mode,
       ...plain(p.stats), outcome, runId: p.runId,
     };
     if (outcome === 'home') {
@@ -2256,6 +2265,8 @@ export class Room {
     const changed = visit(p.progress, p, this.dayAt());
     if (changed) {
       if (p.progress.visited.length > before) this.addDecision(p, 'waypoint', '抵达 ' + W[p.progress.visited.at(-1)].name);
+      else if (stationOutcome(p.progress, p) === 'offRoute')
+        this._emit(p.id, {t:'notice', kind:'route', text:'值守站到了。可以折返补齐里程碑，也可以在这里报平安。'});
       else if (!p.progress.visited.includes(nearestWaypoint(p).index) && distance(nearestWaypoint(p), p) < 36)
         this._emit(p.id, {t:'notice', kind:'route', text:'尚未按顺序通过，请先到 ' + goal(p.progress).name});
       this.sync(p);
@@ -2348,6 +2359,6 @@ function signatureOf(m) {
   try { return JSON.stringify(rest, Object.keys(rest).sort()); } catch { return String(requestId); }
 }
 export function outcomeLabel(o) {
-  return { home: '平安出山', withdraw: '主动下撤', evacuated: '救援撤离', lost: '失联', died: '遇难', abandoned: '放弃' }[o] || String(o || '未结束');
+  return { home: '平安出山', offRoute: '另辟蹊径', withdraw: '主动下撤', evacuated: '救援撤离', lost: '失联', died: '遇难', abandoned: '放弃' }[o] || String(o || '未结束');
 }
 export { goal, canFinish, camps, project };

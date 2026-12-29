@@ -759,23 +759,26 @@ export function showFinish(s, meta = {}) {
   ov.hidden = false;
   const titles = { home: '平安出山', withdraw: '主动下撤 · 平安出山', evacuated: '救援撤离', lost: '失联于风雪', died: '遇难 · 永远留在山中' };
   $('finishTitle').textContent = titles[outcome] || outcomeLabel(outcome);
-  $('finishRating').textContent = outcome === 'home' ? '🏔️' : outcome === 'withdraw' || outcome === 'evacuated' ? '🌲' : '🕯️';
-  $('finishRatingLabel').textContent = r.teamStatus || (outcome === 'home' ? '秦岭行者 · 敬畏群山' : outcome === 'withdraw' || outcome === 'evacuated' ? '知返 · 平安' : outcomeLabel(outcome));
+  const ratings = { home: '秦岭行者 · 敬畏群山', offRoute: '隐藏结局 · 平安归来', withdraw: '知返 · 平安', evacuated: '知返 · 平安' };
+  $('finishRating').textContent = ({ home: '🏔️', offRoute: '🧭', withdraw: '🌲', evacuated: '🌲' })[outcome] || '🕯️';
+  $('finishRatingLabel').textContent = r.teamStatus || ratings[outcome] || outcomeLabel(outcome);
   $('finishRatingLabel').className = outcome === 'home' ? 'rating-s' : outcome === 'died' || outcome === 'lost' ? 'rating-d' : 'rating-b';
-  $('finishOutcomeReason').textContent = r.reason || outcomeLabel(outcome);
+  $('finishOutcomeReason').textContent = outcome === 'offRoute'
+    ? '值守员看了看没盖满的手记，递来一杯热茶。“回来就好。”'
+    : r.reason || outcomeLabel(outcome);
   $('finishTeamStatus').textContent = r.teamStatus ? `同行判定：${r.teamStatus}${r.partnerOutcome ? `（同伴：${outcomeLabel(r.partnerOutcome)}）` : ''}` : s.team ? '同行判定：同伴尚未结束（待定）' : '独行结算';
   $('finishTime').textContent = fmtTime(s.activitySec ?? r.seconds);
   $('walkedDistance').textContent = ((s.stats?.distanceUnits || 0)*ALT_SCALE / 1000).toFixed(2)+' km';
   $('tripSeals').replaceChildren(...[['lake','大爷海'],['summit','拔仙台'],['home','报平安']].map(([key,label])=>{
     const item=document.createElement('div'),b=document.createElement('b');
-    const seal=s.progress?.milestones?.[key];
+    const seal = key === 'home' && r.reportedAt ? r.reportedAt : s.progress?.milestones?.[key];
     b.textContent = label;
     item.append(b, formatStamp(seal));
     item.classList.toggle('done', !!seal);
     return item;
   }));
   $('finishLoadout').textContent = `${(s.massG / 1000).toFixed(2)} kg · ${presetName(s.receipt?.presetId)}`;
-  $('finishVisited').textContent = `${s.progress?.visited?.length || 0} / ${WAYPOINTS.length}`;
+  $('finishVisited').textContent = `${r.visited ?? s.progress?.visited?.length ?? 0} / ${WAYPOINTS.length}`;
   $('finishRescuedBy').textContent = `${(s.stats?.lifted || 0) + (s.stats?.rescuedByTeam || 0) + (s.stats?.ropeRescues || 0)} 次`;
   $('finishRescueOthers').textContent = `${s.stats?.rescueOthers || 0} 次`;
   $('finishDecisions').innerHTML = (r.decisions || s.decisions || []).slice(-6).map((d) => `<p>· ${esc(typeof d === 'string' ? d : d.text)}</p>`).join('') || '<p>无</p>';
@@ -789,7 +792,7 @@ export function showFinish(s, meta = {}) {
     const ab = s.stats?.assistedBuilds ? ` · 协作搭帐 ${s.stats.assistedBuilds} 次` : '';
     $('records').textContent = `负重 ${(s.massG / 1000).toFixed(2)} kg · 摔倒 ${s.stats?.falls || 0} · 倒地 ${s.stats?.downs || 0} · 调查线索 ${s.stats?.clues || 0}${rdv}${ab}`;
   }
-  $('finishAgain').textContent = s.team && !r.teamStatus ? '离队重开' : '再次启程';
+  $('finishAgain').textContent = outcome === 'offRoute' ? '退出本局，返回首页' : s.team && !r.teamStatus ? '离队重开' : '再次启程';
   const hasMate = !!meta.hasMate;
   if ($('spectateBtn')) $('spectateBtn').hidden = !hasMate;
 }

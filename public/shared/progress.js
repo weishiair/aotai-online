@@ -18,6 +18,7 @@ export const GATES = [
   'ao', 'plane', 'scree', 'lake', 'summit', 'forest', 'exit',
 ];
 const required = new Set(GATES);
+const STATION_RADIUS = 12;
 export const STAGES = {
   ascent: '入山', ridge: '越脊', lake: '趋大爷海', summit: '冲顶拔仙台',
   descent: '高山下撤', forest: '下穿林带', exit: '出山', station: '值守站', home: '平安出山',
@@ -61,7 +62,7 @@ export function visit(g, p, day) {
   let changed = false;
   const target = goal(g);
   for (const w of W) {
-    const radius = w.id === 'exit' ? 12 : w.id === 'summit' || w.id === 'lake' ? 16 : required.has(w.id) ? 36 : 24;
+    const radius = w.id === 'exit' ? STATION_RADIUS : w.id === 'summit' || w.id === 'lake' ? 16 : required.has(w.id) ? 36 : 24;
     if (Math.abs(p.x - w.x) >= radius || distance(w, p) >= radius) continue;
     if (!g.seen.includes(w.index)) { g.seen.push(w.index); changed = true; }
     if (g.visited.includes(w.index) || w.s > target.s || (required.has(w.id) && target !== w)) continue;
@@ -88,9 +89,15 @@ export function visit(g, p, day) {
   }
   return changed;
 }
-export const canFinish = (g, p) => g?.stage === 'station' &&
-  g.passed.length === GATES.length && GATES.every((id,i) => id === g.passed[i]) &&
-  !!g.milestones.summit && !!g.milestones.lake && distance(p, byId.exit) < 12;
+export function stationOutcome(g, p) {
+  if (!g?.passed || g.stage === 'home' || !(distance(p, byId.exit) < STATION_RADIUS)) return null;
+  // A pending station stamp alone can be a position update still in transit.
+  if (g.passed.length < GATES.length - 1) return 'offRoute';
+  if (g.stage === 'station' && g.passed.length === GATES.length &&
+      GATES.every((id, i) => id === g.passed[i]) && g.milestones.summit && g.milestones.lake) return 'home';
+  return null;
+}
+export const canFinish = (g, p) => stationOutcome(g, p) === 'home';
 
 // The fine grid covers every segment within 12 units. Only far off-trail
 // queries need the full scan. Trail distance is measured in the x/z plane.

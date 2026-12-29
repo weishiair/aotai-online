@@ -43,7 +43,7 @@ export function wrapSave(payload) {
 }
 // 1.4.2 将必经门控精简为核心里程碑，旧 1.4.0/1.4.1 同地图离线档先按旧门控防篡改校验，再平滑迁移；协议 4 兼容协议 3 离线存档。
 const LEGACY_RULES_14 = new Set(['1.4.0', '1.4.1']);
-const compatibleRules = version => version === RULES_VERSION || ['1.4.2', '1.4.3', '1.4.4', '1.4.5', '1.4.6', '1.4.7', '1.4.8', '1.4.9', '1.4.10', '1.4.11'].includes(version) || LEGACY_RULES_14.has(version);
+const compatibleRules = version => version === RULES_VERSION || ['1.4.2', '1.4.3', '1.4.4', '1.4.5', '1.4.6', '1.4.7', '1.4.8', '1.4.9', '1.4.10', '1.4.11', '5.0.0'].includes(version) || LEGACY_RULES_14.has(version);
 // 曾经从 18 分钟转到 24 分钟的旧局，仍要按当时各段时钟核对里程碑。
 const DAY_LENGTHS = { roam: [600, MODES.roam.dayLen], trek: [1080, 1440, MODES.trek.dayLen], extreme: [MODES.extreme.dayLen] };
 function validClock(clock, lengths, until) {

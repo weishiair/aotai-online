@@ -30,7 +30,7 @@ import { titles } from '/shared/stories.js';
 import { field, equip } from './field.js';
 import { Room, brief, snapshot } from '/shared/room.js';
 import { PROTOCOL, RULES_VERSION, MODES, ITEMS, derive, PRESET_BY_ID, ROAM_PRESET, matchPresetId, validateCart } from '/shared/catalog.js';
-import { distance, goal, bearingTarget, mileage, canFinish, camps, project, STAGES, formatStamp } from '/shared/progress.js';
+import { distance, goal, bearingTarget, mileage, stationOutcome, camps, project, STAGES, formatStamp } from '/shared/progress.js';
 import { MOBILITY } from '/shared/mobility.js';
 import { move, footing } from '/shared/movement.js';
 import { tempStageOf, restrictions, effectiveCap, SOAKED_WETNESS } from '/shared/needs.js';
@@ -585,7 +585,7 @@ function action(kind, extra = {}, { silent = false, force = false } = {}) {
   reqSeq = reqId;
   const packet = { t: 'action', action: kind, requestId: reqId, runId: run?.runId ?? null, ...extra };
   pending.set(reqId, { packet, at: performance.now(), retries: 0 });
-  if (['fillWater','legacyInteract','shareFood','acceptFood','askTrail','help'].includes(kind)) sendPosNow();
+  if (['fillWater','legacyInteract','shareFood','acceptFood','askTrail','help','finish'].includes(kind)) sendPosNow();
   transmit(packet);
   return packet;
 }
@@ -1482,11 +1482,12 @@ function recordResult(savedPlayer = null) {
     weather: savedPlayer ? (s.stats?.storms ? '经历风雪' : '山中行程') : [...diary.sky].join(' / ') || '晴',
     companions: savedPlayer ? [] : [...remotes.values()].filter((x) => !x.isBot).map((x) => x.t.name).slice(0, 6),
     events: savedPlayer ? [] : diary.events.slice(-8), trail: s.routeTrace?.length > 1 ? s.routeTrace : diary.trail.length ? diary.trail : [[s.x, s.z]],
-    title: ({ home: '平安出山', withdraw: '主动下撤 · 平安下山', evacuated: '救援撤离', lost: '风雪失联', died: '永远的秦岭' })[s.outcome] || '山行记录',
+    title: ({ home: '平安出山', offRoute: '另辟蹊径', withdraw: '主动下撤 · 平安下山', evacuated: '救援撤离', lost: '风雪失联', died: '永远的秦岭' })[s.outcome] || '山行记录',
     time: fmtTime(s.activitySec || r.seconds || 0),
-    summary: `${s.progress?.visited?.length || 0}/${WAYPOINTS.length} 地标 · 携行 ${(s.massG / 1000).toFixed(2)} kg`,
+    summary: `${r.visited ?? s.progress?.visited?.length ?? 0}/${WAYPOINTS.length} 地标 · 携行 ${(s.massG / 1000).toFixed(2)} kg`,
     outcome: s.outcome, reason: r.reason || s.outcome, decisions: (r.decisions || s.decisions || []).slice(-5).map((d) => typeof d === 'string' ? d : d.text),
-    milestones: s.progress?.milestones, walkedKm: (s.stats?.distanceUnits || 0) * ALT_SCALE / 1000,
+    milestones: r.reportedAt ? { ...s.progress.milestones, home: r.reportedAt } : s.progress?.milestones,
+    walkedKm: (s.stats?.distanceUnits || 0) * ALT_SCALE / 1000,
     teamStatus: r.teamStatus,
     needs: r.needs || s.needs, balance: s.receipt?.balanceYuan, partnerOutcome: r.partnerOutcome,
     rescueLog:s.rescueLog || [], stats:s.stats, massG:s.massG, seconds:s.activitySec ?? r.seconds,
@@ -2595,7 +2596,16 @@ function confirmRestart() {
 }
 
 // 结算页按钮
-bindClick('finishAgain', () => confirmRestart());
+bindClick('finishAgain', () => {
+  if (run?.outcome !== 'offRoute') return confirmRestart();
+  if (run.team && !run.result?.teamStatus && !confirm('同伴还在山中。退出将取消待结算的团队记录，确定返回首页？')) return;
+  if (!state.offline) return leaveRoom();
+  if (savingDisabledReason && !maybeSaveNow('结局落盘').ok) {
+    if (confirm('结局保存失败，可先取消并下载纪念卡。仍要退出本局吗？')) exitToHome('已退出本局，结局保存失败。');
+    return;
+  }
+  exitToHome('已平安出山，可回看本次纪念卡。');
+});
 function spectateTarget() {
   const active = [...remotes.entries()].filter(([, r]) => !r.isBot && r.t.stage === 'active' && r.t.connected !== false);
   return active.find(([id]) => id === run?.teammate?.id) || active[0];
@@ -2725,9 +2735,17 @@ $('journal')?.addEventListener('click', (e) => {
 bindClick('interact', () => doInteractF());
 bindClick('reportHome', reportHome);
 function reportHome() {
-  if (!run || state.finished || state.downed || !canFinish(run.progress, state.pos)) return;
+  if (!run || state.finished || state.downed || state.disconnected) return;
+  const outcome = stationOutcome(run.progress, state.pos);
+  if (!outcome) return;
   if (run.carryingId || run.tentId || run.task || run.evac || run.pit || localActor.sliding || localActor.fallLeft > 0) {
     ui.toast('请先放下同伴、离开帐篷或结束当前动作');
+    return;
+  }
+  if (outcome === 'offRoute') {
+    releaseInputs();
+    if (!confirm('主线里程碑还没集齐。现在报平安会结束本局，解锁隐藏结局，成绩不计入穿越名录。确定报平安吗？取消可折返补点。')) return;
+    action('finish', { confirmOffRoute: true });
     return;
   }
   action('finish', {}, { force: true });
@@ -2746,12 +2764,16 @@ bindClick('saveExitBtn', () => {
     exitToHome();
   } else {
     if (!confirm('离开后将清除本机恢复凭据，无法再恢复本局。确定离开房间？')) return;
-    try { sessionStorage.removeItem('aotai-v14-resume'); } catch {}
-    resumeInfo.token = null;
-    net.send({ t: 'leave', runId: run?.runId ?? null });
-    exitToHome('已主动离开联机房间，本机恢复凭据已清除。');
+    leaveRoom();
   }
 });
+
+function leaveRoom() {
+  try { sessionStorage.removeItem('aotai-v14-resume'); } catch {}
+  resumeInfo.token = null;
+  net.send({ t: 'leave', runId: run?.runId ?? null });
+  exitToHome('已主动离开联机房间，本机恢复凭据已清除。');
+}
 
 function exitToHome(note = '') {
   net.close();
@@ -2991,6 +3013,8 @@ function interactionTarget() {
     return { k:'cancelAction', label:`正在帮 ${host?.name || '同伴'} 搭帐${rem}（按 F 取消）` };
   }
   if (run.task || run.tentId) return null;
+  const outcome = stationOutcome(run.progress, state.pos);
+  if (outcome) return { k: 'finish', outcome };
   if (!state.offline) {
     // Injured or exhausted teammates get the quickest help path first.
     const needy = nearbyCoopCandidates((t) => !t.tentId && !t.down && (t.injured || t.exhausted) &&
@@ -3009,7 +3033,6 @@ function interactionTarget() {
         args:{ targetId:chosen.id, targetRun:chosen.r.t.runId } };
     }
   }
-  if (canFinish(run.progress, state.pos)) return { k:'finish' };
   const drop = (run.allDrops || []).find(d => d.ownerId === state.id && d.runId === run.runId && distance(d,state.pos) < 8);
   if (drop) return { k:'pickup', label:'拾回 ' + (ITEMS[drop.itemId]?.name || '放下的物品'), args:{ dropId:drop.id } };
   const node = findNearbyNarrative();
@@ -4386,6 +4409,12 @@ function updateHUDFrame(dt, now) {
   ui.showDownOverlay(s, state.mode, simNow, state.offline);
 
   // Arrival is reversible until the player explicitly reports home.
+  if (targetAction?.k === 'finish' && $('stationPrompt').dataset.outcome !== targetAction.outcome) {
+    $('stationPrompt').dataset.outcome = targetAction.outcome;
+    const detour = targetAction.outcome === 'offRoute';
+    $('stationHint').textContent = detour ? '山脚值守站 · 里程碑未集齐，可折返' : '山脚值守站 · 仍可折返接应同伴';
+    $('reportLabel').textContent = detour ? '报平安，解锁隐藏结局' : '报平安，结束个人行程';
+  }
   $('stationPrompt').toggleAttribute('hidden',mapView.isOpen() || targetAction?.k !== 'finish');
 
   // 飞天巡览入口只在测试模式的离线未结算局显示

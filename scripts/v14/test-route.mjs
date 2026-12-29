@@ -626,6 +626,47 @@ test('both branches stamp correctly while skipping all camps',()=>{
   assert.deepEqual(p.progress.alternatives,{wind:true,slope:true});
   ok(r,p,'finish');assert.equal(p.outcome,'home');
 });
+test('off-route reports require confirmation at the station and preserve actual progress',()=>{
+  for (const passed of [[], ['ao','plane'], GATES.slice(0,-2)]) {
+    const r = newRoom(), p = add(r);
+    const confirm = {confirmOffRoute:true};
+    for (const id of passed) visitOne(r,p,id);
+    visitOne(r,p,'exit');
+    assert.equal(canFinish(p.progress,p),false);
+    assert.equal(action(r,p,'finish').ok,false);
+    assert.equal(p.outcome,null);
+    visitOne(r,p,'brook');
+    assert.equal(action(r,p,'finish',confirm).ok,false);
+    visitOne(r,p,'exit');
+    p.motion = {sliding:true};
+    assert.equal(action(r,p,'finish',confirm).ok,false);
+    p.motion = null;
+    const progress = structuredClone(p.progress);
+    const first = ok(r,p,'finish',confirm);
+    assert.equal(p.stage,'ended');
+    assert.equal(p.outcome,'offRoute');
+    assert.deepEqual(p.progress,progress);
+    assert.deepEqual(p.result.reportedAt,stamp(r.dayAt()));
+    assert.equal(p.result.visited,progress.seen.length);
+    assert.deepEqual(ok(r,p,'finish',confirm,first.requestId),first);
+    assert.equal(ok(r,p,'finish',confirm).alreadyFinished,true);
+    assert.equal(r.entries.length,0);
+    const saved = parseSave(wrapSave(r.exportSave(p))).player;
+    assert.equal(saved.outcome,'offRoute');
+    assert.deepEqual(saved.result.reportedAt,p.result.reportedAt);
+  }
+});
+test('a teammate returning off route counts as safe alongside a full traverse',()=>{
+  const {r,a,b} = pair();
+  visitOne(r,a,'exit');
+  ok(r,a,'finish',{confirmOffRoute:true});
+  assert.equal(b.stage,'active');
+  arrive(r,b);
+  ok(r,b,'finish');
+  assert.equal(a.result.teamStatus,'全员平安');
+  assert.equal(b.result.partnerOutcome,'offRoute');
+  assert.deepEqual(r.entries.map(entry=>entry.runId),[b.runId]);
+});
 test('blocked reports and leaving the station do not consume a seal',()=>{
   const r=newRoom(),p=add(r);arrive(r,p);
   for (const [k,v] of Object.entries({down:{id:'d'},tentId:12,task:{kind:'build',params:{}},carryingId:2,carriedBy:2,

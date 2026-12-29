@@ -12,6 +12,7 @@ const SERIF = FONT;
 
 const OUTCOME_LABEL = {
   home: '平安出山',
+  offRoute: '另辟蹊径 · 隐藏结局',
   finish: '平安出山',
   withdraw: '主动下撤 · 平安下山',
   evacuated: '救援撤离 · 平安下山',
