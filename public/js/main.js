@@ -22,6 +22,7 @@ import { initFitting } from './fitting.js';
 import { MotionBuffer } from './motion-buffer.js';
 import { Net } from './net.js';
 import * as ui from './hud-v13.js';
+import { SelfTalk, localMandarinVoice, speakSelfTalk, stopSelfTalkVoice } from './self-talk.js';
 import { hikerCues, hikerPose } from './hiker-behavior.js';
 import { travellers } from './travellers.js';
 import { aiVisibility, disposeAI, placeHikerBubble } from './ai-visibility.js';
@@ -169,6 +170,16 @@ function collectIncidents(clues) {
 }
 const trekGuide = new TrekGuide({ storage: storage() });
 let lastGuideNow = 0;
+const selfTalk = new SelfTalk();
+let spokenLine = '';
+function updateSelfTalk(s, now) {
+  const line = selfTalk.update(s, now);
+  if (line === spokenLine) return;
+  spokenLine = line;
+  ui.showSelfTalk(line);
+  stopSelfTalkVoice();
+  if (line && !state.muted) speakSelfTalk(line);
+}
 
 function renderModeGuideCard(mode) {
   const box = $('modeGuideCard');
@@ -635,6 +646,7 @@ function accept(s, { initial = false } = {}) {
   const previousGates = run?.progress?.passed?.length ?? 0;
   const previousVisited = run?.progress?.visited?.length ?? 0;
   run = s;
+  if (s.stage !== 'active') updateSelfTalk(null);
   if (s.journal?.clues?.length) collectIncidents(s.journal.clues);
   // Drops, tents and memorials change on authoritative packets only.
   if (s.allTents) syncTentLayer(s.allTents);
@@ -1046,6 +1058,7 @@ function handleResetToShop(snapState) {
 }
 
 function freshResetUi() {
+  updateSelfTalk(null);
   finishArrival();
   arrival?.reset();
   audioSys?.setMuted(true);
@@ -1191,6 +1204,7 @@ net.on('fatal', (m) => {
 net.on('down', ({reason,retry,attempt}) => {
   if (state.offline || net.manualClose) return;
   state.disconnected = true; resetMotionLocal();
+  updateSelfTalk(null);
   finishArrival();
   ui.setPing(null); pingMs=null;
   const message = reason==='handshake' ? '未收到房间响应，连接超时' :
@@ -2449,6 +2463,7 @@ bindClick('lampBtn', () => {
 });
 bindClick('muteBtn', () => {
   state.muted = !state.muted; ui.setMute(state.muted); audioSys?.setMuted?.(state.muted);
+  if (state.muted) stopSelfTalkVoice();
 
 });
 bindClick('restartBtn', () => confirmRestart());
@@ -3274,7 +3289,10 @@ function shouldGuardUnload() {
   return !intentionalUnload && state.joined && !state.finished && !run?.outcome;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { releaseInputs(); pauseOffline(); audioSys?.setMuted(true); }
+  if (document.hidden) {
+    releaseInputs(); pauseOffline(); audioSys?.setMuted(true);
+    updateSelfTalk(null);
+  }
   else if (state.offline && solo) solo.lastWall = Date.now();
 });
 addEventListener('pagehide', pauseOffline);
@@ -3682,6 +3700,8 @@ initFitting(world, { light: { label: '轻装徒步' }, balanced: { label: '均�
 // ---------------- 音频 ----------------
 let audioElapsed=0;
 function initAudioOnce() {
+  // Chromium 首次查询时才会异步加载设备上的音色。
+  localMandarinVoice();
   if (!audioSys && NarrativeAudioClass) {
     try { audioSys = new NarrativeAudioClass({ muted: state.muted }); } catch {}
   }
@@ -4227,6 +4247,13 @@ function updateHUDFrame(dt, now) {
       adv.push('进度已保存');
     ui.showAdvice(adv.join('　'));
   }
+
+  const canSpeak = !highPriorityAlert && !targetAction?.urgent && targetAction?.k !== 'finish' && $('hazardBanner').hidden &&
+    !state.disconnected && !state.finished && !state.downed && !fly.active && !document.hidden &&
+    !anyOverlayBlocking() && !document.body.classList.contains('panorama') && !handheld.isOpen() &&
+    $('incidentNote').hidden && $('tentPropMenu').hidden && $('helpPhraseMenu').hidden &&
+    !$('needsPanel').classList.contains('expanded') && !self?.bubble;
+  updateSelfTalk(canSpeak ? s : null, now);
 
   const guideBar = $('trekGuideBar');
   if (guideBar) {

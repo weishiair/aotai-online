@@ -693,6 +693,10 @@ export function updateProgressHUD(s, pos, simSec, weather = s?.weather) {
   }
 }
 
+export function showSelfTalk(text) {
+  setText($('selfTalk'), text ? '“' + text + '”' : '');
+}
+
 export function showAdvice(text, risk = null) {
   const el = $('advice'); if (!el) return;
   setText(el, text || '');

@@ -10,6 +10,31 @@
   text-shadow:0 1px 3px #000, 0 1px 8px #000, 0 0 18px #000;
 }
 #vanCaption::before { content:'司机'; color:#ffd79b; margin-right:.9em; font-size:.85em; letter-spacing:.15em }
+#selfTalk {
+  position:absolute; left:50%; transform:translateX(-50%); bottom:max(104px,14dvh);
+  width:max-content; max-width:94vw; z-index:3; pointer-events:none;
+  color:#fff9ec; text-align:center; font:500 clamp(15px,2.1vmin,20px)/1.65 var(--sans);
+  letter-spacing:.04em; text-shadow:0 1px 3px #000, 0 1px 8px #000;
+}
+#selfTalk:not(:empty) {
+  padding:.25em 1.6em;
+  background:linear-gradient(90deg,transparent,rgba(9,15,22,.68) 13% 87%,transparent);
+  animation:self-talk 4s ease-in-out both;
+}
+@keyframes self-talk {
+  0%,100% { opacity:0 }
+  8%,84% { opacity:1 }
+}
+@media(max-width:900px) and (min-height:501px) {
+  #selfTalk { bottom:calc(var(--deck) + var(--tools) + 56px) }
+}
+@media(max-height:500px) {
+  #selfTalk { bottom:max(64px,21dvh); font-size:14px; max-width:56vw }
+  #hud:has(#rescueBar:not([hidden])) #selfTalk { bottom:calc(max(68px,21dvh) + 58px) }
+}
+@media(min-width:901px) and (min-height:501px) {
+  #hud:has(#rescueBar:not([hidden])) #selfTalk { bottom:max(194px,21dvh) }
+}
 #skipArrival {
   position:absolute; top:max(16px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right));
   min-height:44px; padding:0 17px; border:1px solid #ffffff66; border-radius:24px;
