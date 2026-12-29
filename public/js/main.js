@@ -2770,7 +2770,7 @@ function syncPauseToggles() {
   if ($('pauseHudBtn')) $('pauseHudBtn').textContent = state.minimalHud ? '开启' : '详细';
   if ($('pauseLabelBtn')) $('pauseLabelBtn').textContent = world.labelGroup?.visible ? '开启' : '关闭';
   if ($('pauseMuteBtn')) $('pauseMuteBtn').textContent = $('muteBtn')?.getAttribute('aria-pressed') === 'true' ? '静音' : '开启';
-  if ($('pauseFlyRow')) $('pauseFlyRow').hidden = !state.offline;
+  if ($('pauseFlyRow')) $('pauseFlyRow').hidden = !flyTestEnabled || !state.offline;
 }
 
 function setPauseOpen(open) {
@@ -2834,7 +2834,7 @@ function setPauseOpen(open) {
     else if (act === 'hud') { setMinimalHud(!state.minimalHud); syncPauseToggles(); }
     else if (act === 'label') { $('labelBtn')?.click(); syncPauseToggles(); }
     else if (act === 'mute') { $('muteBtn')?.click(); syncPauseToggles(); }
-    else if (act === 'fly') { setPauseOpen(false); setFlyMode(!fly.active); }
+    else if (act === 'fly') { if (!flyTestEnabled) return; setPauseOpen(false); setFlyMode(!fly.active); }
     else if (act === 'restart') { setPauseOpen(false); $('restartBtn')?.click(); }
     else if (act === 'saveExit') { setPauseOpen(false); $('saveExitBtn')?.click(); }
   });
@@ -3197,6 +3197,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'o') {
+    if (!flyTestEnabled) return;
     e.preventDefault();
     if (!state.offline) { ui.toast('飞天巡览仅限离线模式使用'); return; }
     setFlyMode(!fly.active);
@@ -3527,7 +3528,16 @@ document.addEventListener('auxclick', (e) => {
 }, { capture: true });
 function setPanorama(hidden) { document.body.classList.toggle('panorama', hidden); world.setPanorama(hidden); }
 
-// ---------------- 离线飞天地形巡览模式 ----------------
+// ---------------- 离线飞天地形巡览模式（仅测试模式开放） ----------------
+// 正常游玩隐藏全部入口与快捷键；测试时用 ?test=1 或预置 window.AOTAI_TEST = true 开启。
+const flyTestEnabled = (() => {
+  try {
+    if (window.AOTAI_TEST === true) return true;
+    const params = new URLSearchParams(location.search);
+    const flag = params.get('test');
+    return flag === '1' || flag === 'true' || params.get('fly') === '1';
+  } catch { return false; }
+})();
 // The mini-map and its buttons disappear on narrow and landscape phone layouts.
 const compactHud = matchMedia('(max-width: 900px), (max-height: 500px) and (orientation: landscape)');
 function placeFlyButton() {
@@ -3572,7 +3582,7 @@ function flyToLandmark(id) {
   fly.hudAt = 0;
 }
 function setFlyMode(on, { landHere = false } = {}) {
-  const want = !!on && state.joined && state.offline && !state.finished && !state.spectating;
+  const want = !!on && flyTestEnabled && state.joined && state.offline && !state.finished && !state.spectating;
   if (want === fly.active) return;
   fly.active = want;
   document.body.classList.toggle('fly-mode', want);
@@ -3652,6 +3662,7 @@ function updateFly(dt) {
   }
 }
 bindClick('flyBtn', () => {
+  if (!flyTestEnabled) return;
   if (!state.offline) { ui.toast('飞天巡览仅限离线模式使用'); return; }
   setFlyMode(!fly.active);
 });
@@ -4270,8 +4281,8 @@ function updateHUDFrame(dt, now) {
   // Arrival is reversible until the player explicitly reports home.
   $('stationPrompt').toggleAttribute('hidden',mapView.isOpen() || targetAction?.k !== 'finish');
 
-  // 离线飞天巡览入口只在离线未结算时显示
-  if ($('flyBtn')) $('flyBtn').hidden = !state.offline || state.finished || state.spectating;
+  // 飞天巡览入口只在测试模式的离线未结算局显示
+  if ($('flyBtn')) $('flyBtn').hidden = !flyTestEnabled || !state.offline || state.finished || state.spectating;
 
   // 环境暗角与雾
   updateStormFx();

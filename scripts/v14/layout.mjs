@@ -8,11 +8,26 @@ fs.mkdirSync(dir,{recursive:true});
 const browser=await launch();
 const failures=[],rows=[];
 try {
+ // Default players never see the flight-test entry points.
+ {
+  const normal=await open(browser,{width:1280,height:720,quality:'0'});
+  normal.setDefaultTimeout(5000);
+  await start(normal,{wait:180});
+  await normal.waitForTimeout(300);
+  if(await normal.isVisible('#flyBtn')) failures.push(['normal','flyBtn','visible without test mode']);
+  await normal.keyboard.press('o');
+  await normal.waitForTimeout(150);
+  if(await normal.evaluate(()=>document.body.classList.contains('fly-mode'))) failures.push(['normal','KeyO','fly mode active without test mode']);
+  await normal.keyboard.press('Escape');
+  await normal.waitForSelector('#pauseOverlay:not([hidden])');
+  if(await normal.isVisible('#pauseFlyRow')) failures.push(['normal','pauseFlyRow','visible without test mode']);
+  await normal.close();
+ }
  const sizes=process.env.SIZES?.split(' ')||['320x568t','375x667t','390x844t','844x390t','667x375t','1024x768t','768x1024t','1024x768','1280x720','2560x1440'];
  for (const name of sizes) {
   const mobile=name.endsWith('t');
   const [width,height]=name.replace('t','').split('x').map(Number);
-  const tab=await open(browser,{width,height,mobile,quality:'0'});
+  const tab=await open(browser,{width,height,mobile,quality:'0',url:'/?test=1'});
   tab.setDefaultTimeout(5000);
   tab.on('dialog',d=>d.accept());
   const press=async s=>mobile?tab.tap(s):tab.click(s);
