@@ -764,9 +764,18 @@ export function showFinish(s, meta = {}) {
   $('finishRating').textContent = ({ home: '🏔️', offRoute: '🧭', withdraw: '🌲', evacuated: '🌲' })[outcome] || '🕯️';
   $('finishRatingLabel').textContent = r.teamStatus || ratings[outcome] || outcomeLabel(outcome);
   $('finishRatingLabel').className = outcome === 'home' ? 'rating-s' : outcome === 'died' || outcome === 'lost' ? 'rating-d' : 'rating-b';
-  $('finishOutcomeReason').textContent = outcome === 'home' || outcome === 'offRoute'
+  const atStation = outcome === 'home' || outcome === 'offRoute';
+  setText($('finishOutcomeReason'), atStation
     ? '值守员：“确认你已安全下山。这次违规穿越已登记，请遵守封闭管理规定。”'
-    : r.reason || outcomeLabel(outcome);
+    : r.reason || outcomeLabel(outcome));
+  const fine = $('stationFine');
+  fine.hidden = !atStation;
+  if (!fine.hidden && meta.firstReport && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    fine.animate([
+      { opacity: 0, transform: 'translateY(-10px) rotate(-2deg)' },
+      { opacity: 1, transform: 'none' },
+    ], { delay: 1200, duration: 300, easing: 'ease-out', fill: 'backwards' });
+  }
   $('finishTeamStatus').textContent = r.teamStatus ? `同行判定：${r.teamStatus}${r.partnerOutcome ? `（同伴：${outcomeLabel(r.partnerOutcome)}）` : ''}` : s.team ? '同行判定：同伴尚未结束（待定）' : '独行结算';
   $('finishTime').textContent = fmtTime(s.activitySec ?? r.seconds);
   $('walkedDistance').textContent = ((s.stats?.distanceUnits || 0)*ALT_SCALE / 1000).toFixed(2)+' km';

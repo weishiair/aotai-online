@@ -9,6 +9,13 @@ try {
  for(const mobile of [false,true]){
    const tab=await open(browser,{mobile,width:mobile?390:1440,height:mobile?844:900,quality:'1'});
    const take=async name=>tab.screenshot({path:out+'/'+(mobile?'phone-':'desktop-')+name+'.jpg',quality:90});
+   const checkFine = async () => {
+     const fine = tab.locator('#stationFine');
+     await fine.waitFor({state:'visible'});
+     await fine.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+     assert.match(await fine.innerText(), /违规穿越，罚款三千。/);
+     assert.equal(await fine.locator('strong').innerText(), '¥3,000');
+   };
    tab.setDefaultTimeout(9000);
    await start(tab,{wait:350});
    await viewAt(tab,'exit',-9);
@@ -26,6 +33,7 @@ try {
    assert.match(await tab.innerText('#finishOutcomeReason'), /违规穿越已登记/);
    assert.equal(await tab.locator('#tripSeals .done').count(),1);
    assert.equal(await tab.evaluate(()=>game.room.entries.length),0);
+   await checkFine();
    await take('off-route');
    if (mobile) await tab.tap('#finishAgain'); else await tab.click('#finishAgain');
    await tab.waitForSelector('#reviewSave');
@@ -65,7 +73,7 @@ try {
    assert.equal(await tab.evaluate(()=>game.run.outcome),null);
    await report();
    await tab.waitForSelector('#finishOverlay');
-   await tab.waitForTimeout(350);
+   await checkFine();
    assert.equal(await tab.innerText('#finishTitle'),'平安出山');
    assert.match(await tab.innerText('#finishOutcomeReason'), /违规穿越已登记/);
    assert.match(await tab.innerText('#finishLoadout'),/均衡自给/);

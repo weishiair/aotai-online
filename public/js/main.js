@@ -1556,7 +1556,7 @@ function showFinishOnce() {
     if (state.spectating) returnToReport();
   }
   if (diary.end && (state.spectating || $('finishOverlay').hidden)) return;
-  ui.showFinish(run, { hasMate: !!spectateTarget() });
+  ui.showFinish(run, { hasMate: !!spectateTarget(), firstReport: !diary.end });
   $('returnToReport').hidden = true;
   if (diary.end) return;
   diary.teamStatus = run.result?.teamStatus;

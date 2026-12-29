@@ -195,6 +195,20 @@ body:not(.touch-mode) #hud :is(#rescueBar,#reportHome)[aria-keyshortcuts]::after
 #hud:has(#watching:not([hidden])) > :not(#watching,#returnToReport,#filmVignette,#stormFx,#topScrim) { display:none !important }
 #hud:has(#watching:not([hidden])) #returnToReport { top:auto; bottom:max(26px,10dvh) }
 
+#stationFine {
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+  width:min(100%, 326px); margin:8px auto 4px; padding:9px 12px;
+  background:#f2e8d3; color:#302b23; text-align:left;
+  font:700 clamp(12px, 3.7vw, 15px)/1.5 var(--song);
+}
+#stationFine small {
+  display:block; color:#71634d; font:500 10px/1.6 var(--sans); letter-spacing:.1em;
+}
+#stationFine strong {
+  color:#a02e21; border:3px double; padding:2px 6px; transform:rotate(-5deg);
+  font:800 clamp(16px, 5vw, 21px)/1.2 var(--sans);
+}
+
 /* The journey details scroll independently of the report actions. */
 #finishOverlay .finish-card {
   display:flex; flex-direction:column; overflow:hidden;
