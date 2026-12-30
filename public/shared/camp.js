@@ -11,7 +11,8 @@ import { gradient, slopeFactor, trekTerrainFactor } from './movement.js';
 import { roughFooting } from './mobility.js';
 import { sampleV13 } from './weather.js';
 
-export const TENT_RADIUS = 1.65;
+// 高山帐最远的风绳地钉距中心约 5.2 游戏米，按两顶帐篷任意朝向留出间距。
+export const TENT_RADIUS = 5.5 / ALT_SCALE;
 export const BUILD_SECONDS = 6;
 export const ASSIST_BUILD_SECONDS = 3;
 export const STOVE_TASKS = ['cook', 'warm', 'melt', 'dry'];
@@ -178,12 +179,17 @@ export function evaluateCamp(p, room, { x = p.x, z = p.z } = {}) {
   let blockReason = '';
   if (label.status === 'blocked') blockReason = label.reason;
   else if (cornerBlocked) blockReason = cornerBlocked;
-  else if (maxY - minY > (label.label === CAMP_LABEL || label.label === '背风山坳' ? 5.2 : 3.2)) blockReason = `四角高差 ${((maxY - minY) * ALT_SCALE).toFixed(0)} 游戏米过大`;
+  else if (spreadGrade > (label.label === CAMP_LABEL || label.label === '背风山坳' ? 1.58 : 0.97)) blockReason = `四角高差 ${((maxY - minY) * ALT_SCALE).toFixed(0)} 游戏米过大`;
   else if (effGrade > (label.label === CAMP_LABEL ? 0.75 : 0.62) && label.status !== 'ok') blockReason = `地面坡度过陡（坡度 ${(effGrade * 100).toFixed(0)}%）`;
 
   for (const occ of room?.occupancy?.() || []) {
     if (occ.ownerId === p.id && occ.reservation) continue;
-    if (distance(occ, pos) < TENT_RADIUS * 2.05) { blockReason = blockReason || '与已有帐篷或搭建占位重叠'; break; }
+    const gap = TENT_RADIUS * 2 - distance(occ, pos);
+    if (gap > 0) {
+      const obstacle = occ.reservation ? '搭建中的帐篷' : '已有帐篷';
+      blockReason ||= `与${obstacle}重叠，请向远离它的方向再走 ${Math.ceil(gap * ALT_SCALE)} 游戏米`;
+      break;
+    }
   }
 
   const storm = weather?.intensity ?? room?.weatherIntensity?.(pos) ?? 0;

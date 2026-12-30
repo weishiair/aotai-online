@@ -1212,7 +1212,7 @@ h.check('B04-02', '预览与提交结果不受画质参数影响；无帐篷者�
   place(b, camp1.x + 5, camp1.z, heightAt);
   let r = act(room, b, { action: 'buildTent', confirm: true });
   okAssert(!r.ok && r.reason.includes('没有帐篷'), `无帐篷搭建被拒：${r.reason}`);
-  // 占位重叠：两人在同一营地相距 1 场景单位（<2.05*1.65）
+  // 两人相距 8 游戏米，仍需再让出 3 米给风绳和地钉。
   r = act(room, a, { action: 'buildTent', confirm: true });
   okAssert(r.ok, '甲开始搭建');
   place(c, a.x + 1, a.z, heightAt);
@@ -1220,6 +1220,16 @@ h.check('B04-02', '预览与提交结果不受画质参数影响；无帐篷者�
   const rB = act(room, c, { action: 'buildTent', confirm: true });
   okAssert(pvB.preview.status === 'blocked' && !rB.ok, '已有搭建占位重叠时预览与提交都 blocked');
   okAssert(String(rB.reason).includes('重叠') || String(rB.reason).includes('占位'), `重叠拒绝原因应说明占位重叠而非“${rB.reason}”（reasons=${fmt(rB.preview?.reasons)}）`);
+  okAssert(rB.reason.includes('再走 3 游戏米'), rB.reason);
+  place(c, a.x + 11 / M.ALT_SCALE, a.z, heightAt);
+  eq(act(room, c, { action: 'previewCamp' }).preview.status, 'ok', '相距 11 游戏米可在旁边搭帐');
+  okAssert(act(room, c, { action: 'buildTent', confirm: true }).ok, '相邻两顶帐篷可同时搭建');
+  advance(room, 6);
+  eq(room.tents.size, 2, '完工复核放行两顶相邻帐篷');
+  place(b, a.x, a.z, heightAt);
+  const occupied = act(room, b, { action: 'previewCamp' }).preview;
+  eq(occupied.status, 'blocked', '已搭好的帐篷继续占位');
+  okAssert(occupied.reasons[0].includes('再走 11 游戏米'), occupied.reasons[0]);
 });
 
 h.check('B04-03', '伪造 mv=3 或 action=pos 不能获得帐篷效果或绕过位置规则', () => {

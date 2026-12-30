@@ -590,7 +590,7 @@ function action(kind, extra = {}, { silent = false, force = false } = {}) {
   reqSeq = reqId;
   const packet = { t: 'action', action: kind, requestId: reqId, runId: run?.runId ?? null, ...extra };
   pending.set(reqId, { packet, at: performance.now(), retries: 0 });
-  if (['fillWater','legacyInteract','shareFood','acceptFood','askTrail','help','finish'].includes(kind)) sendPosNow();
+  if (['fillWater','legacyInteract','shareFood','acceptFood','askTrail','help','finish','previewCamp','buildTent','enterTent'].includes(kind)) sendPosNow();
   transmit(packet);
   return packet;
 }
@@ -1921,9 +1921,17 @@ function openCampDialog() {
   releaseInputs();
   if (!run.tentId) {
     const tent = (run.inventory || []).find(i => ITEMS[i.id]?.kind === 'tent');
+    const nearby = (run.allTents || []).filter(t => distance(t, state.pos) < 12);
+    const own = nearby.some(t => t.ownerId === state.id);
+    const teamTent = run.team && nearby.find(t => t.ownerId === run.teammate?.id);
+    if (own || (teamTent && (!tent || tent.deployed || tent.durability <= 0))) {
+      action('enterTent', {}, { force: true });
+      return;
+    }
     if (!tent) { ui.toast('未携带帐篷，可以靠近队友的帐篷进入'); return; }
     if (tent.deployed) { ui.toast('帐篷已搭好，请返回原处进帐并收帐'); return; }
     if (tent.durability <= 0) { ui.toast('帐篷已损坏，请先维修'); return; }
+    $('campEnterBtn').hidden = !teamTent || teamTent.occupants.length >= teamTent.capacity;
     campPreviewConfirmed = false;
     // Open immediately. A slow preview packet must never reopen a cancelled
     // dialog or replace a newer site. Final placement is checked in Room.
@@ -1941,7 +1949,13 @@ function localPreviewRoom() {
     simSec:run?.simSec, dayAt:()=>run?.day,
     weatherIntensity: () => world.weather.target,
     weatherAt: pos => climate ? sampleV13(climate, run.simSec, pos) : run.weather,
-    occupancy: () => (run?.allTents || []).map((t) => ({ ...t, ownerId: t.ownerId })),
+    occupancy: () => {
+      const sites = [...(run?.allTents || [])];
+      for (const { t } of remotes.values()) {
+        if (t.buildTask) sites.push({ ...t.buildTask, ownerId: t.id, reservation: true });
+      }
+      return sites;
+    },
   };
 }
 function openCampWithPreview(preview) {
@@ -1962,10 +1976,10 @@ function renderCampPreview(p) {
   $('campConfirmBtn').hidden = !risk;
   $('campConfirmBtn').textContent = campPreviewConfirmed ? '已确认风险' : '确认选址';
   $('campBuildBtn').disabled = blocked;
-  $('campBuildBtn').textContent = blocked ? '此处不可搭帐' : '开始搭建';
+  $('campBuildBtn').textContent = blocked ? '此处不可搭帐' : $('campEnterBtn').hidden ? '开始搭建' : '搭自己的帐篷';
   $('campTempTrend').textContent = p.tempTrend + (blocked || !p.heatPerMinute ? '' :
     ` · 当前约 ${p.heatPerMinute > 0 ? '+' : ''}${p.heatPerMinute}°C / 分钟`);
-  $('campWear').textContent = blocked ? '换一块平整的地面再试' :
+  $('campWear').textContent = blocked ? '—' :
     `每 30 秒 · 当前 ${p.wearPer30}，强风 ${p.stormWearPer30}`;
   $('campCandidates').innerHTML = (p.candidates || []).map((c, i) => `<div class="camp-candidate ${i === 0 ? 'is-best' : ''}" data-camp-name="${uiEscape(c.name)}"><span class="camp-candidate-name">${uiEscape(c.name)}</span><span class="camp-candidate-meta">${(c.distanceM / 1000).toFixed(2)} km · 约 ${fmtTime(c.seconds)}</span></div>`).join('');
   $('campPreview').hidden = !!(run?.tentId);
@@ -2192,6 +2206,10 @@ bindClick('campCancelPreviewBtn', () => {
   if (run?.task?.kind === 'build') action('cancelAction', {}, { force: true });
   else $('campDialog').close();
 });
+bindClick('campEnterBtn', () => {
+  $('campDialog').close();
+  action('enterTent', {}, { force: true });
+});
 bindClick('campConfirmBtn', () => {
   campPreviewConfirmed = true;
   $('campConfirmBtn').textContent = '已确认风险';
@@ -2200,26 +2218,26 @@ bindClick('campBuildBtn', () => {
   if (!lastCampPreview) return;
   const needConfirm = lastCampPreview.status === 'risk' || lastCampPreview.weather?.intensity > 0.5;
   if (lastCampPreview.status === 'blocked') { ui.toast('此处不可搭建：' + (lastCampPreview.reasons[0] || '')); return; }
+  if (distance(lastCampPreview, state.pos) > 0.5) {
+    openCampDialog();
+    $('campPreviewReasons').insertAdjacentHTML('afterbegin', '<p>位置已改变，请重新确认选址。</p>');
+    return;
+  }
   if (needConfirm && !campPreviewConfirmed) {
     campPreviewConfirmed = confirm(`当前选址为「${lastCampPreview.label}」（${lastCampPreview.reasons.join('，')}），强风每 30 秒约损耗 ${lastCampPreview.stormWearPer30} 点耐久。确认在此搭建？`);
     if (!campPreviewConfirmed) return;
   }
   tentInterior.preload(0);
-  action('buildTent', { x: state.pos.x, z: state.pos.z, confirm: campPreviewConfirmed }, { force: true });
+  action('buildTent', { x: lastCampPreview.x, z: lastCampPreview.z, confirm: campPreviewConfirmed }, { force: true });
   $('campDialog').close();
 });
 bindClick('tentTaskCancel', () => action('cancelAction', {}, { force: true }));
 
-// 在帐外但附近有队友帐篷时按 C 也可进入
 function toggleCampAction() {
   if (!run || state.downed || state.finished) return;
-  if (run.tentId) { closeTentPropMenu(); openCampDialog(); return; }
   if (run.task?.kind === 'build') { action('cancelAction', {}, { force: true }); return; }
-  const canEnter = (run.allTents || []).some(t =>
-    (t.ownerId === state.id || (run.team && t.ownerId === run.teammate?.id))
-    && Math.hypot(t.x - state.pos.x, t.z - state.pos.z) < 12);
-  if (canEnter) action('enterTent', {}, { force: true });
-  else openCampDialog();
+  if (run.tentId) closeTentPropMenu();
+  openCampDialog();
 }
 
 // ---------------- 帐内 3D 交互：悬停提示、浮层点选与底部状态栏 ----------------
@@ -3424,7 +3442,7 @@ addEventListener('keydown', (e) => {
   if (k === 'n' && coopQuickHandlers.secondary) { coopQuickHandlers.secondary(); return; }
   if (k === ']') { cycleCoopTarget(); return; }
   if (k === 'v') { toggleSteady(); return; }
-  if (k === 'c') { toggleCampAction(); return; }
+  if (k === 'c') { if (!e.repeat) toggleCampAction(); return; }
   if (k === 'g') { action('drink', {}, { force: true }); return; }
   if (k === 'h') { if (run?.derived?.lamp) action('toggleLamp', {}, { force: true }); else ui.toast('未购买头灯'); return; }
   if (k === 'b') { placeCairn(); return; }
